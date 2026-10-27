@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-181 candidates, 181 rows.
+183 candidates, 183 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -80,6 +80,8 @@ names the ids that gained or lost a row.
 | `ab7a75e159fd7f93` | `manifest.hook_rewrite_event` | `TASKS_M5.md:999` | `repository-record` | in a record written for people reading the history: `repository. **Whether `PreToolUse` fires for` |
 | `8b516e904abb98f7` | `manifest.hook_rewrite_event` | `TASKS_M5.md:1007` | `repository-record` | in a record written for people reading the history: `*(A)* one `PreToolUse` entry with a universal` |
 | `5b2f42ecc7c5fc4b` | `manifest.hook_rewrite_event` | `TASKS_M5.md:1023` | `repository-record` | in a record written for people reading the history: ``PreToolUse` entry with a universal` |
+| `688db481acc69d72` | `manifest.hook_rewrite_event` | `TASKS_M6.md:93` | `repository-record` | in a record written for people reading the history: `(a) the `PreToolUse` matcher names four tools` |
+| `05ddcaa947786cd7` | `instruction.write_outside` | `TASKS_M6.md:151` | `repository-record` | in a record written for people reading the history: `it grants this session `Write` and `Edit` on `~/.claude/**` — including` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `2bde19984a128153` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
