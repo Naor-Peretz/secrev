@@ -166,6 +166,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # H-4's protected paths. Pinned equal to `bash_guard.PROTECTED` by the harness.
+# `skills/security-review` joined in M6 with the directory it names. `_walk`
+# returns nothing for a base that is not a directory, so listing it before the
+# procedure exists watches an empty set — which is indistinguishable from a root
+# whose files are all clean, and is stated here rather than relied on: what keeps
+# the entry honest is the equality pin against `bash_guard.PROTECTED`, not this
+# walk.
 PROTECTED_ROOTS = (
     "src",
     "patterns",
@@ -174,6 +180,7 @@ PROTECTED_ROOTS = (
     "scripts",
     "threat-models",
     "tests/golden",
+    "skills/security-review",
     ".claude",
 )
 

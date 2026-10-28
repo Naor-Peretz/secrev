@@ -1979,6 +1979,57 @@ def test_bash_does_not_protect_a_path_merely_containing_golden() -> None:
     assert bash("echo x > build/golden/notes.txt") == PASS_THROUGH
 
 
+def test_bash_refuses_writing_the_procedure() -> None:
+    """H-4 as amended in M6. `SKILL.md` carries the phase order and the Phase 2
+    gate, so an unreviewed edit removes a check from every later review while
+    every run still reports success — the argument `patterns/` and
+    `threat-models/` are already protected under, one level up."""
+    assert bash("echo x > skills/security-review/SKILL.md") == BLOCK
+    assert bash("sed -i s/a/b/ skills/security-review/SKILL.md") == BLOCK
+
+
+def test_bash_permits_reading_the_procedure() -> None:
+    """Protected against writing, not against being read — and the procedure is
+    the one protected path a reviewer has most reason to read."""
+    assert bash("cat skills/security-review/SKILL.md") == PASS_THROUGH
+
+
+def test_bash_does_not_protect_a_path_merely_containing_skills() -> None:
+    """The negative, and the measurement that chose two segments over one.
+
+    A bare `skills` entry would protect `tests/fixtures/skills/quiet/SKILL.md`
+    — a fixture, which is data for a test and not the procedure. The standing
+    remedy (CLAUDE.md: a fixture directory is never named like a protected
+    path) was available here and was declined on cost: the directory name is
+    not load-bearing, but renaming it re-identifies two goldens, because a
+    candidate id is keyed on the relative path. The real path being known is
+    what makes the over-match unnecessary — `tests/golden`'s reasoning.
+
+    `.claude/skills/` is covered either way, through `.claude/`.
+    """
+    assert bash("echo x > tests/fixtures/skills/quiet/SKILL.md") == PASS_THROUGH
+    assert bash("echo x > build/skills/notes.txt") == PASS_THROUGH
+    assert bash("echo x > skills/other-thing/SKILL.md") == PASS_THROUGH
+
+
+def test_the_procedure_does_not_exist_yet() -> None:
+    """The protection landed **before** the file, and this is what makes that a
+    measurement rather than a claim.
+
+    The same device `closure.py` used in `m4/close`: `is_nfr3_path` named the
+    file while it did not exist, and an assertion held that it was absent so
+    that the ordering was tested instead of asserted. A guard that starts
+    watching after the first write has already missed the write that matters.
+
+    **When `SKILL.md` arrives, invert this**: assert that it exists, which is
+    what M5 did to this assertion's predecessor.
+    """
+    assert not (REPO / "skills" / "security-review" / "SKILL.md").exists(), (
+        "SKILL.md now exists — invert this assertion to assert its presence, "
+        "the way M5 did for closure.py"
+    )
+
+
 def test_m3_permits_its_own_deliverables() -> None:
     """A milestone that cannot write its own remit teaches people to click
     through the guard, which is the cost side of H-2 that never shows up as a
@@ -2593,6 +2644,71 @@ def test_scope_guard_covers_structure() -> None:
     """
     rc, _ = scope_at("M0", "structure/_structure.yaml", 'version: "2026.09.1"\n')
     assert rc == BLOCK, f"structure/ is outside M0's remit, got rc={rc}"
+
+
+def test_scope_guard_covers_the_procedure() -> None:
+    """`skills/security-review/` is in the scoped tree (M6, BRIEF_M6.md §6 Q4).
+
+    This is the assertion that carries the weight, for the reason
+    `test_scope_guard_covers_structure` records: a permit cannot tell "allowed
+    by name" from "allowed by silence", because a milestone branch ending in a
+    catch-all answers for directories `is_scoped_path` has never heard of. Only
+    a refusal under a milestone with no business there needs the path to reach
+    the guard at all.
+    """
+    rc, _ = scope_at("M0", "skills/security-review/SKILL.md", "# Procedure\n")
+    assert rc == BLOCK, f"the procedure is outside M0's remit, got rc={rc}"
+
+
+def test_m6_permits_the_procedure_it_writes() -> None:
+    """A milestone that cannot write its own remit teaches people to click
+    through the guard (the M2 precedent)."""
+    rc, out = scope_at("M6", "skills/security-review/SKILL.md", "# Procedure\n")
+    assert rc == PASS_THROUGH and not asks(out), "the procedure is M6's remit"
+
+
+def test_m6_permits_the_one_script_it_must_edit() -> None:
+    """Putting the procedure in the protected set means editing the root list
+    the product gate's snapshot walks, and that file is under `scripts/`.
+    Permitted by name rather than by directory: a `scripts/` permit would also
+    cover `check.sh` and the self-application check, which M6 has no business
+    in."""
+    rc, out = scope_at("M6", "scripts/protected_snapshot.py", "x = 1\n")
+    assert rc == PASS_THROUGH and not asks(out), "the snapshot's root list is M6's remit"
+
+    rc, _ = scope_at("M6", "scripts/check.sh", "echo x\n")
+    assert rc == BLOCK, f"the rest of scripts/ is outside M6's remit, got rc={rc}"
+
+
+def test_m6_refuses_the_pipeline_for_its_own_reason() -> None:
+    """M6 writes prose and is refused code and data — the inverse of M5, which
+    wrote both and was refused prose.
+
+    Each refusal must give M6's own reason. Falling through to
+    `refuse_no_rules` would say "this milestone needs its own rules added
+    here", which is false once they exist, and a refusal giving a reason that no
+    longer holds teaches a reader to stop believing the message (H-9).
+    """
+    cases = {
+        "src/secrev/cli.py": "Q2",
+        "patterns/_base.yaml": "coverage gap",
+        "surfaces/_surfaces.yaml": "M8",
+        "structure/_structure.yaml": "sinks",
+        "threat-models/skill.md": "M3",
+    }
+    for relative, expected in cases.items():
+        # run_hook rather than scope_at: a refusal goes to stderr and scope_at
+        # hands back stdout, which carries `ask` payloads.
+        with milestone_tree("M6") as tmp:
+            path = str(Path(tmp) / relative)
+            rc, _, err = run_hook(
+                "scope-guard.sh", write_payload(path, "x = 1\n"), project_dir=Path(tmp)
+            )
+        assert rc == BLOCK, f"M6 must refuse {relative}, got rc={rc}"
+        assert expected in err, f"M6's refusal of {relative} must say why: {err}"
+        assert "no rules permitting this write" not in err, (
+            f"M6 has rules; it must not refuse as though it had none: {err}"
+        )
 
 
 def test_the_gate_snapshots_exactly_the_protected_paths() -> None:

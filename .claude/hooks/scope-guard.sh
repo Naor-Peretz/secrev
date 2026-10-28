@@ -446,6 +446,108 @@ case "$MILESTONE" in
     esac
     ;;
 
+  # M6 is the procedure (BRIEF_M6.md): SKILL.md, the phase order, the Phase 2
+  # gate and the structural test that pins it. The shape of this case is the
+  # inverse of M5's — M5 wrote data and code and was refused prose; M6 writes
+  # prose and is refused both of the others.
+  #
+  # Two paths are permitted **by name** rather than by directory, which is the
+  # correction the owner made to M5's first draft and the rule that came out of
+  # it: a brief that names files names something a guard can check, and
+  # declining to check it is a weaker rule arguing for itself.
+  #
+  # `src/` is refused, and that refusal is the one most likely to need changing.
+  # BRIEF_M6.md §6 Q2 asks whether the Phase 2 gate is prose or a mechanism in
+  # `run.json`; if the answer is a mechanism, `cli.py` enters M6's remit and
+  # this branch is what has to say so. Changing it is a `.claude/` write, which
+  # asks, so the widening cannot happen by accident — M5's argument about adding
+  # a pack, in the one place where the answer is still open.
+  M6)
+    case "$path" in
+      # The procedure and everything that lands beside it.
+      skills/security-review/*|*/skills/security-review/*) exit 0 ;;
+      # Protecting a new path means editing the root list the product gate's
+      # snapshot walks. Named, because that is the whole of M6's business in
+      # scripts/ and a directory permit would also cover check.sh and the
+      # self-application check.
+      scripts/protected_snapshot.py|*/scripts/protected_snapshot.py) exit 0 ;;
+      *scripts/*)
+        {
+          echo "BLOCKED — M6 writes a procedure, not the gate that checks it."
+          echo "$path is in scripts/, and M6's business there is exactly one"
+          echo "file: protected_snapshot.py's root list, because Q4 put the"
+          echo "procedure in the protected set."
+          echo
+          echo "A gate stage that the procedure needs is a finding to record,"
+          echo "not a stage to add here — the rule that held from M1 to M5."
+        } >&2
+        exit 2
+        ;;
+      *src/secrev/*)
+        {
+          echo "BLOCKED — M6 writes the procedure; the pipeline it drives exists."
+          echo "$path is in src/secrev/, and every command the procedure names"
+          echo "is already implemented or is named as a later milestone's."
+          echo
+          echo "If this is the Phase 2 gate: BRIEF_M6.md §6 Q2 is unanswered."
+          echo "The three options are prose only, a run.json entry now, or the"
+          echo "mechanism specified now and built in M7 beside verify_ledger."
+          echo "Answering it by writing the code is the question deciding"
+          echo "itself — raise it instead (BRIEF_M1.md §8)."
+        } >&2
+        exit 2
+        ;;
+      *patterns/*)
+        {
+          echo "BLOCKED — the catalog is closed to M6."
+          echo "$path is in patterns/: M1's two packs and M5's two packs, all"
+          echo "four of them closed."
+          echo
+          echo "Running the whole pipeline in order for the first time will want"
+          echo "patterns that do not exist. That is a coverage gap to record —"
+          echo "the rule that produced M5's input, and it binds M6 again."
+        } >&2
+        exit 2
+        ;;
+      *surfaces/*)
+        {
+          echo "BLOCKED — M6 orders the phases; it adds no reachability classes."
+          echo "$path is in surfaces/, and a kind decides which entry points"
+          echo "enter the ledger at all (P11, NFR-6). New kinds are M8."
+          echo
+          echo "A triggerable surface FR-1.3 names and no kind enumerates is a"
+          echo "coverage gap the procedure states, not a kind to add here."
+        } >&2
+        exit 2
+        ;;
+      *structure/*)
+        {
+          echo "BLOCKED — the structural rules are M4's, and closed."
+          echo "$path is in structure/, whose parameters decide which calls"
+          echo "count as sinks (STACK.md §8 H-4)."
+          echo
+          echo "Phase 3's description in the procedure reads these rules; it does"
+          echo "not get to change them to make the description simpler."
+        } >&2
+        exit 2
+        ;;
+      *threat-models/*)
+        {
+          echo "BLOCKED — the threat models are M3's, and closed."
+          echo "$path is in threat-models/, whose overlays decide which questions"
+          echo "every later review of an archetype asks (BRIEF_M3.md §1)."
+          echo
+          echo "M6 composes them at Phase 2 (FR-2.1). Editing an overlay so the"
+          echo "procedure reads better is P11 in the small, and the three new"
+          echo "overlays are M8's. CORE-11 and CORE-18's incomplete starting"
+          echo "sets are recorded in TASKS_M6.md and are not M6's to fix."
+        } >&2
+        exit 2
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+
   # M0 is harness repair (BRIEF_M0.md). Its own §2 edits scripts/check.sh, so
   # scripts/ is inside its remit; src/ and patterns/ are the tool and its
   # catalog, which M0 has no business touching. H-6 asks a guard to know what

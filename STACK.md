@@ -520,8 +520,26 @@ It is in scope for AC-10, and the rules below are binding on it.
   `Write|Edit|MultiEdit` alone leaves `Bash` as an open path. Under P7 a write is an execution
   primitive regardless of which tool performed it.
 - **H-4 — Protected paths are `src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/`,
-  `threat-models/`, `tests/golden/` and `.claude/`.** `threat-models/` joined in M3
-  (`TASKS_M3.md` D-1), in the change that created it.
+  `threat-models/`, `tests/golden/`, `skills/security-review/` and `.claude/`.**
+  `threat-models/` joined in M3 (`TASKS_M3.md` D-1), in the change that created it.
+
+  **`skills/security-review/` joined in M6** (`BRIEF_M6.md` §6 Q4), again in the change that
+  created it, and it is this rule reaching the one thing above the data: `SKILL.md` carries the
+  phase order and the Phase 2 gate, so an unreviewed edit removes a check from every later review
+  while every run still reports success. That is the `threat-models/` argument exactly — prose a
+  reviewing agent reads — and P8 is the project's own reason for taking it seriously, since it is
+  what this tool asserts about everyone else's prose.
+
+  **Two segments, and the reason is a collision rather than breadth.** A bare `skills` would also
+  protect `tests/fixtures/skills/quiet/SKILL.md`, which is data for a test. The standing remedy —
+  a fixture directory is never named like a protected path — was available and was declined on
+  cost: that directory's name is not load-bearing, but renaming it re-identifies two goldens,
+  because a candidate id is keyed on the relative path. The real path being known is what makes
+  the over-match unnecessary, which is `tests/golden/`'s reasoning rather than a new one. A
+  *second* skill directory is not covered and joins this list in the change that creates it.
+
+  **The directory rather than the file**, so the `references/` and `templates/` that land beside
+  `SKILL.md` in M9 are covered by construction rather than by someone remembering to add a line.
 
   **`structure/` joined in M4** (`BRIEF_M4.md` §6 Q1), likewise in the change that created it and
   on the same argument as `patterns/` and `surfaces/`: the structural rules are the tool's input.

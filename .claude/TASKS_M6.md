@@ -201,6 +201,33 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
 
 ---
 
+## Raised during M6, not fixed here
+
+16. - [ ] **Two prose enumerations of the Bash guard's remit are maintained by hand and are already
+        incomplete.** `CLAUDE.md:391` and the hooks table at `:590` both say a write to
+        "`src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/` or `.claude/`" is refused.
+        Measured when M6 added a protected path: both were **already missing `threat-models/` and
+        `tests/golden/`** before this milestone touched anything, so they were incomplete by two
+        entries and are now incomplete by three.
+
+        **This is a solved problem one layer down, and the fix did not travel.**
+        `bash_guard.PROTECTED_DISPLAY` exists precisely because the guard's own refusal message
+        enumerated the list by hand and had drifted — it omitted `threat-models/` from the moment
+        that directory was protected, so the guard refused a path its own explanation said was not
+        covered. The remedy was to derive the prose from the one definition. These two lines are
+        the same drift in the document a reader reaches for first, with no derivation available
+        because it is Markdown.
+
+        Recorded rather than fixed under the rule above: the incompleteness predates M6, and
+        *incomplete* and *false* are different findings (item 3 carries that distinction). What M6
+        did fix is the claim it made false — H-4's authoritative enumeration, in `STACK.md` §8 and
+        `CLAUDE.md`'s H-4 bullet, both of which now name the new path. The shape of a real answer:
+        one list in a document, or a test that reads `bash_guard.PROTECTED` and asserts every entry
+        appears wherever the set is spelled out — which is the fourth enforcement shape item 9
+        describes, pointed at prose instead of at a deprecated name.
+
+---
+
 ## Open questions
 
 They live in `BRIEF_M6.md` §6 while they are questions, and move here with their answers when they

@@ -112,6 +112,15 @@ REFUSE = 2
 # stops firing while every run still reports success. The owner placed the file
 # in a directory of its own (BRIEF_M4.md §6 Q1) rather than under patterns/,
 # which is what makes a separate entry here necessary at all.
+# `skills/security-review` joined in M6, in the change that created the
+# directory, and is the second two-segment entry. The procedure is tool input in
+# the sense that matters most: `SKILL.md` carries the phase order and the Phase 2
+# gate, so an unreviewed edit removes a check from every later review while every
+# run still reports success — H-4's argument one level above the data it already
+# makes it about. Two segments because a bare `skills` would match
+# `tests/fixtures/skills/quiet/SKILL.md`, and the real path is known; this is
+# `tests/golden`'s reasoning, not a new one. The directory rather than the file,
+# so M9's templates and references land inside something already protected.
 PROTECTED = (
     "src",
     "patterns",
@@ -120,6 +129,7 @@ PROTECTED = (
     "scripts",
     "threat-models",
     "tests/golden",
+    "skills/security-review",
     r"\.claude",
 )
 

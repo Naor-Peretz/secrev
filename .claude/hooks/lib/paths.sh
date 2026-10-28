@@ -9,7 +9,8 @@
 #   is a construct in code the tool ships or runs.
 #
 #   is_scoped_path — anything under src/secrev/, patterns/, surfaces/,
-#   structure/, scripts/, threat-models/ and .claude/. Milestone scope is about
+#   structure/, scripts/, threat-models/, skills/security-review/ and
+#   .claude/. Milestone scope is about
 #   what is being built, whatever the file format. The list is kept current
 #   here because a comment naming four of seven directories reads as a decision
 #   that the other three are out — and it says `src/secrev/`, not `src/`,
@@ -133,6 +134,29 @@ is_scoped_path() {
       # later review of that archetype. Scoped, so an M4 change cannot rewrite
       # the threat model while calling itself structural work.
       threat-models/*|*/threat-models/*) return 0 ;;
+      # The procedure (M6, BRIEF_M6.md §6 Q1 and Q4). Prose like the threat
+      # models, and scoped for the reason they are: the phase order and the
+      # Phase 2 gate decide what every later review *does*, so an unreviewed
+      # edit here removes a gate from every run while each one still reports
+      # success. H-4's own argument, one level up from the data.
+      #
+      # **Two segments, which is the second entry here to need them, and the
+      # reason is a basename collision rather than breadth.** A bare `skills`
+      # would match `tests/fixtures/skills/quiet/SKILL.md`, and the usual
+      # remedy — CLAUDE.md's rule that a fixture directory is never named like
+      # a protected path — is available only because the *directory* name is
+      # not load-bearing there; renaming it would re-identify two goldens,
+      # since a candidate id is keyed on the relative path. The real path is
+      # known, so there is no reason to buy the over-match: the same argument
+      # `tests/golden` was added under.
+      #
+      # The file itself is not named. `skills/security-review/` is the unit,
+      # so the references and templates that land beside `SKILL.md` in M9 are
+      # covered by construction rather than by someone adding a second line.
+      # A *second* skill directory is not covered, and joins this list in the
+      # change that creates it — which is how surfaces/, threat-models/ and
+      # structure/ each arrived.
+      skills/security-review/*|*/skills/security-review/*) return 0 ;;
       # The harness itself (M4, round 5). Every other entry here is something
       # the project *builds*; this one is what builds it. It was outside this
       # function entirely, so `scope-guard.sh` exited 0 on every write to a

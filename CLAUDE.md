@@ -770,14 +770,19 @@ stays there.
   is wrong — which is P3 applied to our own tooling, and this project's founding finding was a
   denylist bypass.
 - **H-4** Protected paths are `src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/`,
-  `threat-models/`, `tests/golden/` and `.claude/` — the three data directories especially, since
+  `threat-models/`, `tests/golden/`, `skills/security-review/` and `.claude/` — the three data directories especially, since
   they are the tool's input and an unreviewed rule, surface kind or structural parameter is a check
   that silently disappears (a kind decides which entry points enter the ledger at all; a structural
   parameter decides which calls count as sinks). `surfaces/` joined in M2,
   `threat-models/` in M3 and `structure/` in M4, each in the change that created it. `tests/golden/` joined in M3: the
   question-id pin had to be data rather than Python for AC-4 to stay true, and a pin editable
   without review is protection one step from what it protects. The artifact goldens inherit it,
-  which is right — a golden edited without review is a comparison that stops comparing. `.claude/`
+  which is right — a golden edited without review is a comparison that stops comparing.
+  `skills/security-review/` joined in M6, in the change that created it, and is this rule reaching
+  above the data: the procedure carries the phase order and the Phase 2 gate, so an unreviewed edit
+  there removes a check from every later review while every run still reports success. Two
+  segments, like `tests/golden/` and for the same reason — a bare `skills` would also protect
+  `tests/fixtures/skills/quiet/SKILL.md`, and the real path is known. `.claude/`
   is refused to `Bash` and asked about for `Write`/`Edit`, so a guard can still be repaired by the
   session that found it broken, and the repair is seen when it happens rather than at commit.
 - **H-5** Path globs carry no leading anchor: `src/secrev/*.py|*/src/secrev/*.py`, not
