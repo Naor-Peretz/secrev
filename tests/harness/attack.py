@@ -1327,14 +1327,14 @@ def test_documentation_architect_still_points_at_stack_md() -> None:
 # ------------------------------------------------------------ current milestone
 
 
-def test_milestone_marker_is_m5() -> None:
-    """M4 is closed and merged as PR #16, so the marker moves to `M5`.
+def test_milestone_marker_is_m6() -> None:
+    """M5 is closed and merged as PR #23, so the marker moves to `M6`.
 
     **Moved last, and that order is the whole content of this assertion.**
-    `BRIEF_M5.md` and the M5 case in `scope-guard.sh` landed first, with two
-    assertions above exercising that case — one permit, one refusal, because a
+    `BRIEF_M6.md` and the M6 case in `scope-guard.sh` landed first, with three
+    assertions above exercising that case — two permits and a refusal, because a
     case that only refuses can pass by refusing everything — and only then this
-    file. The same order M4 used, for the same reason. Moving the
+    file. The same order M4 and M5 used, for the same reason. Moving the
     marker first write-locks the scoped tree against a milestone nobody has
     scoped — `scope-guard.sh` ends in `refuse_no_rules`, so every write to
     `src/` would be refused until the brief existed (H-6). That is not a
@@ -1357,12 +1357,18 @@ def test_milestone_marker_is_m5() -> None:
     Both orders have now been tried. The M2 move was made before
     `scope-guard.sh` had M2 rules, and H-6 correctly refused every write to the
     scoped tree until `BRIEF_M2.md` existed — the guard saying the project
-    claimed a milestone nobody had scoped. M3, M3.5, M4 and this one were made
-    the other way round: brief and rules first, marker last. Either order is
-    survivable; only one is survivable without a window in which nothing can be
-    written.
+    claimed a milestone nobody had scoped. M3, M3.5, M4, M5 and this one were
+    made the other way round: brief and rules first, marker last. Either order
+    is survivable; only one is survivable without a window in which nothing can
+    be written.
+
+    **This milestone added a third thing to land before the marker**, because
+    H-4 gained a path: `skills/security-review/` is protected, and the
+    protection went in before `SKILL.md` exists so that a guard was never
+    watching a file after its first write. `test_the_procedure_does_not_exist_yet`
+    is what makes that ordering a measurement.
     """
-    assert (REPO / ".claude" / "MILESTONE").read_text(encoding="utf-8").strip() == "M5"
+    assert (REPO / ".claude" / "MILESTONE").read_text(encoding="utf-8").strip() == "M6"
 
 
 def _unticked(brief: str) -> list[str]:

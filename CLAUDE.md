@@ -150,34 +150,49 @@ exits 0 on its placeholder path by design — a green conclusion alone would hav
 advertised install pipes a fetched script into a shell, which is `net.fetch_exec`, one of the nine
 patterns this tool ships.
 
-### The current milestone is M5
+### The current milestone is M6
 
-`.claude/MILESTONE` reads `M5` — the closure and the instruction and manifest layers,
-`BRIEF_M5.md`. **M0, M1, M2, M3, M3.5 and M4 are closed**, the last merged as PR #16, merge commit
-`ac571bc`; the marker moved after `BRIEF_M5.md` and M5's `scope-guard.sh` case existed and had a
-permit and a refusal asserted against them. M5 is where the catalog packs deferred since M1 land,
-so it is the first milestone in four for which `patterns/` is permitted — and permitted by
-**filename**: `_instruction.yaml` and `_manifest.yaml` pass, every other file in the catalog is
-refused with M1's-catalog-is-closed as the reason. The first draft permitted the directory and
-argued that only the brief could bound it; a brief that names two files names something a guard
-checks, and leaving it at the directory let M5 rewrite the seed patterns with no question. What a
-guard still cannot check is the content rule — that no existing question changes — which is the
-fixture pair's job. Every box in the
-Definition of
-done of `BRIEF_M0.md`, `BRIEF_M1.md` and `BRIEF_M2.md` is ticked, with per-task receipts in
-`.claude/receipts.md` and the ledgers in `.claude/TASKS_M0.md`, `.claude/TASKS_M1.md` and
-`.claude/TASKS_M2.md`. One obligation was carried across a milestone boundary rather than done, by
-owner decision — TASK-M1-010's macOS run, which lived as a box in `BRIEF_M2.md` §4 because a
-carried obligation that lives only in a commit message stops being one, and which M2's push closed.
+`.claude/MILESTONE` reads `M6` — the procedure, `BRIEF_M6.md`: `SKILL.md`, the phase order, the
+Phase 2 gate, the structural test that pins it, and the first end-to-end run of the pipeline in
+order. **M0, M1, M2, M3, M3.5, M4 and M5 are closed**, the last merged as PR #23, merge commit
+`9a8fc52`; the marker moved after `BRIEF_M6.md` and M6's `scope-guard.sh` case existed and had a
+permit and a refusal asserted against them (H-6).
 
-**M5's ledger is `.claude/TASKS_M5.md`, and it holds what is carried as well as what is decided.**
-There is deliberately no `TASKS_M4.md`: M4 kept its decisions and its carried obligations in
-`BRIEF_M4.md` §6, which worked while M4 was open and stopped working when it closed — a closed brief
-is the rule above with a longer shelf life. Writing one retroactively was declined (owner decision,
-2026-10-07) because a ledger for a closed milestone is archaeology; the obligations moved to M5's
-ledger instead, where they are live. Six are carried, and the one that touches M5 directly is the
-single-read TOCTOU window: `closure.py` is the fifth consumer to re-read a file `inventory` has
-already read.
+**M6's shape is the inverse of M5's.** M5 wrote data and code and was refused prose; M6 writes
+prose and is refused both of the others, each by name — `src/secrev/`, `patterns/`, `surfaces/`,
+`structure/` and `threat-models/`. Two paths are permitted by **name** rather than by directory:
+`skills/security-review/`, which is M6's own tree, and `scripts/protected_snapshot.py`, whose root
+list had to change because the procedure is a protected path. `src/` is the refusal most likely to
+move — `BRIEF_M6.md` §6 Q2 asks whether the Phase 2 gate is prose or a mechanism in `run.json`, and
+if it is a mechanism then `cli.py` enters M6's remit and that branch is what must say so.
+
+**`skills/security-review/` is a protected path (H-4), added in the change that created the
+directory** — the way `surfaces/` was in M2, `threat-models/` in M3 and `structure/` in M4. It is
+H-4 reaching the one thing above the data: the procedure carries the phase order and the gate, so an
+unreviewed edit there removes a check from every later review while every run still reports success.
+Two segments, like `tests/golden/`, because a bare `skills` would also protect
+`tests/fixtures/skills/quiet/SKILL.md`. **The protection landed before the file**, and an assertion
+in `attack.py` holds that `SKILL.md` is still absent so that the ordering is measured rather than
+claimed — the device `closure.py` used, whose failure message says to invert it when the file
+arrives.
+
+Every box in the Definition of done of `BRIEF_M0.md`, `BRIEF_M1.md` and `BRIEF_M2.md` is ticked,
+with per-task receipts in `.claude/receipts.md` and the ledgers in `.claude/TASKS_M0.md`,
+`.claude/TASKS_M1.md` and `.claude/TASKS_M2.md`. One obligation was carried across a milestone
+boundary rather than done, by owner decision — TASK-M1-010's macOS run, which lived as a box in
+`BRIEF_M2.md` §4 because a carried obligation that lives only in a commit message stops being one,
+and which M2's push closed.
+
+**M6's ledger is `.claude/TASKS_M6.md`, and it was created before anything referenced it.** That
+ordering is deliberate: M5 recorded, as a finding about itself, that nothing asserts a brief's named
+ledger exists — `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full commit before the file did. The
+assertion that would catch it is still unwritten and is carried in the new ledger, because it is
+harness work rather than a defect in anything M6 adds. There is deliberately no `TASKS_M4.md`: M4
+kept its decisions and carried obligations in `BRIEF_M4.md` §6, which worked while M4 was open and
+stopped working when it closed — a closed brief is the rule above with a longer shelf life. Writing
+one retroactively was declined (owner decision, 2026-10-07) because a ledger for a closed milestone
+is archaeology. Twelve items moved out of M5's ledger into M6's on the same reasoning, with three
+more from the dependency queue between the two milestones.
 
 That marker is the harness's only notion of where the project is, and it has been wrong in both
 directions: it read `M1` through the whole of M0, so `scope-guard.sh` policed a boundary the project
@@ -191,11 +206,16 @@ Moving it forward write-locks the scoped tree until the next brief exists. `scop
 was refused (H-6). **The remedy is to write the next brief and give the guard its rules — never to
 move the marker back to buy write access.** Under M3 the guard permits `threat-models/` and refuses
 everything else in the scoped tree: M3 writes prose, and `structure.py` is M4, the instruction and
-manifest packs M5, `SKILL.md` and the Phase 2 gate M6. **Under M5 the shape inverts once:**
-`patterns/` is permitted **by filename** — `_instruction.yaml` and `_manifest.yaml`, the two the
+manifest packs M5, `SKILL.md` and the Phase 2 gate M6. **Under M5 the shape inverted once:**
+`patterns/` was permitted **by filename** — `_instruction.yaml` and `_manifest.yaml`, the two the
 brief names, with every other file in the catalog refused because M1's is closed — while `surfaces/`,
-`structure/` and `threat-models/` are each refused by name, since the data that decides what later
-reviews ask belongs to the milestone that wrote it. It refuses with M3's own reason rather than
+`structure/` and `threat-models/` were each refused by name, since the data that decides what later
+reviews ask belongs to the milestone that wrote it. **Under M6 it inverts back and further:** the
+catalog is closed again, `src/secrev/` is refused too, and the permits are two *names* rather than
+any directory. The filename-level permit is now the normal form rather than M5's exception, and the
+rule behind it is the owner's correction to M5's first draft: a brief that names files names
+something a guard can check, and declining to check it is a weaker rule arguing for itself. Each
+refuses with M3's own reason rather than
 falling through to `refuse_no_rules`, whose message ("this milestone needs its own rules added
 here") is false once they exist — a refusal giving a reason it no longer holds teaches a reader to
 stop believing the message (H-9). An assertion in `attack.py` refuses any unticked
@@ -645,7 +665,8 @@ the last checkpoint before work becomes history.
 | `BRIEF_M3.md` | The threat-model layer. Closed. |
 | `BRIEF_M3.5.md` | Hardening the reviewer against a hostile target. Closed. Written against a review that ran the tool, not from the PRD — where a finding contradicts binding text, the text is corrected through spec-guard. |
 | `BRIEF_M4.md` | The structural source. Closed as PR #16. Four of its twenty-two commits were the source; the rest were the harness, after review found that the layer verifying the project could be defeated. |
-| `BRIEF_M5.md` | The closure (FR-1.2) and the instruction and manifest layers (FR-3.13, FR-3.14). **Current.** All five §6 questions are answered, and the reasoning is kept in place beside each rather than collapsed into the decision. A sixth arrived during implementation and is in `.claude/TASKS_M5.md`, which is where a live decision belongs: a rule *file* is versioned, not the catalog. |
+| `BRIEF_M5.md` | The closure (FR-1.2) and the instruction and manifest layers (FR-3.13, FR-3.14). Closed as PR #23. All five §6 questions are answered, and the reasoning is kept in place beside each rather than collapsed into the decision. Two more arrived during implementation and are in `.claude/TASKS_M5.md`, which is where a live decision belongs: a rule *file* is versioned, not the catalog. |
+| `BRIEF_M6.md` | The procedure (PRD §13: "the procedure becomes real") — `SKILL.md`, the phase order, the Phase 2 gate. **Current.** Six §6 questions; Q1 and Q4 are answered and the other four are open. **Q2 is a conflict raised rather than resolved**: FR-2.2 makes the Phase 2 gate "enforced by SKILL.md structure and validated in evals", the evals are M10, and H-1 does not accept a paragraph as a check — so §12.2's 100% gate-compliance target has nothing measuring it in between. Raised, per `BRIEF_M1.md` §8, because resolving it quietly would lose the signal that the PRD may need correcting. |
 
 Resolution order: **a brief loses to `STACK.md`; `STACK.md` loses to the PRD on intent and wins on
 mechanism.** Where a brief and the PRD conflict, raise it rather than silently resolving — a
@@ -846,18 +867,22 @@ Each brief's §1 lists what must *not* be built yet, with the reason it would be
 that want AST reasoning, and writing the analysis beside the questions shapes the rules around what
 is easy to detect, which is P11 in the small) and `closure.py` with the `_instruction.yaml` /
 `_manifest.yaml` packs to M5 — **both of which have now arrived**, M4 closed and M5 current, so
-that half of the list is history rather than instruction. Still deferred: `SKILL.md`, phase
-ordering and the Phase 2 gate (M6 — writing the enforcement before the thing enforced is a
-procedure written against a guess); the `subagent.md`, `hook.md` and `agent-config.md` overlays
-(M8 — AC-4 says adding an archetype is cheap, and proving that with three more overlays inside the
-same milestone proves nothing about the seam).
+that half of the list is history rather than instruction. **`SKILL.md`, phase ordering and the
+Phase 2 gate have now arrived too** — they were deferred to M6 on the grounds that writing the
+enforcement before the thing enforced is a procedure written against a guess, and five milestones
+of mechanism are what that was waiting for. Still deferred: the `subagent.md`, `hook.md` and
+`agent-config.md` overlays (M8 — AC-4 says adding an archetype is cheap, and proving that with
+three more overlays inside the same milestone proves nothing about the seam).
 
-**M5 is the first milestone since M1 that may write `patterns/`**, and the three before it refused
-it by name. The bound is `BRIEF_M5.md` §1 naming the two packs, not the guard: a change to
+**M5 was the first milestone since M1 that could write `patterns/`**, and the three before it
+refused it by name. The bound was `BRIEF_M5.md` §1 naming the two packs, not the guard: a change to
 `_base.yaml` or `python.yaml` is an M1 correction in its own commit. The coverage gaps M2, M3 and
-M4 recorded instead of adding patterns are this milestone's input — **read them before writing a
-rule**, because a pack written from the FR list alone is a pack written against a guess while three
-milestones of evidence sits in the ledger.
+M4 recorded instead of adding patterns were that milestone's input, and reading them before writing
+a rule is why the packs were not written from the FR list alone.
+
+**The catalog is closed again under M6**, which refuses `patterns/` by name as M2, M3, M3.5 and M4
+did. Running the whole pipeline in order for the first time will want patterns that do not exist;
+those are coverage gaps to record, and the next catalog milestone's input.
 
 **The rule that produced those gaps still holds everywhere else.** A milestone that wants a pattern
 which does not exist records a finding about the catalog; it does not add a pack. That rule is why
