@@ -1,8 +1,9 @@
 # BRIEF_M6 — the procedure, and what makes it a procedure rather than a description
 
 > Status: **current**. Written before any M6 deliverable exists, and before the marker moved —
-> `scope-guard.sh` ends in `*) refuse_no_rules`, so moving the marker first write-locks the scoped
-> tree against a milestone nobody has scoped (H-6, and the mistake M1→M2 actually made).
+> `scope-guard.sh` ends in `*) note_no_rules`, so moving the marker first leaves a milestone
+> nobody has scoped running with no rules describing it (H-6, and the mistake M1→M2 actually
+> made, which cost a write-locked tree back when that branch refused rather than reported).
 >
 > Precedence: a brief loses to `STACK.md`; `STACK.md` loses to the PRD on intent and wins on
 > mechanism. Where this brief and the PRD disagree, **raise it** — a conflict usually means the PRD
@@ -70,8 +71,8 @@ exception stays narrow and testable — *did this milestone introduce it?*
 | The ordering enforcement *(shape per §6 Q2)* | That a phase which was skipped is distinguishable from one that was performed | Be the only thing standing between the two. If the answer is prose, the brief says so in the box rather than in a footnote |
 | `tests/test_skill.py` *(new)* | The structure, pinned: the phases in the PRD's §6 order, every script and command the procedure names existing, every `FR-` and `AC-` it cites existing in the PRD, the line budget, and the gate's own wording present | Pin the *content* of a phase. M3's precedent is exact — `tests/test_threat_models.py` pins question **ids** and leaves the prose free, because "discovery finds; the golden pins; neither half works without the other" |
 | `.claude/TASKS_M6.md` *(new)* | This milestone's ledger, created **first**, with M5's seven open items moved into it | Be written retroactively. A ledger for a closed milestone is archaeology (owner decision, 2026-10-07) |
-| `.claude/hooks/scope-guard.sh` | M6's rules, answering every scoped directory **by name**, including whatever directory §6 Q1 creates | Fall through to `refuse_no_rules` once the rules exist — a refusal giving a reason that no longer holds teaches a reader to stop believing the message (H-9) |
-| `.claude/MILESTONE` | `M6`, after the case above exists and has a permit **and** a refusal asserted against it | Move first (H-6). The remedy for the write-lock is the next brief, never moving the marker back |
+| `.claude/hooks/scope-guard.sh` | M6's rules, answering every scoped directory **by name**, including whatever directory §6 Q1 creates | Fall through to `note_no_rules` once the rules exist — a guard giving a reason that no longer holds teaches a reader to stop believing the message (H-9) |
+| `.claude/MILESTONE` | `M6`, after the case above exists and has a permit **and** an objection asserted against it | Move first (H-6). The remedy for an unscoped milestone is the next brief, never moving the marker back |
 | `STACK.md` §3 | Only if §6 Q1 or Q2 adds a command, a path or a contract. M5 amended §3 for `closure`; the same door, through spec-guard | Carry the procedure. §3 is mechanism; the phases are the PRD's |
 | `CLAUDE.md` | The repository-state paragraph and the current-milestone section | — |
 

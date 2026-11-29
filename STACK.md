@@ -619,6 +619,53 @@ It is in scope for AC-10, and the rules below are binding on it.
   at the wrong file. `determinism-guard.sh` invokes `determinism_check.py`; when that fails, the
   assertion said "PostToolUse guard must not block", which named the guard for a defect in the
   thing under it. Attribution is part of the answer, not decoration on it.
+- **H-10 — The `Write`/`Edit` guards report. They do not ask and they do not refuse.** Owner
+  decision, 2026-11-29, and it is a **relaxation stated as such**: three guards that blocked or
+  asked now emit a `systemMessage` and exit 0. `scope-guard.sh`, `spec-guard.sh` and
+  `self-application-guard.sh`.
+
+  **The reason is the one that decides whether this harness exists at all.** Installed as it was,
+  the project could not be developed: a dialog on every write to `.claude/`, another on every edit
+  to a binding document, several per file per session. The only way to get work done was to take
+  the harness off, and a control that gets uninstalled protects nothing — it is H-1's collapse
+  arriving by a social route rather than a technical one. An earlier version of this rule asked
+  once per session and reported thereafter; that was a compromise on the *quantity*, and the
+  complaint was about the design. A refusal is the same cost in a harder form, which is why it
+  goes too rather than being kept as the strict half.
+
+  **What a note is, mechanically**, because this is the part that is easy to get wrong: a
+  `PreToolUse` hook that exits 0 has its stderr discarded by the protocol, reaching neither the
+  user nor the model. So `echo … >&2; exit 0` — the obvious spelling of "warn but allow" — is
+  silence with a comment in it. The note goes out through `hook_note.py` as a `systemMessage`,
+  which is the field the protocol shows a user on a permitted call, and an assertion holds that it
+  is not on stderr.
+
+  **One refusal class survives in each of the three, and it is not a judgment about the write.**
+  A missing library, an unreadable payload, a note that cannot be emitted: the guard is reporting
+  that it cannot speak, and `exit 2` is the only way it can be heard. H-1 is unchanged by this
+  rule — "I did not check" must still never read as "I checked and it is fine", and a guard whose
+  reporting path is broken says so loudly rather than permitting quietly.
+
+  **What holds the line instead**, since this rule removes checks and must say what replaces them:
+
+  - `scripts/check.sh`, run by `.githooks/pre-commit` as `--fast` — format, lint, types, the
+    self-application check, secrets, licences — and in full by `pre-push` and by CI on every push.
+    The self-application stage is deliberately in the fast half, so an `eval` is caught at the
+    commit that would have introduced it. The window the keystroke-level block used to cover is
+    now one commit's worth of work.
+  - `commit-review.sh`, which is **unchanged and still asks**, at every `git commit`, with the
+    whole staged set in the dialog and protected paths marked. One look at thirty hunks in a
+    readable diff rather than thirty looks at one hunk each, which is the better look and not
+    merely the cheaper one. A guard that asks once per commit is not the thing that made the tool
+    unusable.
+  - `bash-guard.sh`, which is **unchanged in polarity**: `Bash` against a protected path still
+    refuses. Write/Edit are watched by guards that can see the content; a shell command is not,
+    which is the asymmetry BRIEF_M0.md §1 is about.
+
+  **The cost is stated rather than argued away.** A milestone writing outside its remit is now a
+  line of text, and nothing stops an agent that does not read it. What that buys is a harness that
+  is still installed when it matters — and the guards' own messages are the record of which rule
+  was crossed, which is what makes the commit review something other than a wall of diff.
 
 ## 9. Testing
 

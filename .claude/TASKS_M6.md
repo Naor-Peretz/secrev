@@ -226,6 +226,57 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
         appears wherever the set is spelled out — which is the fourth enforcement shape item 9
         describes, pointed at prose instead of at a deprecated name.
 
+17. - [x] **The `Write`/`Edit` guards report instead of asking or blocking** (owner decision,
+        2026-11-29; `STACK.md` §8 **H-10**). The reason is not ergonomic trimming: installed as it
+        was, the project **could not be developed**. `scope-guard.sh` raised a dialog on every write
+        under `.claude/`, `spec-guard.sh` on every edit to a binding document, and
+        `self-application-guard.sh` blocked outright — so the working answer was to remove the
+        harness, and a control that gets uninstalled protects nothing. That is H-1's collapse
+        arriving by a social route rather than a technical one.
+
+        An intermediate version asked **once per session** and kept a ledger of answers
+        (`hook_ack.py`, `ack-record.sh`, three `syspy.sh` helpers, a `session_id` field in
+        `hook_input.py`). It was a compromise on the *quantity* when the objection was to the
+        design, and it is gone — with nothing asking there is no answer to remember. Removed in the
+        same change rather than left as a mechanism with no caller.
+
+        What replaces the checks: `scripts/check.sh` (pre-commit `--fast`, pre-push and CI in
+        full), `commit-review.sh` **unchanged and still asking** once per commit with the whole
+        staged set, and `bash-guard.sh` **unchanged in polarity**. Each of the three guards keeps
+        exactly one refusal — "I cannot speak", meaning a missing library, an unreadable payload or
+        a note that cannot be emitted — because `exit 2` is the only way a PreToolUse hook is heard
+        when it exits non-zero, and a write that is neither reported nor questioned is the one
+        outcome this mechanism must not produce.
+
+        The cost, stated rather than argued away: a milestone writing outside its remit is now a
+        line of text, and nothing stops an agent that does not read it.
+
+18. - [ ] **`git diff --output=<path>` writes, and the guard classifies it as a read.**
+        `READ_ONLY_GIT` holds `diff`, `log`, `show`, `status` and `blame` by **subcommand**, so
+        `git diff --output=src/secrev/cli.py` is permitted against a protected path. Measured, not
+        theorised — three spellings pass (`git diff`, `git show`, and `git log`, which ignores the
+        flag but is admitted by the same route).
+
+        **Pre-existing, and inconsistent with a decision this file already made.** `find` is
+        deliberately absent from the read-only set because it carries `-delete` and `-exec`, and
+        admitting it "minus those flags" would be a denylist over flags (P3). `git diff` carries
+        `--output`, and it was admitted anyway. Found while defeat-verifying the `|` pipeline
+        exception (H-8), which is **not** where the hole is: every pipeline probe behaved, including
+        fourteen that had to refuse.
+
+        The shape of a real answer is an **allowlist over flags**, which this file already does
+        twice — `STAGE_FLAGS` for `git add`, and "no flag after the interpreter" for the execute
+        category. A denylist on `--output` would be the `find` mistake in a third place. Recorded
+        rather than fixed because it predates this change and tightening it is friction in the
+        direction the owner has just ruled against; it wants its own decision.
+
+19. - [ ] **`git apply` reaches the working tree and the guard never sees it**, because the trigger
+        is a test over path spellings and `git diff | git apply` names no protected path. This is
+        the KNOWN LIMIT `bash_guard.py` already records in its own words — a glob, a variable or a
+        `cd` defeats the trigger the same way — so it is listed here as a measured instance of a
+        documented class rather than as news. The limit is why `STACK.md` §8 H-2 says enforcement of
+        the harness's own files belongs to layers that do not read shell text.
+
 ---
 
 ## Open questions

@@ -72,8 +72,22 @@ def run_hook(
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def write_payload(path: str, body: str) -> dict[str, object]:
-    return {"tool_name": "Write", "tool_input": {"file_path": path, "content": body}}
+def write_payload(path: str, body: str, session: str | None = None) -> dict[str, object]:
+    """A Write payload. `session` is omitted entirely unless one is given.
+
+    Omitted rather than defaulted, because a payload without a `session_id` is
+    the shape the client may actually send and most assertions here send it.
+    Nothing in the guards reads the field since H-10 removed the per-session ask
+    ledger; the parameter stays because a guard that starts keying on the
+    session again should be testable without rewriting every call.
+    """
+    payload: dict[str, object] = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": path, "content": body},
+    }
+    if session is not None:
+        payload["session_id"] = session
+    return payload
 
 
 def asks(stdout: str) -> bool:
@@ -86,6 +100,43 @@ def asks(stdout: str) -> bool:
         return False
     hook_out = parsed.get("hookSpecificOutput", {})
     return bool(hook_out.get("permissionDecision") == "ask")
+
+
+def notes(stdout: str) -> bool:
+    """True when the guard permitted the call *and* said so where the user sees it.
+
+    `systemMessage` and not stderr: a PreToolUse hook exiting 0 has its stderr
+    discarded by the protocol, so the obvious spelling of "warn but allow"
+    reaches nobody. That is the distinction this predicate exists to hold, and
+    `asks` cannot stand in for it -- a guard that silently exited 0 would
+    satisfy `not asks(out)` just as well.
+    """
+    if not stdout.strip():
+        return False
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError:
+        return False
+    if parsed.get("hookSpecificOutput", {}).get("permissionDecision") == "ask":
+        return False
+    return bool(parsed.get("systemMessage"))
+
+
+def note_text(stdout: str) -> str:
+    """The `systemMessage` a reporting guard emitted, or "" when it said nothing.
+
+    The guards' reasons moved from stderr to this field when they stopped
+    refusing (H-10), and the assertions that read them had to move with it: a
+    PreToolUse hook exiting 0 has its stderr discarded, so a test still reading
+    `err` would pass on a guard that had gone silent.
+    """
+    if not stdout.strip():
+        return ""
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError:
+        return ""
+    return str(parsed.get("systemMessage") or "")
 
 
 def invokes_jq(script: Path) -> bool:
@@ -127,19 +178,21 @@ def milestone_tree(value: str | None) -> tempfile.TemporaryDirectory[str]:
 ABS_SRC = str(REPO / "src" / "secrev" / "cli.py")
 
 
-def test_self_application_blocks_eval() -> None:
-    rc, _, err = run_hook("self-application-guard.sh", write_payload(ABS_SRC, "x = eval('1')\n"))
-    assert rc == BLOCK, f"eval into src/secrev must be refused, got rc={rc}"
-    assert "eval(" in err, "the refusal must name the construct it caught"
+def test_self_application_reports_eval() -> None:
+    """Blocked until H-10. `check.sh --fast` in pre-commit is what stops it now,
+    so the window is one commit's work rather than one keystroke."""
+    rc, out, _ = run_hook("self-application-guard.sh", write_payload(ABS_SRC, "x = eval('1')\n"))
+    assert rc == PASS_THROUGH, f"the guard reports and must not block, got rc={rc}"
+    assert "eval(" in note_text(out), "the note must name the construct it caught"
 
 
-def test_self_application_blocks_yaml_load() -> None:
-    rc, _, err = run_hook(
+def test_self_application_reports_yaml_load() -> None:
+    rc, out, _ = run_hook(
         "self-application-guard.sh",
         write_payload(ABS_SRC, "cfg = yaml.load(fh)\n"),
     )
-    assert rc == BLOCK, f"yaml.load into src/secrev must be refused, got rc={rc}"
-    assert "safe_load" in err, "the refusal must point at the sanctioned call"
+    assert rc == PASS_THROUGH, f"the guard reports and must not block, got rc={rc}"
+    assert "safe_load" in note_text(out), "the note must point at the sanctioned call"
 
 
 def test_self_application_permits_clean_source() -> None:
@@ -181,40 +234,178 @@ def test_self_application_refuses_malformed_payload() -> None:
 # ------------------------------------------------------------------ scope-guard
 
 
-def test_scope_guard_asks_on_severity() -> None:
+def test_scope_guard_reports_a_severity_assignment() -> None:
     # The milestone is named, not inherited from .claude/MILESTONE. Reading it
     # from the repo made these assertions change meaning when the marker moved.
     rc, out = scope_at("M1", "src/secrev/sweep.py", "severity = 'high'\n")
-    assert rc == PASS_THROUGH, f"scope-guard asks, never blocks, got rc={rc}"
-    assert asks(out), "assigning a severity in M1 must reach the human"
+    assert rc == PASS_THROUGH, f"scope-guard reports, never blocks, got rc={rc}"
+    assert notes(out), "assigning a severity in M1 must reach the user"
 
 
 def test_scope_guard_permits_in_scope_write() -> None:
     rc, out = scope_at("M1", "src/secrev/sweep.py", "line_no = idx + 1\n")
-    assert rc == PASS_THROUGH and not asks(out), "in-scope M1 work must not prompt"
+    assert rc == PASS_THROUGH and not out.strip(), "in-scope M1 work must not be remarked on"
 
 
 def test_scope_guard_ignores_paths_outside_its_remit() -> None:
     rc, out, _ = run_hook(
         "scope-guard.sh", write_payload(str(REPO / "README.md"), "severity = 'high'\n")
     )
-    assert rc == PASS_THROUGH and not asks(out), "scope-guard owns src/ and patterns/"
+    assert rc == PASS_THROUGH and not out.strip(), "scope-guard owns src/ and patterns/"
 
 
 # ------------------------------------------------------------------- spec-guard
 
 
-def test_spec_guard_asks_on_stack_edit() -> None:
+def test_spec_guard_reports_a_stack_edit() -> None:
     rc, out, _ = run_hook(
         "spec-guard.sh", write_payload(str(REPO / "STACK.md"), "## 10. New section\n")
     )
-    assert rc == PASS_THROUGH, f"spec-guard asks, never blocks, got rc={rc}"
-    assert asks(out), "an edit to a binding document is a decision, not a write"
+    assert rc == PASS_THROUGH, f"spec-guard reports, never blocks, got rc={rc}"
+    assert notes(out), "an edit to a binding document is a decision, and is said out loud"
 
 
 def test_spec_guard_ignores_ordinary_files() -> None:
     rc, out, _ = run_hook("spec-guard.sh", write_payload(str(REPO / "CLAUDE.md"), "# notes\n"))
-    assert rc == PASS_THROUGH and not asks(out), "CLAUDE.md is not one of the three"
+    assert rc == PASS_THROUGH and not out.strip(), "CLAUDE.md is not one of the three"
+
+
+# ------------------------------------------- the Write/Edit guards only report
+#
+# STACK.md §8 H-10, owner decision of 2026-11-29. `scope-guard.sh`,
+# `spec-guard.sh` and `self-application-guard.sh` asked or blocked on every
+# write; installed that way the project could not be developed, so the harness
+# came off, and a control that gets uninstalled protects nothing.
+#
+# These assertions hold the shape of the relaxation, which is the part that can
+# rot quietly:
+#
+#   · a note is a `systemMessage`, never stderr, because a PreToolUse hook that
+#     exits 0 has its stderr discarded -- "warn but allow" spelled `echo >&2`
+#     is silence with a comment in it;
+#   · a note is not silence either, which is what `notes()` is for: `not
+#     asks(out)` would be satisfied by a guard that said nothing at all;
+#   · the one surviving refusal is "I cannot speak", and it still refuses.
+#
+# An earlier version of this rule asked once per session and kept a ledger of
+# answers. It is gone: with nothing asking there is no answer to remember, and
+# `hook_ack.py` / `ack-record.sh` were removed in the same change rather than
+# left as a mechanism with no caller.
+
+
+def test_spec_guard_reports_every_edit_and_never_asks() -> None:
+    """The decision itself, and the repetition is the point.
+
+    Thirty edits to one brief used to raise thirty dialogs. All thirty are now
+    notes -- the same message every time, which is cheap to skim and impossible
+    to dismiss into a habit.
+    """
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        stack = str(root / "STACK.md")
+        for attempt in range(3):
+            rc, out, _ = run_hook("spec-guard.sh", write_payload(stack, "## x\n", "s1"), root)
+            assert rc == PASS_THROUGH, f"spec-guard must not block, got rc={rc}"
+            assert notes(out), f"edit {attempt + 1} must be reported where the user sees it"
+            assert not asks(out), f"edit {attempt + 1} must not raise a dialog"
+
+
+def test_the_note_names_the_document_and_restates_precedence() -> None:
+    """A note nobody can act on is the cost of this rule paid for nothing."""
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        stack = str(root / "STACK.md")
+        _, out, _ = run_hook("spec-guard.sh", write_payload(stack, "## x\n", "s1"), root)
+        message = json.loads(out)["systemMessage"]
+        assert "STACK.md" in message, "the note must name the file it is about"
+        assert "PRD" in message, "and restate which document wins"
+
+
+def test_the_note_is_not_written_to_stderr() -> None:
+    """The reason `hook_note.py` exists rather than an `echo >&2`.
+
+    A PreToolUse hook that exits 0 has its stderr discarded by the protocol: it
+    reaches neither the user nor the model. "Warn but allow" spelled that way is
+    silence with a comment in it, which is the H-1 collapse wearing the costume
+    of a warning. The note must be in the payload.
+    """
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        for hook, path, body in (
+            ("spec-guard.sh", str(root / "STACK.md"), "## x\n"),
+            ("scope-guard.sh", str(root / "patterns" / "_base.yaml"), "x: 1\n"),
+            (
+                "self-application-guard.sh",
+                str(root / "src" / "secrev" / "x.py"),
+                "eval('1')\n",
+            ),
+        ):
+            rc, out, err = run_hook(hook, write_payload(path, body, "s1"), root)
+            assert rc == PASS_THROUGH, f"{hook} must not block, got rc={rc}"
+            assert notes(out), f"{hook} said nothing the user can see"
+            assert not err.strip(), f"{hook} leaked its note to stderr, where exit 0 discards it"
+
+
+def test_a_guard_that_cannot_report_refuses() -> None:
+    """The one refusal class left, and the whole rule rests on it.
+
+    Not a judgment about the write: the guard is saying it cannot speak, and
+    `exit 2` is the only way it is heard. Permitting quietly here would make
+    every assertion above vacuous -- a broken reporter and a clean write would
+    be indistinguishable, which is exactly H-1.
+    """
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        (root / ".claude" / "hooks" / "lib" / "hook_note.py").unlink()
+        for hook, path, body in (
+            ("spec-guard.sh", str(root / "STACK.md"), "## x\n"),
+            ("scope-guard.sh", str(root / "patterns" / "_base.yaml"), "x: 1\n"),
+            (
+                "self-application-guard.sh",
+                str(root / "src" / "secrev" / "x.py"),
+                "eval('1')\n",
+            ),
+        ):
+            rc, _, err = run_hook(hook, write_payload(path, body, "s1"), root)
+            assert rc == BLOCK, f"{hook} permitted a write it could not report on (rc={rc})"
+            assert "hook_note.py" in err, f"{hook} must name what is missing, got {err!r}"
+
+
+def test_the_harness_write_is_reported_and_names_the_file() -> None:
+    """The same bargain on `.claude/`, where the stakes are highest.
+
+    A write here takes effect immediately rather than at commit, so the note
+    says so. This branch asked until 2026-11-29 and was the single largest
+    source of dialogs: it fires on every write under `.claude/`, so a session
+    spent repairing a guard -- the session it exists to permit -- paid one per
+    edit.
+    """
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        guard = str(root / ".claude" / "hooks" / "bash-guard.sh")
+        rc, out, _ = run_hook("scope-guard.sh", write_payload(guard, "exit 0\n", "s1"), root)
+        assert rc == PASS_THROUGH, f"a harness write must never be refused, got rc={rc}"
+        assert notes(out), "a harness write must be reported"
+        assert "bash-guard.sh" in out, "the note must name the file"
+
+
+def test_in_scope_work_stays_silent() -> None:
+    """The control for every assertion above.
+
+    A guard that noted *everything* would satisfy `notes(out)` on each one of
+    them while telling a reader nothing. Silence on in-remit work is what makes
+    a note mean something when it arrives.
+    """
+    with milestone_tree("M6") as tmp:
+        root = Path(tmp)
+        for path, body in (
+            (str(root / "skills" / "security-review" / "SKILL.md"), "# procedure\n"),
+            (str(root / "tests" / "test_x.py"), "x = 1\n"),
+        ):
+            rc, out, _ = run_hook("scope-guard.sh", write_payload(path, body, "s1"), root)
+            assert rc == PASS_THROUGH and not out.strip(), (
+                f"in-scope work must not be remarked on: {path} produced {out!r}"
+            )
 
 
 # ------------------------------------------------------------ determinism-guard
@@ -506,15 +697,36 @@ def test_bash_refuses_unparseable_command() -> None:
     assert bash("cat 'src/secrev/cli.py") == BLOCK
 
 
-def test_bash_refuses_a_read_only_pipeline() -> None:
-    """The cost of the operator ban, asserted rather than discovered.
+def test_bash_permits_a_pipeline_of_reads() -> None:
+    """Permitted since 2026-11-29, and the bound is every segment being a read.
 
-    This used to pass: every segment was read-only, so the safe-separator
-    design permitted it. It is refused now, and that is the price of closing
-    the chain below. Reading a protected file takes one command, or the Read
-    tool.
+    It was refused for two milestones as the stated price of the operator ban,
+    and the price turned out to be most of what a session does against this
+    tree. The exception is sound because it admits only commands classified by
+    what they *are* -- which is the property the ban exists to protect, and the
+    reason `is_execute` segments are not admitted at any position.
     """
-    assert bash("cat src/secrev/cli.py | grep -n eval | head -5") == BLOCK
+    assert bash("cat src/secrev/cli.py | grep -n eval | head -5") == PASS_THROUGH
+    assert bash("grep -rn eval src/secrev | wc -l") == PASS_THROUGH
+    assert bash("git diff -- src/secrev/cli.py | head -40") == PASS_THROUGH
+
+
+def test_bash_refuses_a_pipeline_with_a_segment_that_is_not_a_read() -> None:
+    """Each of these has an allowlisted first segment, which is exactly the
+    shape the operator ban was written for: the chain carries what the guard
+    did not check."""
+    assert bash("cat src/secrev/cli.py | tee /tmp/x") == BLOCK
+    assert bash("cat src/secrev/cli.py | python3 -") == BLOCK
+    assert bash("ls | tee src/secrev/cli.py") == BLOCK
+    assert bash("sh scripts/check.sh | head") == BLOCK
+
+
+def test_a_redirect_is_still_refused_inside_a_pipeline() -> None:
+    """`|` is admissible; a `>` anywhere in the line is not, and the refusal
+    names the `>` rather than the `|` it happens to sit after."""
+    assert bash("cat src/secrev/cli.py | grep eval > /tmp/x") == BLOCK
+    assert bash("cat src/secrev/cli.py | grep eval >> /tmp/x") == BLOCK
+    assert bash("cat src/secrev/cli.py || rm -rf src/") == BLOCK
 
 
 # ------------------------------------------------------- execute, and the chain
@@ -1332,15 +1544,17 @@ def test_milestone_marker_is_m6() -> None:
 
     **Moved last, and that order is the whole content of this assertion.**
     `BRIEF_M6.md` and the M6 case in `scope-guard.sh` landed first, with three
-    assertions above exercising that case — two permits and a refusal, because a
-    case that only refuses can pass by refusing everything — and only then this
-    file. The same order M4 and M5 used, for the same reason. Moving the
-    marker first write-locks the scoped tree against a milestone nobody has
-    scoped — `scope-guard.sh` ends in `refuse_no_rules`, so every write to
-    `src/` would be refused until the brief existed (H-6). That is not a
-    hypothetical: it is what happened between M1 closing and `BRIEF_M2.md`
-    being written, and the remedy is to write the brief, never to move the
-    marker back to buy write access.
+    assertions above exercising that case — two permits and an objection,
+    because a case that only objects can pass by objecting to everything — and
+    only then this file. The same order M4 and M5 used, for the same reason.
+    Moving the marker first used to write-lock the scoped tree against a
+    milestone nobody had scoped: `scope-guard.sh` ends in `note_no_rules`,
+    which **refused** until H-10, so every write to `src/` was refused until
+    the brief existed (H-6). That is not a hypothetical — it is what happened
+    between M1 closing and `BRIEF_M2.md` being written. The guard reports now,
+    so the cost of the wrong order is a milestone running unscoped rather than
+    a locked tree, and the remedy is unchanged: write the brief, never move the
+    marker back.
 
     The dotted token that preceded this one was new and broke an assertion by
     construction: the DoD check below matched `M(\\d+)` and raised "not a
@@ -1911,8 +2125,10 @@ def test_m0_permits_the_work_m0_is_defined_to_do() -> None:
 
 
 def test_m0_refuses_patterns() -> None:
-    rc, _ = scope_at("M0", "patterns/_base.yaml", "- id: py.eval\n")
-    assert rc == BLOCK, "the catalog is M1; M0 has no business there"
+    rc, message = scope_note("M0", "patterns/_base.yaml", "- id: py.eval\n")
+    assert rc == PASS_THROUGH and "no rules describing this write" in message, (
+        "the catalog is M1; M0 has no business there"
+    )
 
 
 # `test_m0_leaves_the_harness_itself_unscoped` stood here. It asserted that a
@@ -1946,6 +2162,18 @@ def scope_at(
         path = str(Path(tmp) / relative) if absolute else relative
         rc, out, _ = run_hook("scope-guard.sh", write_payload(path, body), project_dir=Path(tmp))
     return rc, out
+
+
+def scope_note(milestone: str | None, relative: str, body: str = "x = 1\n") -> tuple[int, str]:
+    """`scope_at`, but handing back the note's text rather than the raw payload.
+
+    Every assertion below that used to read a refusal off stderr reads this
+    instead. The reason is not cosmetic: a PreToolUse hook exiting 0 has its
+    stderr discarded, so a test still checking `err` would be satisfied by a
+    guard that had stopped speaking altogether.
+    """
+    rc, out = scope_at(milestone, relative, body)
+    return rc, note_text(out)
 
 
 def test_bash_refuses_writing_a_threat_model() -> None:
@@ -2056,31 +2284,26 @@ def test_another_milestone_may_not_rewrite_the_threat_model() -> None:
     *consulted* about, never what any milestone answers.
     """
     for milestone in ("M1", "M2"):
-        rc, _ = scope_at(milestone, "threat-models/skill.md", "# Skill\n")
-        assert rc == BLOCK, f"threat-models/ is outside {milestone}'s remit, got rc={rc}"
+        rc, message = scope_note(milestone, "threat-models/skill.md", "# Skill\n")
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({milestone}, rc={rc})"
+        assert "threat models are M3" in message, (
+            f"threat-models/ is outside {milestone}'s remit and must be said so: {message!r}"
+        )
 
 
-def test_m3_refuses_the_scoped_tree_for_its_own_reason() -> None:
+def test_m3_objects_to_the_scoped_tree_for_its_own_reason() -> None:
     """M3 is the threat-model layer and writes prose into `threat-models/`,
     which is outside the scoped tree — so every write the guard *does* see
     under M3 is out of remit. The message has to be M3's own: falling through
-    to `refuse_no_rules` would say "this milestone needs its own rules added
-    here", which is false once they exist, and a refusal that gives a reason it
+    to `note_no_rules` would say "this milestone needs its own rules added
+    here", which is false once they exist, and a guard that gives a reason it
     no longer holds teaches a reader to stop believing the message."""
     for relative in ("src/secrev/structure.py", "patterns/_instruction.yaml"):
-        # run_hook rather than scope_at: a refusal is written to stderr, and
-        # scope_at hands back stdout, which carries `ask` payloads. The message
-        # is the substance of this assertion, so the test has to read the
-        # stream the message is on.
-        with milestone_tree("M3") as tmp:
-            path = str(Path(tmp) / relative)
-            rc, _, err = run_hook(
-                "scope-guard.sh", write_payload(path, "x = 1\n"), project_dir=Path(tmp)
-            )
-        assert rc == BLOCK, f"M3 must refuse {relative}, got rc={rc}"
-        assert "threat-model" in err, f"M3's refusal must name its own remit: {err}"
-        assert "no rules permitting this write" not in err, (
-            f"M3 has rules; it must not refuse as though it had none: {err}"
+        rc, message = scope_note("M3", relative)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert "threat-model" in message, f"M3's note must name its own remit: {message}"
+        assert "no rules describing this write" not in message, (
+            f"M3 has rules; it must not answer as though it had none: {message}"
         )
 
 
@@ -2105,7 +2328,7 @@ def test_m3_5_permits_the_machinery_it_hardens() -> None:
         )
 
 
-def test_m3_5_refuses_the_layers_it_does_not_own() -> None:
+def test_m3_5_objects_to_the_layers_it_does_not_own() -> None:
     """Answered by name rather than by omission. The D-1 assertion in M3 cost a
     real hole to find: a milestone branch refuses the directories it was
     written against and answers "permit" by silence for every one added later,
@@ -2118,15 +2341,11 @@ def test_m3_5_refuses_the_layers_it_does_not_own() -> None:
         ("surfaces/_surfaces.yaml", "reachability classes"),
         ("threat-models/_agentic-core.md", "threat models are M3"),
     ):
-        with milestone_tree("M3.5") as tmp:
-            path = str(Path(tmp) / relative)
-            rc, _, err = run_hook(
-                "scope-guard.sh", write_payload(path, "x\n"), project_dir=Path(tmp)
-            )
-        assert rc == BLOCK, f"M3.5 must refuse {relative}, got rc={rc}"
-        assert expected in err, f"M3.5's refusal must give its own reason: {err}"
-        assert "no rules permitting this write" not in err, (
-            f"M3.5 has rules; it must not refuse as though it had none: {err}"
+        rc, message = scope_note("M3.5", relative, "x\n")
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert expected in message, f"M3.5's note must give its own reason: {message}"
+        assert "no rules describing this write" not in message, (
+            f"M3.5 has rules; it must not answer as though it had none: {message}"
         )
 
 
@@ -2165,11 +2384,11 @@ def test_m4_permits_the_source_it_builds() -> None:
         )
 
 
-def test_m4_refuses_the_layers_it_does_not_own() -> None:
+def test_m4_objects_to_the_layers_it_does_not_own() -> None:
     """Answered by name, which is the D-1 lesson M3 paid a failed assertion for.
 
     `patterns/` is the interesting one: it was *permitted* under M3.5 for a
-    single rewrite and is refused here, so this is a deliberate narrowing rather
+    single rewrite and is objected to here, so this is a deliberate narrowing rather
     than a branch nobody updated. BRIEF_M4.md §1 says no pattern is added — a
     structural rule wanting a pattern that does not exist is a finding about the
     catalog, not a pack edited inside the milestone that would benefit from it.
@@ -2182,15 +2401,11 @@ def test_m4_refuses_the_layers_it_does_not_own() -> None:
         ("patterns/python.yaml", "M4 adds no patterns"),
         ("threat-models/_agentic-core.md", "threat models are M3"),
     ):
-        with milestone_tree("M4") as tmp:
-            path = str(Path(tmp) / relative)
-            rc, _, err = run_hook(
-                "scope-guard.sh", write_payload(path, "x\n"), project_dir=Path(tmp)
-            )
-        assert rc == BLOCK, f"M4 must refuse {relative}, got rc={rc}"
-        assert expected in err, f"M4's refusal must give its own reason: {err}"
-        assert "no rules permitting this write" not in err, (
-            f"M4 has rules; it must not refuse as though it had none: {err}"
+        rc, message = scope_note("M4", relative, "x\n")
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert expected in message, f"M4's note must give its own reason: {message}"
+        assert "no rules describing this write" not in message, (
+            f"M4 has rules; it must not answer as though it had none: {message}"
         )
 
 
@@ -2245,24 +2460,19 @@ def test_m5_may_add_packs_but_not_edit_the_catalog_it_was_given() -> None:
     the threat models, pointed at the tool's oldest input.
     """
     for seed in ("patterns/_base.yaml", "patterns/python.yaml"):
-        rc, _ = scope_at("M5", seed, "patterns: []\n")
-        assert rc == BLOCK, f"M5 may not edit {seed}, got rc={rc}"
+        rc, message = scope_note("M5", seed, "patterns: []\n")
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({seed}, rc={rc})"
+        assert "catalog is closed" in message, f"M5 may not edit {seed}: {message!r}"
 
-    # And the refusal says where the boundary is, since a reader who cannot tell
-    # a scoped refusal from a bug clicks through the next one. `scope_at` keeps
-    # stdout only, so this one goes through `run_hook` for the message.
-    with milestone_tree("M5") as tmp:
-        path = str(Path(tmp) / "patterns" / "_base.yaml")
-        rc, _, err = run_hook(
-            "scope-guard.sh", write_payload(path, "patterns: []\n"), project_dir=Path(tmp)
-        )
-    assert rc == BLOCK
-    assert "_instruction.yaml" in err and "_manifest.yaml" in err, (
-        f"the refusal does not name what M5 may write instead: {err!r}"
+    # And the note says where the boundary is, since a reader who cannot tell a
+    # scoped objection from a bug stops reading the next one.
+    _, message = scope_note("M5", "patterns/_base.yaml", "patterns: []\n")
+    assert "_instruction.yaml" in message and "_manifest.yaml" in message, (
+        f"the note does not name what M5 may write instead: {message!r}"
     )
 
 
-def test_m5_refuses_the_layers_it_does_not_own() -> None:
+def test_m5_objects_to_the_layers_it_does_not_own() -> None:
     """The other half: a milestone that can write anything has no scope. Each
     directory is answered by name rather than by falling through, which is the
     D-1 lesson M3 paid a failed assertion to learn — and these three are exactly
@@ -2272,14 +2482,25 @@ def test_m5_refuses_the_layers_it_does_not_own() -> None:
         "structure/_structure.yaml",
         "threat-models/_agentic-core.md",
     ):
-        rc, _ = scope_at("M5", relative, "x: 1\n")
-        assert rc == BLOCK, f"{relative} is outside M5's remit, got rc={rc}"
+        rc, message = scope_note("M5", relative, "x: 1\n")
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert message, f"{relative} is outside M5's remit and must be said so"
 
 
-def test_scope_guard_refuses_on_unknown_milestone() -> None:
-    """Inverted from a known-open assertion in TASK-001."""
-    rc, _ = scope_at("M9", "src/secrev/sweep.py", "severity = 1\n")
-    assert rc == BLOCK, f"no rules for M9, so it must refuse, got rc={rc}"
+def test_scope_guard_says_it_has_no_rules_for_an_unknown_milestone() -> None:
+    """Inverted from a known-open assertion in TASK-001, and relaxed in H-10.
+
+    H-6's reasoning is untouched by the change of verb: not knowing what is
+    permitted is still not the same as concluding that everything is, and the
+    note says exactly that. What it no longer does is stop the write -- which
+    under M1 closing and M2 unwritten locked the entire scoped tree, and is the
+    shape that made this harness unusable.
+    """
+    rc, message = scope_note("M9", "src/secrev/sweep.py", "severity = 1\n")
+    assert rc == PASS_THROUGH, f"the guard reports, never blocks, got rc={rc}"
+    assert "no rules describing this write" in message, (
+        f"M9 has no rules, and the guard must say so rather than stay quiet: {message!r}"
+    )
 
 
 def test_m2_permits_the_work_m2_is_defined_to_do() -> None:
@@ -2294,11 +2515,12 @@ def test_m2_permits_the_work_m2_is_defined_to_do() -> None:
     assert rc == PASS_THROUGH and not asks(out), "M2 is the surface source; src/ is its remit"
 
 
-def test_m2_refuses_catalog_writes() -> None:
+def test_m2_objects_to_catalog_writes() -> None:
     """M2 adds a candidate *source*, not rules. Packs are M5 (BRIEF_M2.md §1).
     A milestone that can write anything has no scope."""
-    rc, _ = scope_at("M2", "patterns/_manifest.yaml", 'version: "2026.09.1"\n')
-    assert rc == BLOCK, f"patterns/ is outside M2's remit, got rc={rc}"
+    rc, message = scope_note("M2", "patterns/_manifest.yaml", 'version: "2026.09.1"\n')
+    assert rc == PASS_THROUGH, f"the guard reports, never blocks, got rc={rc}"
+    assert "not catalog rules" in message, f"patterns/ is outside M2's remit: {message!r}"
 
 
 def test_m2_does_not_object_to_its_own_subject() -> None:
@@ -2310,17 +2532,17 @@ def test_m2_does_not_object_to_its_own_subject() -> None:
     """
     body = "def surface_entry_point(node):\n    return node\n"
     rc_m2, out_m2 = scope_at("M2", "src/secrev/surfaces.py", body)
-    assert rc_m2 == PASS_THROUGH and not asks(out_m2), "M2 must not be asked about surfaces"
+    assert rc_m2 == PASS_THROUGH and not out_m2.strip(), "M2 must not be told about surfaces"
 
     _, out_m1 = scope_at("M1", "src/secrev/sweep.py", body)
-    assert asks(out_m1), "under M1 the same body must still raise the question"
+    assert notes(out_m1), "under M1 the same body must still be remarked on"
 
 
-def test_scope_guard_refuses_on_unknown_milestone_even_when_clean() -> None:
-    """The refusal is about having no rules, not about what the body contains.
-    A guard that only refuses suspicious content has rules after all."""
-    rc, _ = scope_at("M9", "src/secrev/sweep.py", "line_no = idx + 1\n")
-    assert rc == BLOCK
+def test_scope_guard_speaks_on_an_unknown_milestone_even_when_clean() -> None:
+    """The objection is about having no rules, not about what the body contains.
+    A guard that only objects to suspicious content has rules after all."""
+    rc, message = scope_note("M9", "src/secrev/sweep.py", "line_no = idx + 1\n")
+    assert rc == PASS_THROUGH and "no rules describing this write" in message
 
 
 def test_scope_guard_leaves_unscoped_paths_alone_off_milestone() -> None:
@@ -2334,31 +2556,39 @@ def test_scope_guard_leaves_unscoped_paths_alone_off_milestone() -> None:
 
 def test_scope_guard_refuses_when_milestone_is_missing() -> None:
     """`|| echo M1` was its own H-1 breach: unable to read the marker, it
-    assumed the one milestone it had rules for."""
+    assumed the one milestone it had rules for.
+
+    This one still **refuses**, and the distinction is the whole of H-10: an
+    unreadable marker is not a judgment about the write, it is the guard unable
+    to read the state it reports on. "No rules for M9" is an answer; "I could
+    not find out which milestone this is" is not.
+    """
     rc, _ = scope_at(None, "src/secrev/sweep.py", "severity = 1\n")
     assert rc == BLOCK
 
 
-def test_scope_guard_refuses_during_m0() -> None:
+def test_scope_guard_objects_during_m0() -> None:
     """What TASK-011 makes live. M0 is harness repair and writes nothing under
-    src/ or patterns/, so refusing there is the correct rule for it and not
+    src/ or patterns/, so objecting there is the correct rule for it and not
     merely the absence of one."""
-    rc, _ = scope_at("M0", "src/secrev/sweep.py", "line_no = 1\n")
-    assert rc == BLOCK
+    rc, message = scope_note("M0", "src/secrev/sweep.py", "line_no = 1\n")
+    assert rc == PASS_THROUGH and "no rules describing this write" in message
 
 
-def test_scope_guard_still_asks_on_m1() -> None:
-    """The regression that matters: M1 behaviour is unchanged."""
+def test_scope_guard_still_speaks_on_m1() -> None:
+    """The regression that matters: which writes M1 draws attention to is
+    unchanged, only the verb is."""
     rc, out = scope_at("M1", "src/secrev/sweep.py", "severity = 'high'\n")
-    assert rc == PASS_THROUGH and asks(out)
+    assert rc == PASS_THROUGH and notes(out)
 
 
-def test_a_write_to_the_harness_is_asked_about_under_every_milestone() -> None:
+def test_a_write_to_the_harness_is_reported_under_every_milestone() -> None:
     """The harness was the one layer nothing asked about (M4, round 5).
 
     `Bash` is refused against `.claude/`; `Write` and `Edit` are deliberately
     permitted, so a guard can be repaired from inside a session. The second
-    half of that bargain — that the repair is *visible* — was not being kept:
+    half of that bargain — that the repair is *visible* — was not being kept at
+    all until M4's fifth review, and was a dialog per edit until H-10:
     `is_scoped_path` did not name `.claude/`, so this guard exited 0 on every
     write to a hook, an agent definition or the milestone marker, and the only
     look came at commit, after the session had already run with the changed
@@ -2378,9 +2608,11 @@ def test_a_write_to_the_harness_is_asked_about_under_every_milestone() -> None:
         where = f"milestone {milestone!r}"
         # PASS_THROUGH and not BLOCK: refusing here would make a broken guard
         # unrepairable from the session that noticed it.
-        assert rc == PASS_THROUGH, f"a harness write must ask, not refuse ({where}, rc={rc})"
-        assert asks(out), f"a harness write went unremarked ({where})"
-        assert "bash-guard.sh" in out, f"the question must name the file ({where})"
+        assert rc == PASS_THROUGH, (
+            f"a harness write must be reported, not refused ({where}, rc={rc})"
+        )
+        assert notes(out), f"a harness write went unremarked ({where})"
+        assert "bash-guard.sh" in out, f"the note must name the file ({where})"
 
 
 def test_a_dot_dot_path_does_not_buy_the_harness_answer() -> None:
@@ -2388,8 +2620,10 @@ def test_a_dot_dot_path_does_not_buy_the_harness_answer() -> None:
 
     None of the globs normalised, and for the harness case that was worse than
     an over-match: it is answered *before* the milestone dispatch, so
-    `…/.claude/../src/secrev/x.py` was asked about and permitted where M3 would
-    have refused it. The precedence inverted rather than merely widening.
+    `…/.claude/../src/secrev/x.py` got the harness answer where M3's own was the
+    true one. The precedence inverted rather than merely widening, and it still
+    would: the two branches now give different *notes*, and a reader sent to the
+    wrong one reads the wrong rule.
 
     Normalisation is lexical — `realpath` would cost a process per tool call and
     a utility whose flags differ between GNU and BSD. With a symlinked component
@@ -2399,14 +2633,14 @@ def test_a_dot_dot_path_does_not_buy_the_harness_answer() -> None:
     one. A question nobody needed beats a write nobody saw.
     """
     rc, out = scope_at("M3", ".claude/../src/secrev/x.py", "x = 1\n")
-    assert rc == BLOCK, (
-        f"a `..` path reached the harness case and was permitted under M3 (rc={rc}): {out}"
+    assert rc == PASS_THROUGH and "M3 is the threat-model layer" in note_text(out), (
+        f"a `..` path got the harness note where M3's own rule applies (rc={rc}): {out}"
     )
 
-    # The control: the real harness path still asks, so normalisation has not
-    # quietly removed the case it was added beside.
+    # The control: the real harness path still gets the harness note, so
+    # normalisation has not quietly removed the case it was added beside.
     rc, out = scope_at("M3", ".claude/hooks/bash-guard.sh", "exit 0\n")
-    assert rc == PASS_THROUGH and asks(out)
+    assert rc == PASS_THROUGH and "HARNESS" in note_text(out)
 
 
 def test_the_harness_question_does_not_fire_on_the_rest_of_the_tree() -> None:
@@ -2435,22 +2669,22 @@ def test_the_harness_question_does_not_fire_on_the_rest_of_the_tree() -> None:
 
 def test_relative_path_reaches_self_application_guard() -> None:
     """Inverted from a known-open assertion in TASK-001."""
-    rc, _, _ = run_hook(
+    rc, out, _ = run_hook(
         "self-application-guard.sh", write_payload("src/secrev/cli.py", "x = eval('1')\n")
     )
-    assert rc == BLOCK, f"relative path must be guarded, got rc={rc}"
+    assert rc == PASS_THROUGH and notes(out), f"relative path must be guarded, got rc={rc}"
 
 
 def test_relative_path_reaches_scripts_coverage() -> None:
-    rc, _, _ = run_hook(
+    rc, out, _ = run_hook(
         "self-application-guard.sh", write_payload("scripts/self_check.py", "x = eval('1')\n")
     )
-    assert rc == BLOCK
+    assert rc == PASS_THROUGH and notes(out)
 
 
 def test_relative_path_reaches_scope_guard() -> None:
     rc, out = scope_at("M1", "src/secrev/sweep.py", "severity = 'high'\n", absolute=False)
-    assert rc == PASS_THROUGH and asks(out)
+    assert rc == PASS_THROUGH and notes(out)
 
 
 def test_relative_path_reaches_determinism_guard() -> None:
@@ -2555,8 +2789,8 @@ def test_glob_still_matches_both_spellings() -> None:
         "scripts/x.py",
         str(REPO / "scripts" / "x.py"),
     ):
-        rc, _, _ = run_hook("self-application-guard.sh", write_payload(path, "x = eval('1')\n"))
-        assert rc == BLOCK, f"{path} must stay guarded, got rc={rc}"
+        rc, out, _ = run_hook("self-application-guard.sh", write_payload(path, "x = eval('1')\n"))
+        assert rc == PASS_THROUGH and notes(out), f"{path} must stay guarded, got rc={rc}"
 
 
 # ----------------------------------------------------------- protected paths
@@ -2574,14 +2808,15 @@ def test_self_application_guards_scripts() -> None:
     at scripts/. This hook is the only control over that directory, which
     raises the bar on it rather than lowering it.
     """
-    rc, _, err = run_hook(
+    rc, out, _ = run_hook(
         "self-application-guard.sh",
         write_payload(str(REPO / "scripts" / "self_check.py"), "x = eval('1')\n"),
     )
-    assert rc == BLOCK, f"eval into scripts/ must be refused, got rc={rc}"
-    assert "eval(" in err
-    assert "src/secrev" not in err, (
-        "the refusal names the file it refused; it said src/secrev for a "
+    assert rc == PASS_THROUGH, f"the guard reports and must not block, got rc={rc}"
+    message = note_text(out)
+    assert "eval(" in message
+    assert "src/secrev" not in message, (
+        "the note names the file it is about; it said src/secrev for a "
         "write to scripts/, which was true only while the guard covered one "
         "directory"
     )
@@ -2614,19 +2849,19 @@ def test_self_application_ignores_pattern_data() -> None:
 
 def test_scope_guard_covers_scripts() -> None:
     rc, out = scope_at("M1", "scripts/render.py", "severity = 'high'\n")
-    assert rc == PASS_THROUGH and asks(out), "scripts/ is in the scope guard's remit"
+    assert rc == PASS_THROUGH and notes(out), "scripts/ is in the scope guard's remit"
 
 
 def test_scope_guard_covers_patterns() -> None:
     rc, out = scope_at("M1", "patterns/_base.yaml", "multiline: true\n")
-    assert rc == PASS_THROUGH and asks(out), "patterns/ is the tool's input"
+    assert rc == PASS_THROUGH and notes(out), "patterns/ is the tool's input"
 
 
 def test_scope_guard_covers_surfaces() -> None:
     """surfaces/ is in the scoped tree: a milestone with no business there
     refuses it, as M0 refuses patterns/."""
-    rc, _ = scope_at("M0", "surfaces/_surfaces.yaml", 'version: "2026.09.1"\n')
-    assert rc == BLOCK, f"surfaces/ is outside M0's remit, got rc={rc}"
+    rc, message = scope_note("M0", "surfaces/_surfaces.yaml", 'version: "2026.09.1"\n')
+    assert rc == PASS_THROUGH and message, f"surfaces/ is outside M0's remit, got rc={rc}"
 
 
 def test_m2_permits_the_surface_kinds() -> None:
@@ -2648,8 +2883,8 @@ def test_scope_guard_covers_structure() -> None:
     milestone with no business there can, because that needs the path to reach
     the guard in the first place.
     """
-    rc, _ = scope_at("M0", "structure/_structure.yaml", 'version: "2026.09.1"\n')
-    assert rc == BLOCK, f"structure/ is outside M0's remit, got rc={rc}"
+    rc, message = scope_note("M0", "structure/_structure.yaml", 'version: "2026.09.1"\n')
+    assert rc == PASS_THROUGH and message, f"structure/ is outside M0's remit, got rc={rc}"
 
 
 def test_scope_guard_covers_the_procedure() -> None:
@@ -2662,8 +2897,8 @@ def test_scope_guard_covers_the_procedure() -> None:
     a refusal under a milestone with no business there needs the path to reach
     the guard at all.
     """
-    rc, _ = scope_at("M0", "skills/security-review/SKILL.md", "# Procedure\n")
-    assert rc == BLOCK, f"the procedure is outside M0's remit, got rc={rc}"
+    rc, message = scope_note("M0", "skills/security-review/SKILL.md", "# Procedure\n")
+    assert rc == PASS_THROUGH and message, f"the procedure is outside M0's remit, got rc={rc}"
 
 
 def test_m6_permits_the_procedure_it_writes() -> None:
@@ -2682,17 +2917,19 @@ def test_m6_permits_the_one_script_it_must_edit() -> None:
     rc, out = scope_at("M6", "scripts/protected_snapshot.py", "x = 1\n")
     assert rc == PASS_THROUGH and not asks(out), "the snapshot's root list is M6's remit"
 
-    rc, _ = scope_at("M6", "scripts/check.sh", "echo x\n")
-    assert rc == BLOCK, f"the rest of scripts/ is outside M6's remit, got rc={rc}"
+    rc, message = scope_note("M6", "scripts/check.sh", "echo x\n")
+    assert rc == PASS_THROUGH and "not the gate that checks it" in message, (
+        f"the rest of scripts/ is outside M6's remit, got rc={rc}: {message!r}"
+    )
 
 
-def test_m6_refuses_the_pipeline_for_its_own_reason() -> None:
-    """M6 writes prose and is refused code and data — the inverse of M5, which
-    wrote both and was refused prose.
+def test_m6_objects_to_the_pipeline_for_its_own_reason() -> None:
+    """M6 writes prose and is told off for code and data — the inverse of M5,
+    which wrote both and was told off for prose.
 
-    Each refusal must give M6's own reason. Falling through to
-    `refuse_no_rules` would say "this milestone needs its own rules added
-    here", which is false once they exist, and a refusal giving a reason that no
+    Each objection must give M6's own reason. Falling through to
+    `note_no_rules` would say "this milestone needs its own rules added
+    here", which is false once they exist, and a guard giving a reason that no
     longer holds teaches a reader to stop believing the message (H-9).
     """
     cases = {
@@ -2703,17 +2940,11 @@ def test_m6_refuses_the_pipeline_for_its_own_reason() -> None:
         "threat-models/skill.md": "M3",
     }
     for relative, expected in cases.items():
-        # run_hook rather than scope_at: a refusal goes to stderr and scope_at
-        # hands back stdout, which carries `ask` payloads.
-        with milestone_tree("M6") as tmp:
-            path = str(Path(tmp) / relative)
-            rc, _, err = run_hook(
-                "scope-guard.sh", write_payload(path, "x = 1\n"), project_dir=Path(tmp)
-            )
-        assert rc == BLOCK, f"M6 must refuse {relative}, got rc={rc}"
-        assert expected in err, f"M6's refusal of {relative} must say why: {err}"
-        assert "no rules permitting this write" not in err, (
-            f"M6 has rules; it must not refuse as though it had none: {err}"
+        rc, message = scope_note("M6", relative)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert expected in message, f"M6's note on {relative} must say why: {message}"
+        assert "no rules describing this write" not in message, (
+            f"M6 has rules; it must not answer as though it had none: {message}"
         )
 
 

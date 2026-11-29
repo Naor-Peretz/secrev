@@ -228,9 +228,22 @@ COMMAND_AND_SUBCOMMAND = 2
 # punctuation at all. Banning the operators refuses both without depending on
 # which of them happens to look dangerous.
 #
-# The cost is real and is asserted, not hidden: `cat src/x.py | grep foo` is a
-# read-only pipeline and is now refused. Reading a protected file takes one
-# command, or the Read tool.
+# **One exception, added 2026-11-29: a pipeline whose every segment reads.**
+# `cat src/x.py | grep foo` was refused until then, and the cost was not
+# theoretical — reading protected files through pipelines is most of what a
+# session does against this tree, and the refusal arrived several times an hour
+# while nothing it prevented was ever attempted.
+#
+# It is sound for the reason the general ban is not. The argument above is that
+# segment-checking holds "only while every command is classified by what it
+# *is*; the execute category classifies by what it *runs*". So the exception
+# admits exactly the category classified by what it is: every segment must be
+# `is_read_only`, and `is_execute` and `is_stage` segments are not admitted at
+# any position. A redirect, a `;`, an `&&`, a subshell or a substitution
+# anywhere in the line disqualifies it — the only operator token permitted is a
+# bare `|`, so `||` and `>` and `2>` each fall straight through to the ban.
+# `tee` is not read-only, so `ls | tee src/x.py` is still refused, and nothing
+# in READ_ONLY can write without an operator this rule already rejects.
 SUBSTITUTION = ("$(", "`", "${")
 
 # shlex's default punctuation set. Any token made only of these is an operator.
@@ -273,6 +286,28 @@ def is_read_only(tokens: list[str]) -> bool:
     if command == "git":
         return len(tokens) > 1 and tokens[1] in READ_ONLY_GIT
     return command in READ_ONLY
+
+
+def _operator_tokens(tokens: list[str]) -> list[str]:
+    return [t for t in tokens if t.strip() and all(c in OPERATOR_CHARS for c in t)]
+
+
+def is_read_only_pipeline(tokens: list[str]) -> bool:
+    """A `|` chain in which every segment is itself an allowlisted read.
+
+    Classified by what each command *is*, never by what it runs, which is the
+    property the general operator ban exists to protect and the reason this
+    narrow exception does not reopen it. `||`, `&`, `;` and every redirect
+    arrive as their own operator token and are not a bare `|`, so one test
+    rejects all of them without enumerating any.
+    """
+    ops = _operator_tokens(tokens)
+    if not ops or any(op != "|" for op in ops):
+        return False
+    parts = segments(tokens)
+    if len(parts) < 2:
+        return False
+    return all(part and is_read_only(part) for part in parts)
 
 
 def is_stage(tokens: list[str]) -> bool:
@@ -375,14 +410,39 @@ def _syntax_refusal(command: str, tokens: list[str]) -> str | None:
         return "a newline separates commands — this guard answers about one command"
     if any(marker in command for marker in SUBSTITUTION):
         return "command substitution — the guard cannot establish what runs"
-    for token in tokens:
-        if not token.strip():
-            continue
-        if all(char in OPERATOR_CHARS for char in token):
-            return (
-                f"shell operator {token!r} — chaining, grouping and redirection "
-                "all carry a write past the command the guard checked"
-            )
+    # Checked after the newline and substitution tests, never before them: a
+    # pipeline is only a pipeline once the line is known to hold one command
+    # list with nothing interpolated into it.
+    #
+    # A `|`-only chain that is *not* all reads gets its own refusal rather than
+    # falling through to the operator ban below, which would name `'|'` as the
+    # problem when the problem is `tee`. A guard that gives a reason it does not
+    # hold teaches a reader to stop believing the message (H-9).
+    ops = _operator_tokens(tokens)
+    if ops and all(op == "|" for op in ops):
+        if is_read_only_pipeline(tokens):
+            return None
+        offender = next(
+            (part for part in segments(tokens) if not part or not is_read_only(part)), None
+        )
+        name = offender[0] if offender else "an empty segment"
+        return (
+            f"a pipeline is permitted only when every segment reads, and {name!r} does not "
+            "— a segment is judged by what the command is, never by what it runs"
+        )
+    # A redirect or a separator is named ahead of a `|` that happens to come
+    # first in the line: in `cat x | grep y > out` the `|` is admissible on its
+    # own and the `>` is what disqualifies the line, so naming the `|` would
+    # send a reader to rewrite the half that was fine (H-9).
+    # `op` rather than `token`: ruff's S105 reads `token != "…"` as a hardcoded
+    # credential comparison, and silencing a lint with a noqa here would be the
+    # one place in this file where a rule is turned off rather than satisfied.
+    offenders = [op for op in ops if op != "|"] or ops
+    if offenders:
+        return (
+            f"shell operator {offenders[0]!r} — chaining, grouping and redirection "
+            "all carry a write past the command the guard checked"
+        )
     return None
 
 
@@ -436,8 +496,9 @@ def main() -> int:
         "the self-application and scope guards can see it.\n"
         "Reading one of these paths is unaffected — cat, grep, head, tail, wc, ls, "
         "rg, git diff, git log — and so is staging it with git add, and running an "
-        "existing script: sh <x.sh>, python3 <x.py>. One command at a time: no `;`, "
-        "`&&`, `|`, redirect or "
+        "existing script: sh <x.sh>, python3 <x.py>. A `|` pipeline is fine while "
+        "every segment is one of those reads, so `cat <f> | grep x | head` works; "
+        "everything else is one command at a time — no `;`, `&&`, `||`, redirect or "
         "substitution beside a protected path, because each of those carries a "
         "write past the command that was checked.\n"
     )

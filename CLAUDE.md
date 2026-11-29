@@ -57,9 +57,10 @@ a replaced mechanism's old name across the whole tree came out of the last two r
 itself run narrowly the first time.
 
 The marker now reads `M4`, moved **after** `BRIEF_M4.md` and the M4 case in `scope-guard.sh`
-existed and had assertions exercising them. Moving it first write-locks the scoped tree with no
-rules to permit anything (H-6). What M3.5 changed, because most of it is behaviour the rest of this
-file describes:
+existed and had assertions exercising them. Moving it first write-locked the scoped tree with no
+rules to permit anything — which is what H-6 did until H-10 made it a note, and the ordering is
+still right because a guard with nothing to say about the current state is not a guard. What M3.5
+changed, because most of it is behaviour the rest of this file describes:
 
 - **Two new flags.** `--exclude NAMES` *replaces* the default exclusion set (`--exclude ""` skips
   nothing); `--max-file-bytes N` bounds what is read, default 5 MiB. Both are on `recon`, `sweep`
@@ -201,10 +202,12 @@ had not reached; leaving it at `M0` after M0 closed would have refused every wri
 token — `scope-guard.sh` compares it by exact string and `commands/commit.md` pipes it through `tr`
 to build a branch name — so a checklist does not go in it.
 
-Moving it forward write-locks the scoped tree until the next brief exists. `scope-guard.sh` ends in
-`*) refuse_no_rules`, so between M1 closing and `BRIEF_M2.md` being written every write to `src/`
-was refused (H-6). **The remedy is to write the next brief and give the guard its rules — never to
-move the marker back to buy write access.** Under M3 the guard permits `threat-models/` and refuses
+Moving it forward used to write-lock the scoped tree until the next brief existed: `scope-guard.sh`
+ends in `*) note_no_rules`, which **refused** until H-10, so between M1 closing and `BRIEF_M2.md`
+being written every write to `src/` was refused (H-6). It reports now, and the paragraphs below
+describe which rule a write crosses rather than what it is stopped by. **The remedy is unchanged:
+write the next brief and give the guard its rules — never move the marker back to buy write
+access.** Under M3 the guard permits `threat-models/` and objects to
 everything else in the scoped tree: M3 writes prose, and `structure.py` is M4, the instruction and
 manifest packs M5, `SKILL.md` and the Phase 2 gate M6. **Under M5 the shape inverted once:**
 `patterns/` was permitted **by filename** — `_instruction.yaml` and `_manifest.yaml`, the two the
@@ -215,9 +218,9 @@ catalog is closed again, `src/secrev/` is refused too, and the permits are two *
 any directory. The filename-level permit is now the normal form rather than M5's exception, and the
 rule behind it is the owner's correction to M5's first draft: a brief that names files names
 something a guard can check, and declining to check it is a weaker rule arguing for itself. Each
-refuses with M3's own reason rather than
-falling through to `refuse_no_rules`, whose message ("this milestone needs its own rules added
-here") is false once they exist — a refusal giving a reason it no longer holds teaches a reader to
+objects with M3's own reason rather than
+falling through to `note_no_rules`, whose message ("this milestone needs its own rules added
+here") is false once they exist — a guard giving a reason it no longer holds teaches a reader to
 stop believing the message (H-9). An assertion in `attack.py` refuses any unticked
 Definition-of-done box in a brief below the marker, so the marker cannot pass an unfinished
 milestone.
@@ -420,25 +423,39 @@ layers that do not read shell text (STACK.md §8 H-2).
 What it permits beside a protected path: the read-only set (`cat`, `grep`, `head`, `tail`, `wc`,
 `ls`, `rg`, `git diff`, `git log`), staging with `git add` (since 2026-09-22 — the index, never
 the file), and running an existing script — `sh <x.sh>`, `python3 <x.py>` with no flag after the
-interpreter. What it refuses: everything else, **and every shell operator**.
-No `;`, `&&`, `||`, `|`, newline, redirect, subshell or substitution, because each of those carries
-a write past the command that was actually checked. That costs read-only pipelines: `cat src/x.py |
-grep foo` is refused, and reading a protected file takes one command or the `Read` tool.
+interpreter. What it refuses: everything else, **and every shell operator but one**.
+No `;`, `&&`, `||`, newline, redirect, subshell or substitution, because each of those carries
+a write past the command that was actually checked.
+
+**`|` is the exception, since 2026-11-29, and only when every segment of the chain is itself an
+allowlisted read.** `cat src/x.py | grep foo | head` is permitted; `cat src/x.py | tee x` and `sh
+scripts/check.sh | head` are not, and each is refused naming the segment that disqualified it
+rather than naming the `|`. It is sound for the reason the general ban is not: the ban exists
+because the *execute* category classifies a command by what it runs, so a chain can carry a write
+past an allowlisted first command — and this exception admits only the category classified by what
+a command **is**. A `>` or a `;` anywhere in the line disqualifies it, so the test is one
+comparison against a bare `|` rather than an enumeration of operators (P3). It was refused until
+then, and the cost was not theoretical: reading protected files through pipelines is most of what a
+session does against this tree, and the refusal arrived several times an hour while nothing it
+prevented was ever attempted.
 
 `find` is deliberately absent from the read-only set — it carries `-delete` and `-exec`, and
 admitting it "minus those flags" would be a denylist over flags (P3).
 
-`.claude/` is refused to `Bash` and **asked about** for `Write` and `Edit`. A write to a guard is
+`.claude/` is refused to `Bash` and **reported on** for `Write` and `Edit`. A write to a guard is
 untouched by *this* hook, so repairing the harness from the session that noticed the breakage stays
-possible; `scope-guard.sh` then asks, so it also stays visible. That second half is OQ4's own
+possible; `scope-guard.sh` then says so, so it also stays visible. That second half is OQ4's own
 wording (`TASKS_M0.md`) and was not enforced until M4's fifth review: `is_scoped_path` did not name
 `.claude/`, so a write to a hook, an agent definition or the milestone marker produced silence, and
 the only look came at commit — after the session had already been running with the changed guard.
-The question is answered **before** the per-milestone dispatch, because a milestone branch written
+It was a *dialog* until 2026-11-29, and that branch is the single largest reason the harness had to
+come off to get work done: it fires on every Write and every Edit under `.claude/`, so a session
+spent repairing a guard — exactly the session it exists to permit — paid a dialog per edit (H-10).
+The answer is given **before** the per-milestone dispatch, because a milestone branch written
 before a directory existed permits that directory by silence (the D-1 failure), and because
-repairing a guard is the same act under every milestone. Scoping it without that ordering turns a
-repair into a refusal under M0 and under any milestone with no rules, which two assertions now
-hold.
+repairing a guard is the same act under every milestone. Scoping it without that ordering turned a
+repair into a refusal under M0 and under any milestone with no rules, which two assertions still
+hold against the reporting form.
 
 M0 exists because a harness that reports green while verifying nothing is worse than no harness:
 the green is taken as evidence.
@@ -610,9 +627,9 @@ them, no tool that can write to a protected path is unwatched (H-3).
 | `bash-guard.sh` | PreToolUse Bash | **Refuses** a Bash command touching `src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/` or `.claude/` unless it reads (allowlisted command), stages (`git add`), or runs an existing script (`sh <x.sh>`, `python3 <x.py>`, no flags). Every shell operator refuses — chaining carries a write past the command that was checked |
 | *(every hook)* | — | **Starts Python isolated, and starts an interpreter the reviewed code cannot rewrite**: `-I` always, `-S` where the script is stdlib-only, and the interpreter comes from `lib/syspy.sh` — fixed absolute candidates ahead of PATH, the chosen one not *replaceable* by this user — stronger than unwritable three times over: replacing a file needs write permission on its *directory* rather than on the file, `-w` follows a symlink and so answers about the target, and a directory its owner closed at mode 0555 is still one `chmod` from writable, so `-O` sits beside `-w`. A symlinked *ancestor* is the known gap, documented in `lib/syspy.sh` with why it is not closed. `.venv/bin/python` was writable by the suite and watched by nothing, and `command -v python3` searches a PATH whose first entries the user owns; the flags are the replaced interpreter's own, so they protected nothing. A decider exiting outside the protocol (0 permit, 2 refuse) is a refusal, because exit 1 is non-blocking and every way of breaking a guard was a way of making it permit. Python puts a script's own directory first on `sys.path`, so a `json.py` planted in `lib/` owned every guard until M4's third review. No hook imports our own code through the bytecode cache — `commit_review.py` loads `bash_guard` from source — so a planted `.pyc` has nothing to replace. Both are held by `attack.py`, statically and by running the plants against the real hooks |
 | `commit-review.sh` | PreToolUse Bash | **Asks** on any `git commit`, with the staged set in the approval dialog — protected paths and executable bits marked, unstaged tracked changes listed. The replacement for hand-staging (2026-09-22), not an optional extra; refuses when the index cannot be read (H-9) |
-| `self-application-guard.sh` | PreToolUse Write/Edit | **Blocks** a write that would put `eval`, `exec`, `pickle`, `shell=True`, `yaml.load`, `Loader=`, or a network client into Python under `src/` or `scripts/` |
-| `scope-guard.sh` | PreToolUse Write/Edit | **Asks** when a write reaches past the milestone in `.claude/MILESTONE`, and on every write to `.claude/` whatever the milestone — the harness is what writes the project, and a change to it takes effect immediately rather than at commit; **refuses** when that milestone has no rules (H-6) |
-| `spec-guard.sh` | PreToolUse Write/Edit | **Asks** before any edit to the PRD, `STACK.md`, or a brief, restating precedence |
+| `self-application-guard.sh` | PreToolUse Write/Edit | **Reports** a write that would put `eval`, `exec`, `pickle`, `shell=True`, `yaml.load`, `Loader=`, or a network client into Python under `src/` or `scripts/`. Blocked until 2026-11-29 (H-10); `check.sh --fast` in `pre-commit` is what stops it now |
+| `scope-guard.sh` | PreToolUse Write/Edit | **Reports** when a write reaches past the milestone in `.claude/MILESTONE`, and on every write to `.claude/` whatever the milestone — the harness is what writes the project, and a change to it takes effect immediately rather than at commit. Asked and refused until 2026-11-29 (H-10) |
+| `spec-guard.sh` | PreToolUse Write/Edit | **Reports** every edit to the PRD, `STACK.md`, or a brief, restating precedence (H-10) |
 | `determinism-guard.sh` | PostToolUse | Re-runs the determinism check when a file named by `is_nfr3_path` is touched |
 | `async-check.sh` | PostToolUse | Runs ruff + pytest + self-check in the background, debounced |
 | `plan-review.sh` | PostToolUse ExitPlanMode | Routes every plan through the `plan-reviewer` agent before code |
@@ -636,7 +653,10 @@ everything that milestone was supposed to police.
 ### Harness state and what is committed
 
 Hook state — the background gate log, its seen-marker, and the `gate-passed` marker — lives in
-`.claude/hooks/state/`, created on demand. It was `$TMPDIR` first, which is wrong for a reason
+`.claude/hooks/state/`, created on demand. A per-session ledger of answered questions was built
+here and removed in the same branch: under H-10 the guards ask nothing, so there is no answer to
+remember, and keeping the store would have been a mechanism with no caller. It was `$TMPDIR` first,
+which is wrong for a reason
 worth keeping: `secrev-gate-passed` is a global name, so two clones on one machine share it, one
 checkout's green run silences the other's Stop hook, and the result is a false all-clear.
 
@@ -658,7 +678,7 @@ the last checkpoint before work becomes history.
 | File | Role |
 |---|---|
 | `REQUIREMENTS_security-review-skill.md` | PRD — *why*. Principles P1–P11, FRs by phase, data contracts (§7), guardrails G-1…G-6, NFRs, build order M1–M12, decisions D-2…D-12. |
-| `STACK.md` | Binding stack/environment decisions — *mechanism*. Applies to every milestone. §8 binds the harness itself (H-1…H-9). |
+| `STACK.md` | Binding stack/environment decisions — *mechanism*. Applies to every milestone. §8 binds the harness itself (H-1…H-10). |
 | `BRIEF_M0.md` | Harness repair. Closed. |
 | `BRIEF_M1.md` | The pattern sweep — the first milestone that produced `src/secrev/`. Closed. |
 | `BRIEF_M2.md` | The surface source. Closed. |
@@ -804,12 +824,13 @@ stays there.
   there removes a check from every later review while every run still reports success. Two
   segments, like `tests/golden/` and for the same reason — a bare `skills` would also protect
   `tests/fixtures/skills/quiet/SKILL.md`, and the real path is known. `.claude/`
-  is refused to `Bash` and asked about for `Write`/`Edit`, so a guard can still be repaired by the
+  is refused to `Bash` and reported on for `Write`/`Edit`, so a guard can still be repaired by the
   session that found it broken, and the repair is seen when it happens rather than at commit.
 - **H-5** Path globs carry no leading anchor: `src/secrev/*.py|*/src/secrev/*.py`, not
   `*/src/secrev/*.py` alone, which relies on the client always sending absolute paths. The earlier
   form `*src/secrev/*.py` over-matched — `scripts/` caught `transcripts/`.
-- **H-6** A guard with no rules for the current state refuses. **H-7** agent definitions reference
+- **H-6** A guard with no rules for the current state says so rather than concluding that
+  everything is permitted — a refusal until H-10, a note since. **H-7** agent definitions reference
   `STACK.md`, never restate it. **H-8** a guard nobody has tried to defeat is an assumption, not a
   control — after any guard change, attempt the bypass. **H-9** a guard answers only in the
   protocol's exit codes, and refuses when it cannot read the state it gates on rather than
