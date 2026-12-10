@@ -361,6 +361,31 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
         documented class rather than as news. The limit is why `STACK.md` §8 H-2 says enforcement of
         the harness's own files belongs to layers that do not read shell text.
 
+20. - [ ] **`--entry`'s help string still describes the roots the owner corrected in M5.**
+        `cli.py` prints *"Default: every inventoried file that can be read as text"*. The behaviour
+        is the opposite and has been since M5: `closure._resolve_roots` takes `None` to mean **the
+        entry points the target declares**, and its own docstring says a run whose roots are the
+        whole inventory "has computed the tree rather than a closure". Found by reading the CLI's
+        help while writing Phase 1 of the procedure, which is the first time anything in this
+        project read that string beside the behaviour it describes.
+
+        **It is the highest-priority category of the stale-mechanism rule and it survived the pass
+        that invented the rule.** `CLAUDE.md` orders the work by who reads it and puts a *printed
+        string* first, "because it is the only one read beside the output it describes, so a stale
+        one contradicts itself on screen". M5 corrected the roots, ran the search, and this line
+        was not in the result — a `git grep` for the removed identifier does not reach a help
+        string that paraphrases the old rule in prose and names nothing. That is the limit already
+        recorded as item 9's: *it cannot catch a claim that is true for the old reason and phrased
+        without the old name.* Here it is in a new place, and the new place is worse than the
+        `big.js` comment, because a comment is read by whoever changes the mechanism while this is
+        read by whoever is about to run the command.
+
+        Recorded rather than fixed: `src/secrev/` is refused to M6 by name, and Q2's answer kept
+        it refused by choosing prose over a mechanism. It is an M5 correction in its own commit —
+        one line, and the one-line size is the argument for the discipline rather than against it.
+        Four milestones recorded gaps instead of reaching into another's remit, and that habit is
+        what gave M5 its input.
+
 ---
 
 ## Open questions
