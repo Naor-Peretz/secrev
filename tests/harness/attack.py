@@ -2246,22 +2246,29 @@ def test_bash_does_not_protect_a_path_merely_containing_skills() -> None:
     assert bash("echo x > skills/other-thing/SKILL.md") == PASS_THROUGH
 
 
-def test_the_procedure_does_not_exist_yet() -> None:
-    """The protection landed **before** the file, and this is what makes that a
-    measurement rather than a claim.
+def test_the_procedure_exists_and_arrived_after_its_protection() -> None:
+    """Inverted, as its predecessor said to invert it when the file arrived.
 
-    The same device `closure.py` used in `m4/close`: `is_nfr3_path` named the
-    file while it did not exist, and an assertion held that it was absent so
-    that the ordering was tested instead of asserted. A guard that starts
-    watching after the first write has already missed the write that matters.
+    Until then this held that `SKILL.md` was **absent**, which is what made
+    "the protection landed before the file" a measurement rather than a claim —
+    the device `closure.py` used in `m4/close`, where `is_nfr3_path` named a
+    file that did not exist and an assertion held it missing. A guard that
+    starts watching after the first write has already missed the write that
+    matters.
 
-    **When `SKILL.md` arrives, invert this**: assert that it exists, which is
-    what M5 did to this assertion's predecessor.
+    What the inverted form is still worth: the path the guards protect and the
+    path the procedure occupies are now asserted to be the same string. They
+    were written in different commits, and a protected directory beside the
+    real one protects nothing — a failure that is silent in both directions,
+    because the guard refuses writes nobody makes while the file nobody
+    protects takes them.
     """
-    assert not (REPO / "skills" / "security-review" / "SKILL.md").exists(), (
-        "SKILL.md now exists — invert this assertion to assert its presence, "
-        "the way M5 did for closure.py"
+    procedure = REPO / "skills" / "security-review" / "SKILL.md"
+    assert procedure.is_file(), (
+        "the procedure is missing from the one path scope-guard.sh permits by name "
+        "and H-4 protects; if it moved, both have to move with it"
     )
+    assert bash("echo x > skills/security-review/SKILL.md") == BLOCK
 
 
 def test_m3_permits_its_own_deliverables() -> None:
