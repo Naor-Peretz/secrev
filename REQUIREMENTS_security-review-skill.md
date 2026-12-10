@@ -310,7 +310,17 @@ evals/                              # regression corpus + eval set (§11)
 - **FR-2.1** For any agentic archetype, load `_agentic-core.md` **plus** each matching overlay.
   For conventional archetypes, load the overlay alone.
 - **FR-2.2** Present the composed threat model to the user *before* reading artifact content.
-  A hard ordering gate — enforced by SKILL.md structure and validated in evals (§11).
+  A hard ordering gate, enforced in three layers that arrive in three different milestones:
+  `SKILL.md` structure (M6), a `run.json` acknowledgement entry that a later command requires and
+  whose absence exits **1** (M7, beside `verify_ledger.py` — the other hard gate, where the
+  exit-code work already lives), and validation in evals (M10, §11).
+  **Until the M7 layer exists, document structure is the whole of the enforcement**, which `STACK.md`
+  H-1 does not accept as a check: a skip attempt succeeds and nothing records it, so §12.2's
+  gate-compliance metric has nothing measuring it before M7. That is a stated gap, not a silent one.
+  The three-layer wording is a correction: this requirement read "enforced by SKILL.md structure and
+  validated in evals" until 2026-12-10, which assigned the gate to a paragraph for four milestones
+  and to an eval suite for one more. Raised by `BRIEF_M6.md` §6 Q2 rather than resolved inside the
+  brief, per `BRIEF_M1.md` §8, and decided there as option (c).
 - **FR-2.3** Each overlay declares: applicability signals, archetype-specific trust boundaries and
   sinks, mandatory questions, pattern packs to enable, and known-good implementations.
 
@@ -848,9 +858,9 @@ Each milestone ships something usable on its own; nothing is a big-bang dependen
 | M4 | `structure.py` + `_structure.yaml` covering FR-3.6 | The checks that matter most stop depending on syntax |
 | M5 | `closure.py` + `patterns/_instruction.yaml` + `_manifest.yaml` | The layers that make agentic review real rather than ordinary code review |
 | M6 | `SKILL.md` enforcing phase order and gates | The procedure becomes real |
-| M7 | `verify_ledger.py` + data contracts frozen (incl. verification & lifecycle records) | Coverage becomes provable |
+| M7 | `verify_ledger.py` + the FR-2.2 Phase 2 gate mechanism + data contracts frozen (incl. verification & lifecycle records) | Coverage becomes provable, and the ordering gate stops being a paragraph |
 | M8 | `hook.md` + `subagent.md` + `agent-config.md` overlays | Full agentic coverage |
-| M9 | `templates/` + `render_report.py` + disclosure playbook | Shippable output |
+| M9 | `templates/` + `render_report.py` + `references/severity-matrix.md` + disclosure playbook | Shippable output, rated where the ratings are rendered |
 | M10 | Regression corpus + eval loop + self-review | Improvement becomes measurable, not felt |
 | M11 | Subagent definition + context tuning | Scales to large targets |
 | M12 | `environment` mode (Phase 0.5) | Composition risk becomes visible |
