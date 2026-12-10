@@ -638,10 +638,17 @@ concerns=""
 note() { concerns="${concerns}• $1 "; }
 
 # severity_hint is a legitimate M1 catalog field; deciding a severity is not.
+#
+# This read "Phase 6 / M6" from M1 until 2026-12-10, and was wrong for five
+# milestones: PRD §13 gives M6 only "SKILL.md enforcing phase order and gates"
+# and assigned the matrix to no milestone at all. BRIEF_M6.md §6 Q3 settled it
+# on M9, where the ratings are rendered. A refusal citing the wrong milestone
+# teaches a reader to stop believing the message (H-9), which is why the string
+# is corrected here rather than only in the ledger.
 printf '%s' "$body" \
   | grep -vE 'severity_hint' \
   | grep -qE '\bseverity\b[[:space:]]*[:=]|def .*(severity|triage|classify)' \
-  && note "assigns or computes a severity — Phase 6 / M6. In M1 patterns are questions, not verdicts (FR-3.2)."
+  && note "assigns or computes a severity — Phase 6, whose matrix is M9 (BRIEF_M6.md §6 Q3). In M1 patterns are questions, not verdicts (FR-3.2)."
 
 printf '%s' "$body" | grep -qE 'dedup|deduplicat|seen_locations|\(file,[[:space:]]*line\)[[:space:]]*in ' \
   && note "deduplicates by location — D-6 says two patterns on one line stay two hits, always."

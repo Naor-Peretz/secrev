@@ -40,11 +40,95 @@ exception.
 
 ## Decisions
 
-None yet. `BRIEF_M6.md` §6 holds six questions, none answered, and at least Q1 and Q2 decide what the
-milestone's central deliverable *is* rather than what it says. Each answer lands here when it is
-taken, with the reasoning kept in place beside it rather than collapsed into the decision — M5's
-format, and the reason is that the reasoning is what matters when the next question of the same
-shape appears.
+Each answer lands here when it is taken, with the reasoning kept in place beside it rather than
+collapsed into the decision — M5's format, and the reason is that the reasoning is what matters when
+the next question of the same shape appears. **This section read "none yet" for two commits after
+two answers had been taken**, which is the drift a ledger exists to prevent: the reasoning was in a
+commit message, and a decision that lives only in a commit message stops being read.
+
+**Q1 — `SKILL.md` lives in `skills/security-review/`. Q4 — it joins the protected set** (owner
+decision, 2026-11-29; landed in `15d37bc`, where the eight assertions and the five defeats are).
+
+Q1 was answered twice and the second answer is the one in force. The repository root was chosen
+first, and measuring the cost before wiring it changed the answer: a root-level `SKILL.md` is a
+protected **file**, while `bash_guard.PROTECTED` and `protected_snapshot.PROTECTED_ROOTS` are both
+tuples of directory **names** — `PROTECTED_RE` requires `/` or end-of-token after each,
+`PROTECTED_DISPLAY` appends `/`, and the snapshot walks each as a directory. A file entry is a
+second concept in three places that model directories, plus the assertion that pins the two lists
+equal; the subdirectory costs one entry in each, inside the model already there. The reason that
+looked like the root's advantage turned out not to be one: `closure._detect_roots` matches
+`_ROOT_BASENAMES` by basename at any depth, so the procedure becomes a closure root either way —
+which is also why the nine `SKILL.md` files already in this tree are already roots. **So §3.5's
+root-set consequence still holds and E2 still has to measure it**, which is not what choosing the
+subdirectory would appear to buy.
+
+Q4 is yes, and it sits inside the harness rule's exception rather than against it: `surfaces/`
+joined H-4 in M2, `threat-models/` in M3 and `structure/` in M4, **each in the change that created
+it**. Two segments rather than a bare `skills`, which would also protect
+`tests/fixtures/skills/quiet/SKILL.md` — a fixture, which is a test's data. The standing remedy
+(a fixture directory is never named like a protected path) was available and was declined on cost:
+that name is not load-bearing, but a candidate id is keyed on the relative path, so renaming it
+re-identifies two goldens.
+
+One consequence is recorded rather than left to be discovered: with the directory protected,
+`bash-guard.sh` refuses any Bash command naming this milestone's own central file beside a shell
+operator — the friction §6 Q4 predicted, now owned.
+
+**Q2 — the Phase 2 gate is prose in M6, specified here, and built in M7** (option (c), delegated by
+the owner 2026-12-10 and taken by the implementer).
+
+The reasoning, because the next question of this shape will be Q6's. Option (a) leaves §12.2's
+100%-gate-compliance target with nothing measuring it, and A3's box would record that a skip attempt
+*succeeded* — honest, and H-1's own complaint about a check that cannot run. Option (b) makes the
+gate real now at the cost of a `STACK.md` §3 contract edit and a new exit-code path, which pulls
+`cli.py` into M6's remit and inverts the scope decision `scope-guard.sh` is currently asserting
+against `src/`. (c) is chosen because M7 is already the milestone that owns the other hard gate —
+`verify_ledger.py` blocks report rendering while any hit is `unresolved` (P4, AC-2) — so the
+exit-code work, the refusal wording and the review that goes with them happen once, beside their
+own kind, rather than twice.
+
+**What "specified here" binds**, so that (c) is distinguishable from (a) with a promise attached:
+the acknowledgement is one more entry in `run.json`, written by `cli.write_run_json`
+(`src/secrev/cli.py:197`), which is the one artifact NFR-3 exempts and already carries rule-file
+versions and timestamps; a later command requires that entry and exits **1** without it — gate
+failure, the tool worked and the answer is no — never 2, which is reserved for usage and config.
+NFR-2 already makes the ledger the state, so the entry is a record and not a second store. The name
+must avoid colliding with `secrev verify`, which is M7's own.
+
+**Two consequences are owned rather than discovered.** First, `BRIEF_M6.md` §2's "No `is_nfr3_path`
+step, with one condition" stays unconditional: M6 writes nothing into the workspace, so no generator
+is added and the step does not come back — it comes back in M7, and it comes back *first* there.
+Second, FR-2.2's wording is now incomplete rather than false: it assigns enforcement to "SKILL.md
+structure and validated in evals (§11)" and says nothing about the M7 mechanism. That correction is
+a PRD edit through `spec-guard.sh` and lands in its own commit, because a binding document that
+overstates what enforces it is the claim F2 exists to catch — and because folding a spec correction
+into a procedure commit is how a precedence change stops being visible.
+
+**Q3 — `SKILL.md` describes Phase 6 and points at a matrix it does not write; the matrix is M9's**
+(options (a) and (c) together, which are not exclusive — (a) says describe-and-point, (c) answers
+where it points). `scope-guard.sh`'s severity refusal, which has read "Phase 6 / M6" since M1, is
+corrected to name M9: a refusal citing the wrong milestone is H-9's complaint, and it has been
+wrong for five milestones. The line has moved to `scope-guard.sh:644`; `BRIEF_M6.md` §6 Q3 still
+cites `:478`, which is the stale half of the same claim.
+
+**The severity *model* was never M6's to choose, and the owner's CVSS question surfaced that.** The
+PRD has already decided it: **D-3** and **FR-6.4** emit *both* ratings — the internal matrix
+authoritative, plus **CVSS v4** as an estimated convenience field, `estimated: true`, with the
+vector and score in §7's `findings.json` contract. Two things follow and neither is a matter of
+taste. The version is **v4, not v3**: v3.1 has no Attack Requirements metric and does not separate
+vulnerable-system from subsequent-system impact, which for an agentic artifact is the whole of the
+story, so v3 would be a step back from a decision already recorded. And CVSS cannot *replace* the
+matrix in either direction, because it has no cap mechanism: FR-6.2's caps are structural — no PoC
+→ max `Observation`, `evidence_type: instruction` → max `Medium`, `cli-only` → max `Medium`,
+`unreachable` → `Informational` — and they encode P5, that impact alone does not set severity.
+FR-6.4 ends with the sentence that settles it: *"a score computed from an external rubric must not
+route around them."* CVSS also has nothing to say about the two largest parts of the report — P6's
+negative findings and FR-6.3's `architectural` critiques, neither of which is a scored
+vulnerability.
+
+**Q5 and Q6 are open**, in `BRIEF_M6.md` §6. Neither blocks the shape of `SKILL.md`; each decides
+the content of one section, and Q6's answer is constrained by Q2's above — a procedure that states
+an assumption as an assumption is the same move the Phase 2 gate just made.
 
 ---
 
@@ -285,8 +369,10 @@ They live in `BRIEF_M6.md` §6 while they are questions, and move here with thei
 are decided — the division M5 used, and the reason is that a brief records what the milestone *is*
 for while a ledger records what was *settled* and when.
 
-Q1 where `SKILL.md` lives and what the skill ships · Q2 whether the Phase 2 gate is prose or
-mechanism, which is the conflict this brief raises against FR-2.2 · Q3 whether Phase 6 and
-`references/severity-matrix.md` are M6's · Q4 whether `SKILL.md` joins the protected set · Q5 what
-M6 owes AC-11, which only an eval can close · Q6 what the procedure may assume about containment
-while M11 owns it.
+**Open: Q5** what M6 owes AC-11, which only an eval can close · **Q6** what the procedure may assume
+about containment while M11 owns it.
+
+**Settled, with the reasoning under Decisions above:** Q1 where `SKILL.md` lives and what the skill
+ships, and Q4 whether it joins the protected set (both 2026-11-29) · Q2 whether the Phase 2 gate is
+prose or mechanism — the conflict this brief raised against FR-2.2, and the one that corrected it ·
+Q3 whether Phase 6 and `references/severity-matrix.md` are M6's (both 2026-12-10).

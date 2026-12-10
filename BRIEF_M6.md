@@ -46,7 +46,7 @@ milestones away. So §6 Q2 puts it to the owner rather than resolving it here.
 | Not now | Why it would be got wrong early | When |
 |---|---|---|
 | `verify_ledger.py` and the Phase 4 gate | FR-4.3's refusal keys on the verification record of FR-4.5, which is not frozen. `SKILL.md` may *name* the step — it has to, or the procedure has a hole where its second gate goes — but building the refusal before the record it reads is this milestone's own failure mode in a different place | M7 |
-| `references/severity-matrix.md` and any severity computation | FR-6.1 computes severity from impact × reachability × preconditions, and this repository has not produced a single finding to calibrate a matrix against. **`scope-guard.sh:478` has said "Phase 6 / M6" since M1**, so this row is a question rather than a settled exclusion — §6 Q3 | §6 Q3 |
+| `references/severity-matrix.md` and any severity computation | FR-6.1 computes severity from impact × reachability × preconditions, and this repository has not produced a single finding to calibrate a matrix against. This row was a question rather than a settled exclusion while **`scope-guard.sh` said "Phase 6 / M6"**, which it did from M1 until 2026-12-10 — §6 Q3 settled it on M9 and corrected both the guard's message and PRD §13's M9 row. `SKILL.md` still describes Phase 6 and points at the matrix, because a procedure with a hole where severity goes is not a procedure | M9 |
 | `render_report.py`, `templates/finding.md`, `templates/report.md` | The output contract and the renderer are different things. M6 states what a report must contain; generating it from structured data is FR-7.1's | M9 |
 | `subagent.md`, `hook.md`, `agent-config.md` | AC-4 says adding an archetype is cheap and is proven by doing it once; doing it three times inside the milestone that writes the composition procedure proves nothing about either | M8 |
 | The regression corpus and the eval loop | M10 — **and this is the uncomfortable one**, because FR-2.2 makes evals the validation half of the gate this milestone ships. The brief does not pretend otherwise; see §6 Q2 | M10 |
@@ -232,12 +232,16 @@ target content. Every line spent restating a threat model is a line not availabl
 
 ---
 
-## 6. Questions — six, none answered
+## 6. Questions — six, of which four are now answered
 
 Each is written with what the PRD says, what is actually true in the code, and the options with
-their consequences. **None is resolved here.** Two of M5's five rested on premises that were false
-because they were written from memory of the code rather than from the code — so every claim below
-names the file it was read from.
+their consequences. **No answer is recorded here, by design** — the analysis stays put and the
+decisions live in `.claude/TASKS_M6.md`, because a question's reasoning is what matters when the
+next question of the same shape appears, and a brief edited to carry its own answers loses the
+record of what was open when the work started. Q1 and Q4 were answered on 2026-11-29, Q2 and Q3 on
+2026-12-10; **Q5 and Q6 are open.** The heading read "six, none answered" until the latter date.
+Two of M5's five rested on premises that were false because they were written from memory of the
+code rather than from the code — so every claim below names the file it was read from.
 
 ### Q1 — Where does `SKILL.md` live, and what does the skill ship?
 
@@ -268,10 +272,13 @@ as well.
 
 ### Q2 — Is the Phase 2 gate prose, or mechanism? (The conflict this brief raises.)
 
-**What the PRD says.** FR-2.2: *"Present the composed threat model to the user before reading
-artifact content. A hard ordering gate — enforced by SKILL.md structure and validated in evals
-(§11)."* §12.2 tracks "gate compliance — runs presenting threat model before content reads" at a
-**100%** v1 target.
+**What the PRD said when this question was written** — quoted as it stood, because the answer
+corrected it and the conflict is unreadable against the corrected text. FR-2.2: *"Present the
+composed threat model to the user before reading artifact content. A hard ordering gate — enforced
+by SKILL.md structure and validated in evals (§11)."* §12.2 tracks "gate compliance — runs
+presenting threat model before content reads" at a **100%** v1 target. FR-2.2 now names three
+enforcement layers and the milestone each arrives in; §12.2 is unchanged, and the gap it carries
+before M7 is stated there rather than left to be inferred.
 
 **What `STACK.md` says.** H-1, binding: a check that cannot run exits 2, never 0. §8's whole
 argument is that enforcement which reads text, or which depends on the cooperation of the thing
@@ -302,10 +309,13 @@ claim in the PRD — but the PRD may instead need its FR-2.2 wording corrected, 
 
 ### Q3 — Does Phase 6 and `references/severity-matrix.md` belong to M6?
 
-**The evidence cuts both ways, which is why it is a question.** PRD §13 gives M6 exactly *"`SKILL.md`
-enforcing phase order and gates"* and never mentions the matrix; the build order assigns it to no
-milestone at all. But `scope-guard.sh:478` has refused severity computation with the reason *"Phase
-6 / M6"* since M1, so the harness has believed for five milestones that this milestone owns it. And
+**The evidence cuts both ways, which is why it is a question.** PRD §13 gave M6 exactly *"`SKILL.md`
+enforcing phase order and gates"* and never mentioned the matrix; the build order assigned it to no
+milestone at all, which the answer corrected by naming it in the M9 row. But `scope-guard.sh` had
+refused severity computation with the reason *"Phase 6 / M6"* since M1, so the harness believed for
+five milestones that this milestone owns it. (The line number this paragraph used to carry, `:478`,
+had drifted to `:644` by the time the question was answered — which is why the claim is now written
+without one.) And
 `SKILL.md` must describe Phase 6 regardless — a procedure with a hole where severity goes is not a
 procedure.
 
