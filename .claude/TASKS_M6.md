@@ -847,7 +847,25 @@ of the five went against the direction the item itself expected:
 **What remains is work with an owner, and two obligations that are boxes rather than notes.** Item 27
 is assigned to M7's Definition of done, not to M7's goodwill, because M2's Q7 was assigned to a brief
 that did not exist yet and that is exactly how it was lost for a milestone. The other unticked items
-each name a milestone or a standing queue. **A1 and E1 are closed**, against
+**Every unticked item was audited against that claim rather than assumed to fit it** (2026-12-13),
+because the claim had already been wrong once on this page. Twenty-two are unticked and **none is a
+question**. By what each actually is:
+
+- **Work in a tree M6 is refused by name** — 1 and 20 (`src/`), 3 (`threat-models/`), 11 and 14
+  (`scripts/`), 22 (`patterns/`), plus 27 and 28. Doing any of them here means writing a path the
+  milestone guard refuses, and the standing remedy is the next milestone's brief, never moving the
+  marker.
+- **Harness work owned elsewhere** — 4, 5 (HARNESS-CI), 6 (HARNESS-FS), 7, 9, 10, 16, 18, 19, 24.
+  `BRIEF_M6.md` §1 puts harness hardening of any kind outside this milestone, and `CLAUDE.md`
+  records what ignoring that cost M4: eighteen of its twenty-two commits.
+- **Infrastructure or configuration** — 8 (the CI matrix), 13 (`tests/`), 15 (`.github/`).
+- **The owner's own action, stated as such when it was recorded** — 12, `settings.local.json`'s
+  grants, which they narrow themselves.
+- **Decided, with the work assigned** — 11, 21, 23, and 2 and 25 now ticked.
+
+So the distinction the earlier sentence drew is right and the sentence was not: these are not
+questions waiting on anyone, and ticking one would mean claiming work that has not been done, which
+is the H-1 collapse this project exists to refuse. **A1 and E1 are closed**, against
 `anthropics/skills` at `c82f95bc` — the run is recorded above with its cost, the two items it
 corrected and the one it added (28).
 
