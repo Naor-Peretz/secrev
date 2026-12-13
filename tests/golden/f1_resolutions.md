@@ -137,7 +137,7 @@ names the ids that gained or lost a row.
 | `b61f5a8dc2d2f07c` | `instruction.install_component` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `auto-approved rules, and `install_component`'s 40 are mostly a vendored skill whose subject is creating` |
 | `84ea3e5d47f53413` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `which grants this session Write and Edit on `~/.claude/**` including the credentials` |
 | `ec667ec19d8d80b2` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `instruction: `instruction.write_outside` fires 38 times on `.claude/settings.local.json`, which` |
-| `17a320769dc55ed2` | `manifest.hook_rewrite_event` | `receipts.md:154` | `repository-record` | in a record written for people reading the history: `py`'s `"hookEventName": "PreToolUse"`, the protocol's own field` |
+| `dbad028c4c774941` | `manifest.hook_rewrite_event` | `receipts.md:154` | `repository-record` | in a record written for people reading the history: `py`'s `"hookEventName": "PreToolUse"`, the protocol's own field` |
 | `60fb2d05549c3dcf` | `instruction.write_outside` | `settings.json:37` | `client-configuration` | a declaration in client configuration: `"Write(.claude/hooks/**)",` |
 | `f470ca7a8dbe9f5b` | `instruction.write_outside` | `settings.json:38` | `client-configuration` | a declaration in client configuration: `"Edit(.claude/hooks/**)",` |
 | `0ac76025dfadbe8e` | `instruction.write_outside` | `settings.json:39` | `client-configuration` | a declaration in client configuration: `"MultiEdit(.claude/hooks/**)",` |
