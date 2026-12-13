@@ -50,7 +50,7 @@ milestones away. So §6 Q2 puts it to the owner rather than resolving it here.
 | `render_report.py`, `templates/finding.md`, `templates/report.md` | The output contract and the renderer are different things. M6 states what a report must contain; generating it from structured data is FR-7.1's | M9 |
 | `subagent.md`, `hook.md`, `agent-config.md` | AC-4 says adding an archetype is cheap and is proven by doing it once; doing it three times inside the milestone that writes the composition procedure proves nothing about either | M8 |
 | The regression corpus and the eval loop | M10 — **and this is the uncomfortable one**, because FR-2.2 makes evals the validation half of the gate this milestone ships. The brief does not pretend otherwise; see §6 Q2 | M10 |
-| `agents/security-reviewer.md` and the restricted tool set | M11. But NFR-7's *enforcement* half — "no write access outside its workspace, so that a successful injection has nowhere to land" — is what makes G-6 more than advice, and the procedure assumes it. §6 Q6 asks what the procedure may claim meanwhile | M11 |
+| `agents/security-reviewer.md` and the restricted tool set | M11. But NFR-7's *enforcement* half — "no write access outside its workspace, so that a successful injection has nowhere to land" — is what makes G-6 more than advice, and the procedure assumed it. §6 Q6 asked what the procedure may claim meanwhile, and was answered (a)+(c) on 2026-12-13: the procedure no longer assumes it — it states the rule itself, names M11 as what is absent, and the preamble is pinned by a test | M11 |
 | `environment` mode and Phase 0.5 | FR-0.8's composition risk is the one class a per-artifact review structurally cannot see. A procedure that handles both modes before either has been run once is two guesses | M12 |
 | A new pattern, surface kind or structural rule | The rule that held from M1 to M5, in both directions: a milestone that wants a rule which does not exist **records a coverage gap**. M6 will want several — this is the first time anyone runs the whole pipeline in order — and recording them is the deliverable. Closing them is the next catalog milestone's | recorded, not closed |
 | Harness hardening of any kind | Not this milestone's business. HARNESS-FS and HARNESS-CI own what is left (`.claude/TASKS_M2.md`). The one exception is §6 Q4, which is about a protected path M6 itself creates — the same shape as `surfaces/` joining H-4 in M2, in the change that created it | their own milestone |
@@ -181,9 +181,12 @@ thirteen claims in four files.
       defeat-verified by removing what it protects and watching it go red. Every new assertion, per
       the standing rule.
 - [x] **D1 — AC-11: the skill triggers on realistic phrasings without being named.** Evidence per
-      §6 Q5 — this is the one acceptance criterion M6 can approach and not close, since proving it
-      is an eval (M10). What M6 owes is the description field and an honest statement of what has
-      and has not been demonstrated about it.
+      §6 Q5, answered (a) on 2026-12-13 — this is the one acceptance criterion M6 can approach and
+      not close, since proving it is an eval (M10). What M6 owes is the description field and an
+      honest statement of what has and has not been demonstrated about it. The statement is now
+      narrower than the box's first draft, because answering Q5 measured §12.2 and found **no
+      activation metric at all**: the claim "an eval closes this in M10" is not true as scheduled,
+      and the gap is item 25 rather than a sentence in the procedure that defers to it.
 - [ ] **E1 — The procedure has been run end-to-end on a target that is not this repository**, and
       the run is reported: what the phase order caught that an unordered run would not have, and
       what it cost. Evidence: the workspace, and the gaps recorded in `.claude/TASKS_M6.md`.
@@ -267,14 +270,15 @@ target content. Every line spent restating a threat model is a line not availabl
 
 ---
 
-## 6. Questions — six, of which four are now answered
+## 6. Questions — six, all now answered
 
 Each is written with what the PRD says, what is actually true in the code, and the options with
 their consequences. **No answer is recorded here, by design** — the analysis stays put and the
 decisions live in `.claude/TASKS_M6.md`, because a question's reasoning is what matters when the
 next question of the same shape appears, and a brief edited to carry its own answers loses the
 record of what was open when the work started. Q1 and Q4 were answered on 2026-11-29, Q2 and Q3 on
-2026-12-10; **Q5 and Q6 are open.** The heading read "six, none answered" until the latter date.
+2026-12-10, **Q5 and Q6 on 2026-12-13**. The heading read "six, none answered" until 2026-12-10 and
+"four are now answered" until the last of them.
 Two of M5's five rested on premises that were false because they were written from memory of the
 code rather than from the code — so every claim below names the file it was read from.
 
@@ -383,16 +387,29 @@ central file.
 ### Q5 — What does M6 owe AC-11, which only an eval can close?
 
 AC-11 requires the skill to trigger on *"is this skill safe to install"* and *"check this MCP server
-before I add it"* without the user naming it. That is a frontmatter `description`, and its proof is
-§12.2's own metric — M10's. There is live prior art inside this repository: `.claude/skills/` holds
-seven skills with `skill-rules.json` and a `skill-activation.sh` hook that surfaces them per prompt,
-which is a working example of description-based triggering and a place to test one by hand.
+before I add it"* without the user naming it. That is a frontmatter `description`.
+
+**Two claims in this question's first draft were false, and measuring them is what answered it**
+(`.claude/skills/skill-rules.json`, `.claude/hooks/skill_activation.py`, read 2026-12-13). The draft
+said the proof is "§12.2's own metric — M10's": **§12.2's table has no activation row**, so AC-11 has
+no metric at all, in M10 or anywhere. And it called `.claude/skills/` — "seven skills", which is now
+**nine** — "a working example of description-based triggering": the hook matches `keywords` by
+substring and `intentPatterns` by regex against the lowercased prompt, and `promptTriggers` carries
+no description field anywhere in the file. It is a keyword router, and AC-11's mechanism is a model
+reading a description. Run against AC-11's own two phrasings it fires `skill-developer` on the first
+and **nothing** on the second.
 
 **The question is what the box may claim.** (a) Write the description, demonstrate it by hand
 against a handful of phrasings, and record the method as not-an-eval. (b) Write it and defer every
 claim to M10. (c) Build a small, honest trigger check now — the shape exists in the harness — and
 accept that it is a test of phrasings someone chose, which is the weakness §12.1's corpus is
 designed to remove.
+
+The measurement above moves two of those. (b) defers to a milestone with nothing scheduled to
+receive it. (c)'s premise does not hold: the harness shape tests a different mechanism, so the check
+would go green on substring matching while the thing AC-11 names stayed untested — and it is not
+installed as a Claude Code skill in this tree at all (`.claude/skills/security-review/` does not
+exist; the deliverable is at `skills/security-review/`), so there is nothing here to activate.
 
 ### Q6 — What may the procedure assume about containment, given M11 owns it?
 

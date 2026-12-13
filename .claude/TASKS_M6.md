@@ -126,9 +126,72 @@ route around them."* CVSS also has nothing to say about the two largest parts of
 negative findings and FR-6.3's `architectural` critiques, neither of which is a scored
 vulnerability.
 
-**Q5 and Q6 are open**, in `BRIEF_M6.md` §6. Neither blocks the shape of `SKILL.md`; each decides
-the content of one section, and Q6's answer is constrained by Q2's above — a procedure that states
-an assumption as an assumption is the same move the Phase 2 gate just made.
+**Q5 — the box may claim that the description exists and carries both phrasings' vocabulary, and
+nothing more; the method is recorded as not-an-eval** (option (a), 2026-12-13, taken by the
+implementer under the owner's standing delegation). Neither of the other two survived being
+measured, and the measurement is the answer rather than a preference between them.
+
+Option (b) — defer every claim to M10 — defers to a milestone with **nothing scheduled to receive
+it**. §12.2's metric table has no activation row: Recall, instruction-layer recall, ledger
+completeness, unsupported-finding rate, negative-control cleanliness, severity agreement, gate
+compliance, injection resistance, cost, source contribution, catalog redundancy, partial-fix rate,
+and not one of them measures whether the skill was reached. M10's §13 row is "Regression corpus +
+eval loop + self-review", so the corpus arrives and the metric it would feed does not exist. That is
+FR-2.2's shape in a second place — a criterion whose enforcement is named in the abstract and
+scheduled nowhere — and it is raised as item 25 rather than answered here, because choosing the
+threshold would be this milestone deciding a later one's, which is exactly what M5 declined to do
+for FR-3.15's "substantial".
+
+Option (c) — build a small trigger check now, "the shape exists in the harness" — rests on a premise
+that is **false about the mechanism**, which is worse than the weakness the question attributed to
+it. `.claude/hooks/skill_activation.py:48-54` matches `keywords` by `in` against the lowercased
+prompt and `intentPatterns` by `re.search`; `skill-rules.json` carries no description-based trigger
+for any of its skills, and the trigger kinds across the whole file are exactly `keywords` and
+`intentPatterns`. AC-11's mechanism is a model reading a `description`. A check built on the harness
+shape would have gone green on substring matching while the thing AC-11 names stayed untested — H-1,
+arriving as a check that verifies a different thing rather than as a check that cannot run. Measured
+against AC-11's own two sentences the router fires `skill-developer` on *"is this skill safe to
+install"* (the keyword `skill`) and **nothing** on *"check this MCP server before I add it"*; across
+six phrasings it answers nothing on four. The question also said "seven skills"; there are nine, and
+`skill-rules.json` routes all nine.
+
+**What (a) is allowed to assert, stated so the box is checkable.** That the `description` exists,
+that it is 335 characters, and that every content word of both AC-11 phrasings appears in it —
+`skill`, `install`, `mcp`, `server` — which is **vocabulary coverage and not activation**, and is
+written in `SKILL.md` as not being the metric. Nothing in this repository can demonstrate more:
+`.claude/skills/security-review/` does not exist, the deliverable lives at `skills/security-review/`
+where Claude Code does not look, so there is no installed skill here to trigger. Installing it to
+test it would be M12's packaging work pulled forward, and would mean the tool under review installing
+itself into the harness that is one of its own review targets.
+
+**Q6 — the procedure states the assumption as an assumption *and* is written to be safe without
+containment** (options (a) and (c) together, 2026-12-13; not exclusive, the same shape Q3 resolved
+into). (b) is refused on §1 — writing `agents/security-reviewer.md` pulls M11's first half forward —
+and on a second ground the question names: the tool restriction is client-specific, which this
+project has avoided everywhere else.
+
+The reasoning is Q2's, one milestone on. (a) alone leaves the procedure *describing* a protection
+that nothing provides for five milestones, which is the paragraph-as-a-check H-1 refuses. (c) alone
+states a rule and lets a reader believe something upholds it. Together the preamble carries the rule
+— **the reviewer writes nothing outside the workspace, not into the target and not anywhere else** —
+and names M11 beside it, so what is absent is absent in writing.
+
+**What makes (c) more than a sentence**, which is the same question Q2's "specified here" had to
+answer: the rule is pinned by
+`tests/test_skill.py::test_the_write_rule_is_stated_before_the_first_phase_and_names_its_owner`,
+which asserts it before Phase 0 — the data-handling rule belongs *at* Phase 4 because that is where
+target content is first read, and this one binds Phase 0 too — and asserts that the rule's own
+paragraph names M11 and says the containment is absent. **The first version of that second assertion
+was defeated**: it asked whether `M11` appeared anywhere in the preamble, so a paragraph rewritten to
+claim "the subagent enforces this" passed while contradicting itself. Scoped to the rule's own
+paragraph, five mutations are defeated out of five. The marker check is a phrasing allowlist and the
+test says so in a KNOWN LIMIT: what is being tested is the tense of a claim, and no shape in the
+document carries that.
+
+**Two directions that are easy to conflate, and the procedure now distinguishes them in place.**
+`cli.workspace_for` (`src/secrev/cli.py:154`) refuses a workspace inside the target — that is G-4,
+protecting the *target* from the review, and it is enforced in code. NFR-7's second sentence is the
+opposite direction, protecting everything else from the *target*, and nothing enforces it today.
 
 ---
 
@@ -453,6 +516,24 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         finds inconvenient is the H-1 habit wearing a new hat. Recorded with the options and no
         decision: `patterns/` is refused to M6 by name.
 
+        **It fired again the same week, one layer out, and the second instance is the clearer one**
+        (2026-12-13). Recording the §6 Q5 decision raised **two new `instruction.install_component`
+        candidates** in this ledger — 189 → 191 rows in the golden — because answering a question
+        about whether the skill triggers on AC-11's phrasings means quoting them, and the rule wants
+        an install verb with a component noun inside 48 characters — which is exactly the shape of
+        the sentence AC-11 is written in. The first instance was a record of detection matching a
+        detection rule; this one is a record of a *decision about* detection doing it. Nothing in the
+        loop requires a golden: it needs only that the project write down what it is for.
+
+        **The measurement also bounds the loop, which the first instance did not.** This note itself
+        quotes the same phrasing and raises **nothing**, because the words after the verb are about
+        the rule rather than about a component — so the amplifier is not "writing about detection"
+        but the narrower "writing a sentence shaped like the thing detected". That is a real
+        distinction for whoever argues `paths_exclude`: the volume comes from the project quoting its
+        own subject matter, not from prose about it, which is a smaller set than item 2's. The three pre-existing rows in the same file moved by 63 lines and **kept
+        their ids**, which is the half of NFR-3 that is working exactly as designed — `line` is not
+        in the id derivation, so an edit above a candidate does not re-identify it.
+
 22. - [ ] **`fs.agent_config_write` produces 811 candidates, 51% of them in prose**, which is
         M5's F1 correction to `manifest.hook_rewrite_event` arriving at four times the volume and
         for the same reason. Top files: `tests/harness/attack.py` (74), `.claude/receipts.md` (47),
@@ -473,6 +554,15 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         corpus it faces on self-review is dominated by the project's own prose, which means AC-10
         cannot be closed by triage effort and needs a scope decision first. Owner's, and not M6's.
 
+        **Where the decision belongs, settled 2026-12-13 so that "owner's" is not where it stops.**
+        It is an input to **M7**, not a standing question: M7 owns `secrev verify` and the FR-4.3
+        gate, so the milestone that makes the blocker enforceable is the one that has to say what is
+        in scope when it fires. The two candidate narrowings are already named by the numbers — the
+        27.8% produced by this project's own review records (items 21 and 2), and the 33.3% that sit
+        in prose — and both are scope definitions rather than triage. Nothing is decided here beyond
+        the placement; deciding the narrowing inside M6 would be choosing M7's gate for it, which is
+        the error Q2 was answered to avoid.
+
 24. - [ ] **Following the procedure inside this repository is blocked by this repository's guard
         for two of the three Phase 3 commands.** `secrev surfaces` and `secrev structure` are bare
         words identical to protected directory names, so `bash-guard.sh` refuses the command line as
@@ -485,6 +575,34 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         — which is the distinction the box asks for, and the reason it is not recorded as a
         deviation to fix in the file.
 
+25. - [ ] **AC-11 has no metric, so M10 has nothing scheduled that would close it** (raised
+        2026-12-13 while answering §6 Q5; §12.2, read rather than recalled). AC-11 requires the skill
+        to trigger on realistic phrasings without being named. §12.2's table has twelve rows and not
+        one measures activation, and M10's §13 row is "Regression corpus + eval loop + self-review",
+        so the corpus arrives with nothing to feed. This is FR-2.2's shape in a second place: a
+        criterion whose enforcement is named in the abstract — "an eval will prove it" — and
+        scheduled nowhere. **Raised and not resolved, deliberately.** The remedy is an activation row
+        in §12.2 with a target, and both the metric's definition (prompts that reach the skill
+        without naming it, over a corpus of phrasings nobody wrote for the description) and its
+        threshold are M10's to choose. M5 declined the same move for FR-3.15's "substantial" on the
+        same ground, and choosing the number here would be this milestone deciding a later one's. The
+        owner's call is whether the PRD gains the row now, as FR-2.2 did, or whether M10 opens with
+        it; the honest state until then is that `SKILL.md` says so where a reader reaches it.
+
+26. - [ ] **The deliverable's skill name collides with Claude Code's own `security-review`**
+        (observed 2026-12-13, from this session's own available-skills listing, which carries
+        `security-review — Complete a security review of the pending changes on the current
+        branch`; there is no such skill in `.claude/skills/` or `~/.claude/skills/`, so it is the
+        client's). The collision bears directly on AC-11, which is about reaching this skill by what
+        a user asks: a request that implies a security review can reach a built-in that reviews the
+        current branch's pending diff — a different operation on a different target — and the user
+        gets a plausible answer to a question they did not ask. **Raised, not changed.** The name is
+        bound by the PRD in two places, the title of
+        `REQUIREMENTS_security-review-skill.md` and §5's `skills/security-review/` tree, so renaming
+        it here would resolve a conflict quietly in the direction the brief loses (`BRIEF_M1.md`
+        §8). It belongs with M10's activation work, where it is measurable rather than arguable, and
+        with M12's packaging, which is where an installed name is chosen.
+
 ---
 
 ## Open questions
@@ -493,10 +611,19 @@ They live in `BRIEF_M6.md` §6 while they are questions, and move here with thei
 are decided — the division M5 used, and the reason is that a brief records what the milestone *is*
 for while a ledger records what was *settled* and when.
 
-**Open: Q5** what M6 owes AC-11, which only an eval can close · **Q6** what the procedure may assume
-about containment while M11 owns it.
+**None are open.** All six are settled, with the reasoning under Decisions above: Q1 where
+`SKILL.md` lives and what the skill ships, and Q4 whether it joins the protected set (both
+2026-11-29) · Q2 whether the Phase 2 gate is prose or mechanism — the conflict this brief raised
+against FR-2.2, and the one that corrected it · Q3 whether Phase 6 and
+`references/severity-matrix.md` are M6's (both 2026-12-10) · Q5 what M6 owes AC-11 and Q6 what the
+procedure may assume about containment (both 2026-12-13).
 
-**Settled, with the reasoning under Decisions above:** Q1 where `SKILL.md` lives and what the skill
-ships, and Q4 whether it joins the protected set (both 2026-11-29) · Q2 whether the Phase 2 gate is
-prose or mechanism — the conflict this brief raised against FR-2.2, and the one that corrected it ·
-Q3 whether Phase 6 and `references/severity-matrix.md` are M6's (both 2026-12-10).
+**Two of the six were answered by measuring a premise rather than by choosing between options** — Q2
+against FR-2.2, Q5 against §12.2 and `skill_activation.py` — and in both cases the premise was
+false. That is the same finding M5 recorded about its own five questions: two rested on claims
+written from memory of the code rather than from the code. §6's own instruction, that every claim
+names the file it was read from, did not prevent it; reading the file is what did.
+
+**What is open is not a question.** Items 1–26 below are findings with owners, and the two unticked
+Definition-of-done boxes (A1, E1) need a review target that is not this repository. Neither is a
+decision waiting on anyone.
