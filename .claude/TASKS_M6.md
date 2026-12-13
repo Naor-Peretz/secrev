@@ -252,6 +252,15 @@ what is here is enough to decide whether an item is relevant to the work in hand
        at the closure boundary at all** — which is what item 23 says from the other side, and is why
        its narrowing candidates are the project's own records rather than the closure.
 
+       **E1 then removed the remaining candidate too** (2026-12-13). On an external twenty-skill
+       repository, **60.1% of 853 records sit in prose** against 33.3% here, and
+       `instruction.install_component` leads at 88 records across 30 files. So the generator is not
+       this project's records and not the closure boundary: it is **prose whose subject is agentic
+       components**, which is what a skill *is*. Nothing scoped by path or by reachability touches
+       it. What is left is FR-3.15's full read of the prose closure, which is the cost P8 declares
+       rather than a gap, and item 23's question about what Phase 4's scope is when the honest answer
+       is "most of the artifact is prose and all of it is in scope".
+
 3. - [ ] **CORE-11 and CORE-18 name a starting set that is now incomplete, and neither is false**
        (`TASKS_M5.md:729`; owner decision, 2026-10-12, that this is not F2's and not M5's).
        `_agentic-core.md:150` and `:217` tell a reader to start from `source: surface` records; M5's
@@ -496,6 +505,65 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
 
 ---
 
+## The run on a target that is not this repository (E1, A1)
+
+Target: `github.com/anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`
+(2026-12-04), cloned into an empty directory, clean tree, `artifact` mode. Twenty skills in
+one repository — the primary archetype, and public, so every finding below is about
+published software. Phases 0, 1 and 3 ran; Phase 4 is where it stops, for the reason E2
+already recorded.
+
+| | |
+|---|---|
+| Inventory | 469 files, 139 closure members, **330 unreachable**, 754 unresolved references, 100 prose members |
+| Ledger | **853 records**, all unresolved — pattern 404, closure 386, structure 40, surface 23 |
+| Coverage gaps | 22 from `recon`, 14 from `closure` |
+| Cost | **12.4s** wall-clock across both phases — `sweep` 5.8s, `closure` 1.5s, `structure` 1.1s, `surfaces` 0.3s, `recon` 0.2s |
+
+**What the phase order caught, which is the box's actual question.** Phase 1 runs before
+Phase 3, so its gap lines were read before a single candidate existed. Two of them change
+what the candidate count means: 56 font files were classified binary and never read, and
+**five closure members are in JavaScript and shell, which no rule set reads** —
+`generator_template.js`, two `.mjs` files and two `.sh` scripts, each a member of the
+closure and each examined by nothing. An unordered run that went straight to the sweep
+reports "404 candidates, all unresolved" and carries no sign of either. That is the whole
+of the order's claim and this is the first target that paid for it.
+
+**E1-a — `recon` declared zero entry points while `closure` independently found twenty.**
+`recon.json`'s `entrypoints` is `{"declared": [], "workflows": [], "unreadable": []}`;
+`closure.json`'s `roots` holds twenty `SKILL.md` paths, each with the reason "a skill,
+loaded by its host on activation". **This is the design working** — `recon._entrypoints`
+answers a question about declared metadata, `closure._detect_roots` matches by basename at
+any depth, and the two are deliberately not wired together (P11). **But the procedure did
+not say so**, and Phase 1's own wording points the other way: "`recon` reports what the
+target declares" beside "a target declaring none exits 2 and asks for `--entry`". A reader
+who checks `entrypoints` and stops concludes this target declares nothing. Corrected in
+`SKILL.md` with the measurement in it. **A second half is a real gap and not a
+misreading**: the target ships `.claude-plugin/marketplace.json`, which is a declaration by
+any reading, and `recon` does not know that filename. Recorded as item 28.
+
+**E1-b — mode is under-determined for a repository of artifacts, and the available mode
+reports 70% of this one as outside the closure.** FR-0.2's `artifact` mode covers "one
+skill … or repository"; this is twenty skills in one repository. The closure covers
+**29.6%** of the inventory, and not one of the 330 unreachable files is a `SKILL.md` — all
+twenty are roots, so the unreachable set is each skill's supporting files, reached through
+references that did not resolve. The number is not a defect: twenty artifacts are twenty
+closures. What is missing is the mode that reviews them as installed together, which is
+FR-0.8's composition risk and M12's `environment` mode. Stated in Phase 0 rather than left
+for a reader to meet as a surprise.
+
+**E1-c — the amplifier is the domain, not our own records, and this corrects items 2 and
+21.** `instruction.install_component` is the top instruction rule here at **88 records**
+across 30 files, led by `README.md` (13) and `skills/skill-creator/SKILL.md` (9) — a skill
+whose subject is creating skills. **60.1% of all 853 records sit in prose**, against the
+33.3% measured on this repository. So prose dominance is *worse* on a real artifact than on
+the tool that reviews it, and the class is not "the project quoting its own subject matter"
+but **"any artifact whose subject is agentic components"** — which every skill is. Item 2's
+narrowing (2.8%) and item 21's exclusion of our own goldens both leave this untouched,
+because neither addresses the actual generator. Both items are annotated with it.
+
+---
+
 ## The first end-to-end run, on this repository (E2, AC-10, §11 10.4)
 
 Target `bdcce2be9699b1480c5101624b44561e4d78c958`, clean tree, 258 files, 46,631 LOC, **0
@@ -575,7 +643,15 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         the rule rather than about a component — so the amplifier is not "writing about detection"
         but the narrower "writing a sentence shaped like the thing detected". That is a real
         distinction for whoever argues `paths_exclude`: the volume comes from the project quoting its
-        own subject matter, not from prose about it, which is a smaller set than item 2's. The three pre-existing rows in the same file moved by 63 lines and **kept
+        own subject matter, not from prose about it, which is a smaller set than item 2's.
+
+        **And E1 shows the set is not ours** (2026-12-13). The same rule fires 88 times on an
+        external twenty-skill repository, topped by its `README.md` and by a skill about creating
+        skills, with 60.1% of all records in prose against 33.3% here. So excluding our own goldens
+        would remove our share of a class that every target in this domain produces, and would do it
+        while AC-10 says the skill passes its own review. The option is not narrowed by that
+        measurement, it is **answered**: there is nothing special about our records, so there is no
+        exclusion to argue for. The three pre-existing rows in the same file moved by 63 lines and **kept
         their ids**, which is the half of NFR-3 that is working exactly as designed — `line` is not
         in the id derivation, so an edit above a candidate does not re-identify it.
 
@@ -710,6 +786,18 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         exists and fires. The analogy asserts a parity that does not hold, in a product-code comment,
         which is the second priority in this project's own ordering for stale claims.
 
+28. - [ ] **`recon` does not know `.claude-plugin/marketplace.json`, which is a declaration by any
+        reading** (found by E1, 2026-12-13). On `anthropics/skills` at `c82f95bc` the target ships
+        that file and `recon.json`'s `entrypoints.declared` came back **empty**, while `closure`
+        independently found twenty `SKILL.md` roots. The divergence between the two commands is the
+        design (P11, two questions, deliberately not wired together) and is now written into Phase 1
+        with the measurement. **The gap is narrower and real:** a marketplace manifest declares what
+        a host installs, which is exactly what `recon._entrypoints` exists to report, and the
+        filename is absent from its set. `recon.py` is `src/`, refused to M6 by name. **Owner: the
+        next milestone that may write it, carried with item 27 so the two travel together** — both
+        are corrections to shipped behaviour that a later milestone has to land, and splitting them
+        across two owners is how one of them gets lost.
+
         **Owner assigned 2026-12-13, because "recorded" is how this went wrong the first time.** M2's
         Q7 named a *brief* — `BRIEF_M5.md`, which did not exist yet — and the obligation did not
         survive being written into a brief that was later closed. The same mistake twice would be
@@ -756,11 +844,12 @@ of the five went against the direction the item itself expected:
 | 25 | **§12.2 gains the Activation row now** | The table already holds four rows carrying no number, so the deferral protected a constraint it does not have |
 | 26 | The **name stays**; M12 re-checks it at packaging | The PRD binds it twice, and AC-11 is about reaching the skill *without* naming it |
 
-**What remains is work with an owner, and one obligation that is a box rather than a note.** Item 27
+**What remains is work with an owner, and two obligations that are boxes rather than notes.** Item 27
 is assigned to M7's Definition of done, not to M7's goodwill, because M2's Q7 was assigned to a brief
 that did not exist yet and that is exactly how it was lost for a milestone. The other unticked items
-each name a milestone or a standing queue. **A1 and E1 need a review target that is not this
-repository**, which is the one thing here still waiting on the owner.
+each name a milestone or a standing queue. **A1 and E1 are closed**, against
+`anthropics/skills` at `c82f95bc` — the run is recorded above with its cost, the two items it
+corrected and the one it added (28).
 
 **The other ledgers were checked for the same thing rather than assumed clean**, since the question
 was whether *any* open question remains before the next milestone and not only M6's. Every `Q`

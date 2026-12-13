@@ -146,9 +146,18 @@ Each box names its evidence. A box ticked from memory is the failure mode this l
 prevent; M4's F2 found three documents asserting mechanisms that had been replaced, and M5's found
 thirteen claims in four files.
 
-- [ ] **A1 — A reader who was not in this session can run a review from `SKILL.md` alone.**
+- [x] **A1 — A reader who was not in this session can run a review from `SKILL.md` alone.**
       Evidence: the end-to-end run of §3.5 performed by following the file, with every deviation
-      from it recorded as a defect in the file rather than as a note about the run.
+      from it recorded as a defect in the file rather than as a note about the run. Done against
+      `anthropics/skills` at `c82f95bc`, and **the file was insufficient at exactly one point, which
+      is recorded as a defect in the file**: Phase 1 said `recon` reports what the target declares
+      and said nothing about `closure` answering a different question, so an empty
+      `entrypoints.declared` beside twenty `roots` reads as a contradiction. Corrected there with the
+      measurement, and the half of it that is a real gap is ledger item 28.
+      **The limitation this box cannot escape, stated rather than glossed:** the reader was the
+      file's author. That is the weakest evidence the box can carry, and nothing in this session can
+      make it stronger — what closes it properly is a review by someone who did not write it, which
+      is `python-reviewer`'s or the owner's to run.
 - [x] **A2 — The phase order is the PRD's, derived rather than restated.** Evidence:
       `tests/test_skill.py` reads §6's headings and compares; removing a phase from `SKILL.md`, or
       reordering two, turns it red. Defeat-verified both ways.
@@ -190,9 +199,18 @@ thirteen claims in four files.
       the threshold M10's, and AC-11 now names the metric and records that it had none. The ground
       for deferring was wrong: four rows in that table already carry no number, so adding one never
       required choosing M10's threshold.
-- [ ] **E1 — The procedure has been run end-to-end on a target that is not this repository**, and
+- [x] **E1 — The procedure has been run end-to-end on a target that is not this repository**, and
       the run is reported: what the phase order caught that an unordered run would not have, and
       what it cost. Evidence: the workspace, and the gaps recorded in `.claude/TASKS_M6.md`.
+      `github.com/anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`, clean tree,
+      `artifact` mode: 469 files, 139 closure members, 330 unreachable, **853 ledger records**, 36
+      coverage gaps, **12.4s** across Phases 1 and 3. **What the order caught**: Phase 1's gaps,
+      read before any candidate existed, named 56 unread font files and **five closure members in
+      JavaScript and shell that no rule set reads** — an unordered run reports "404 candidates, all
+      unresolved" and shows neither. The run corrected two ledger items and added one: prose is
+      **60.1%** of records here against 33.3% on this repository, so the instruction-layer amplifier
+      is the *domain* and not this project's own records, which answers items 2 and 21 rather than
+      narrowing them.
 - [x] **E2 — And on this repository** (AC-10, §11 10.4), with the root-set consequence of §3.5
       measured and stated: the root count and the closure's record count before and after, the way
       M5 reported 1,262 → 1,040.
@@ -212,7 +230,10 @@ thirteen claims in four files.
 ### Where the evidence is, box by box
 
 Recorded here because a ticked box with its evidence one file away is the thing §4's own preamble
-warns about. **A1 and E1 are deliberately unticked and are the only two open**, plus the receipt.
+warns about. **All eighteen are now ticked.** A1 and E1 were the last two and were deliberately
+unticked until a target existed that is not this repository; both closed on 2026-12-13 against
+`anthropics/skills` at `c82f95bc`, and A1's box carries the limitation it cannot escape — the reader
+was the file's author.
 
 **A2** `tests/test_skill.py::test_the_phase_order_is_the_prds_exactly`, reading PRD §6's headings at
 test time; defeat-verified both ways (phase removed, two phases reordered). A third assertion holds

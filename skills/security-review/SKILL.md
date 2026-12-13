@@ -50,6 +50,15 @@ Choose the review mode (FR-0.2), because it decides the pipeline's shape:
 - `artifact` — one skill, MCP server, subagent, hook, plugin or repository.
 - `environment` — an assembled installation reviewed as a whole. Phase 0.5 applies.
 
+**A repository holding many artifacts falls between them, and today only the first mode
+exists.** `environment` mode is M12's. Measured on a twenty-skill repository,
+2026-12-13: in `artifact` mode the closure covers **29.6%** of the inventory and reports
+330 files as unreachable, every one of them a supporting file of some skill. The number
+is not a defect — twenty skills are twenty artifacts and the closure is per entry point
+— but the composition risk of installing all twenty together is FR-0.8's class, which
+this mode structurally cannot see. Say so in the scope statement rather than letting a
+29.6% closure read as a review of the repository.
+
 Write the in-scope / out-of-scope statement now, before work begins (FR-0.3). Default
 out-of-scope: live exploitation, dependency CVEs, third-party service behaviour.
 
@@ -92,8 +101,19 @@ what the exit code keys on: **a file that went unread is scope you do not have.*
 `closure` computes the reachable artifact set (FR-1.2, P9): the entry points the target
 declares, plus every file they reference. A target declaring none exits 2 and asks for
 `--entry`; name one rather than widening the roots, because a run whose roots are the
-whole inventory has computed the tree and not a closure. Two parts of `closure.json`
-carry obligations:
+whole inventory has computed the tree and not a closure.
+
+**The two commands answer different questions and will disagree. Read both.** `recon`'s
+`entrypoints` is declared *metadata* — a `.mcp.json`, a `plugin.json`, a
+`[project.scripts]` target. `closure`'s `roots` is what the closure can be computed
+from, detected by basename at any depth. An empty `entrypoints.declared` beside twenty
+`roots` is the normal result for a repository of skills, and it is not a contradiction:
+the first says the target ships no manifest, the second that it ships twenty files a
+host loads on activation. **Neither number substitutes for the other, and a reader who
+checks only `entrypoints` will conclude the target declares nothing.** Measured on a
+real target, 2026-12-13: `declared` was empty, `roots` held twenty.
+
+Two parts of `closure.json` carry obligations:
 
 - **`unreachable`** — inventoried files no root reaches. Each is either loaded by a
   mechanism this tool did not see or not loaded at all, and telling those apart is
