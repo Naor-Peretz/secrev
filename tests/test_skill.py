@@ -282,6 +282,54 @@ def test_content_is_handled_as_data_where_content_is_first_read() -> None:
         )
 
 
+def test_the_write_rule_is_stated_before_the_first_phase_and_names_its_owner() -> None:
+    """§6 Q6, answered (a)+(c): the procedure is written to be safe without
+    containment, and says whose containment is missing.
+
+    Placement is the opposite of the rule above, and deliberately so. The
+    data-handling rule belongs at Phase 4 because that is where target content is
+    first read; the write rule binds every phase including Phase 0, so a reader
+    who stops after the preamble has already been bound by it.
+
+    The second assertion is the one that keeps (c) from reading as enforcement.
+    NFR-7's second sentence is an enforcement claim about a subagent that is
+    M11's, and a procedure that states the rule without naming what is absent
+    reads as though something upholds it (H-1's shape, in prose). It is scoped to
+    the rule's own paragraph because the first version was not: it asked whether
+    M11 appeared anywhere in the preamble, which a paragraph claiming "the
+    subagent enforces this" satisfied while contradicting itself — the same
+    claim-about-this-line / test-about-somewhere gap that the future-command
+    assertion had.
+
+    KNOWN LIMIT: the markers are an allowlist of phrasings, not a structural
+    test. What is being checked is the tense of a claim, and no shape in the
+    document carries that. The allowlist is the weaker instrument and is written
+    out so a reader can see which it is; widening it to admit a phrasing is a
+    deliberate act, not an accident.
+    """
+    text = skill_text()
+    preamble = text[: text.index("## Phase 0 ")]
+    rule = re.search(r"write[s]? nothing outside it", preamble)
+    assert rule, (
+        "the preamble does not state that the reviewer writes nothing outside the workspace. "
+        "G-4 keeps the review out of the target; this is the other direction, and until M11's "
+        "subagent exists it is the only containment there is (BRIEF_M6.md §6 Q6)"
+    )
+    para_start = preamble.rfind("\n\n", 0, rule.start()) + 2
+    para_end = preamble.find("\n\n", rule.end())
+    paragraph = preamble[para_start : para_end if para_end != -1 else len(preamble)]
+    assert "M11" in paragraph, (
+        "the write rule's own paragraph does not name M11, so it reads as a restriction "
+        "something enforces. Nothing enforces it today, and saying so is what makes option "
+        "(c) honest rather than a promise"
+    )
+    markers = ("until it exists", "not enforced", "nothing enforces", "weaker than enforcement")
+    assert any(m in paragraph.lower() for m in markers), (
+        "the write rule's paragraph names M11 but does not say the containment is absent, so "
+        f"it can be read as enforced. One of {markers} has to appear beside the rule"
+    )
+
+
 # --------------------------------------------------------------------------
 # C1 / D1 — the budget, and the trigger surface
 # --------------------------------------------------------------------------
