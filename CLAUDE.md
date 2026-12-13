@@ -778,7 +778,12 @@ wrong invalidates everything above.
   exclusions applied, never silently. Binary = more than 5% non-text bytes in the first 8 KiB,
   inventoried but not swept — **not** a single NUL, which was a one-byte scope evasion until M3.5
   (`STACK.md` §5 carries the measurements behind the threshold).
-  Symlinks never followed; one escaping the root is itself a candidate.
+  Symlinks never followed; one escaping the root is itself a candidate — **which `STACK.md` §5
+  states unconditionally and no source implements.** Measured 2026-12-13: a target with an escaping
+  symlink yields the correct `escapes_root: true` in `recon.json` and **no ledger record at all**,
+  so under P4 it has no exit and `secrev verify` cannot see it. M2's Q7 resolved the ownership to M5
+  in September and M5 closed without it; `.claude/TASKS_M6.md` item 27 carries the measurement and
+  the remedy, which is `closure.py`'s and refused to M6 by name.
 - Two names that differ only by normalisation are refused, not merged
   (`inventory.NormalisationCollision`, exit 2). Both would derive one candidate id, so resolving one
   would resolve the other — and APFS cannot hold both in one directory anyway.

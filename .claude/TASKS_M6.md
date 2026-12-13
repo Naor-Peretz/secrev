@@ -603,6 +603,43 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         §8). It belongs with M10's activation work, where it is measurable rather than arguable, and
         with M12's packaging, which is where an installed name is chosen.
 
+27. - [ ] **`STACK.md` §5 says an escaping symlink "is itself a candidate". It is not, and M5 was
+        the milestone that owed it** (measured 2026-12-13, while checking whether any ledger but
+        M6's still carried an unanswered question). M2's Q7 asked who owns it, was resolved on
+        2026-09-16 as "not M2, carried to M5" with `BRIEF_M5.md` named as the brief that would own
+        it, and `BRIEF_M3.5.md` §1 restated the placement. **M5 closed as PR #23 without it.**
+        `closure.py` never reads `escapes_root`; the identifier has four consumers and all four are
+        `inventory.py`, `recon.py` and two tests.
+
+        **The measurement**, on a built target with one escaping symlink (`escape.py` →
+        `../outside/secret.py`) and one internal one: `recon.json` records both with
+        `escapes_root: true` and `false` correctly, all five commands exit 0, and `hits.jsonl` holds
+        **one** record — a surface candidate — with **zero records naming the escaping link**. The
+        closure reports two members and the link is not among them. So under P4 it still has no
+        exit, which is exactly what Q7 said in September.
+
+        **Three documents state the rule and one of them is binding.** `STACK.md` §5: "A symlink
+        pointing outside the target tree is itself a candidate (a closure question, per P9)" —
+        unconditional. `CLAUDE.md` restates it. The PRD agrees from the other side: FR-1.2 calls an
+        unresolvable closure member "a finding candidate, not an omission", and P4 gives silence no
+        standing. So this is not a conflict to raise between documents — they agree, and the **code
+        does not meet them**. The remedy is in `closure.py`, which is refused to M6 by name, so it
+        is recorded here exactly as item 20's stale help string was, and for the same reason.
+
+        **Why it is not cosmetic, and why it matters more from here than it did in M5.** M7 owns
+        `secrev verify`, which blocks the report while any hit is `unresolved`. A candidate that
+        never enters the ledger can never *be* unresolved, so the escaping symlink is invisible to
+        the one gate designed to catch an unexamined thing — and the gate reports success. That is
+        H-1's shape in the product rather than the harness. It is also the first place a hostile
+        target would put something, which is the argument `STACK.md` §5 was making when it wrote the
+        sentence.
+
+        **One claim near it is misleading rather than false and belongs to the same fix.**
+        `closure.py`'s module docstring reads "A reference that leaves the root is recorded and never
+        read, **like a symlink escaping it**". The reference half is true — `closure.escaping_reference`
+        exists and fires. The analogy asserts a parity that does not hold, in a product-code comment,
+        which is the second priority in this project's own ordering for stale claims.
+
 ---
 
 ## Open questions
@@ -624,6 +661,12 @@ false. That is the same finding M5 recorded about its own five questions: two re
 written from memory of the code rather than from the code. §6's own instruction, that every claim
 names the file it was read from, did not prevent it; reading the file is what did.
 
-**What is open is not a question.** Items 1–26 below are findings with owners, and the two unticked
+**What is open is not a question.** Items 1–27 below are findings with owners, and the two unticked
 Definition-of-done boxes (A1, E1) need a review target that is not this repository. Neither is a
 decision waiting on anyone.
+
+**The other ledgers were checked for the same thing rather than assumed clean**, since the question
+was whether *any* open question remains before the next milestone and not only M6's. Every `Q`
+entry in `TASKS_M1.md`, `TASKS_M2.md` and `TASKS_M5.md` is marked decided. One of them was decided
+and **not delivered**, which a reading would not have caught and a measurement did: M2's Q7, carried
+to M5, is item 27.
