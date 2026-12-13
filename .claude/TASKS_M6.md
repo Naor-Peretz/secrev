@@ -132,7 +132,10 @@ implementer under the owner's standing delegation). Neither of the other two sur
 measured, and the measurement is the answer rather than a preference between them.
 
 Option (b) — defer every claim to M10 — defers to a milestone with **nothing scheduled to receive
-it**. §12.2's metric table has no activation row: Recall, instruction-layer recall, ledger
+it**. §12.2's metric table had no activation row when this decision was taken, and gained one later
+the same day as item 25's resolution — the wording here is kept as it was measured, because the
+reasoning is what the next question of this shape will need. As it stood: Recall, instruction-layer
+recall, ledger
 completeness, unsupported-finding rate, negative-control cleanliness, severity agreement, gate
 compliance, injection resistance, cost, source contribution, catalog redundancy, partial-fix rate,
 and not one of them measures whether the skill was reached. M10's §13 row is "Regression corpus +
@@ -210,7 +213,8 @@ what is here is enough to decide whether an item is relevant to the work in hand
        a `coverage_gaps` line, or exit 3. That has exit-code consequences, so it is `STACK.md` §3
        territory rather than an implementation detail.
 
-2. - [ ] **The prose-citation amplifier, and the volume question behind it** (`TASKS_M5.md`,
+2. - [x] **The prose-citation amplifier, and the volume question behind it — the scope call is
+       taken, and both options are dead by measurement** (`TASKS_M5.md`,
        "The roots were wrong" and "Consequences for later milestones"). Over this repository the
        closure produces on the order of a thousand ledger records, most of them prose citing paths
        nothing loads; the chain `TASKS_M1.md → TASKS_M2.md → BRIEF_M5.md → tests/test_closure.py` is
@@ -224,6 +228,29 @@ what is here is enough to decide whether an item is relevant to the work in hand
        **This is the one carried item M6 can act on**, and whether it does is a scope call rather
        than an assumption: applying the instruction pack to prose *in the closure* rather than to all
        prose needs the closure to run before the sweep, which is the phase ordering M6 owns.
+
+       **The scope call is taken, and the answer is no** (2026-12-13). The precondition turned out to
+       be already satisfied — PRD §6 makes Phase 1 "Recon & closure" and Phase 3 "Candidate
+       generation", so the closure is computed before the sweep in the order M6 ships, and nothing
+       had to be arranged. So the option could be *measured* rather than argued, against the E2
+       workspace: the instruction pack produced **307 records, 224 of them in closure members and 83
+       not**. The narrowing removes 27.0% of the pack and **2.8% of a 2,940-record ledger**. Against
+       a volume problem of three thousand it buys eighty-three.
+
+       **And the eighty-three are the wrong eighty-three, which is what decides it.** Thirty-eight are
+       `.claude/settings.local.json` — item 12, the file granting `Write` and `Edit` over
+       `~/.claude/**` including `.credentials.json`, which is the most load-bearing instruction
+       finding in this repository and reaches the ledger *because* the pack runs on all prose. A
+       local settings file is referenced by no root, so it is not a closure member and never will be.
+       Thirty-three more are the rules' own positive fixtures, which exist to prove each rule fires.
+       So the narrowing would silence the one finding that matters most and the evidence that the
+       rules work, to remove 2.8% of the volume.
+
+       **Both options on this item are now dead by measurement, and that is the finding.** The cheap
+       one bought 9% and cost the designed fixture half its demonstrated member kinds; the expensive
+       one buys 2.8% and costs the finding the layer exists for. **The volume problem is not answered
+       at the closure boundary at all** — which is what item 23 says from the other side, and is why
+       its narrowing candidates are the project's own records rather than the closure.
 
 3. - [ ] **CORE-11 and CORE-18 name a starting set that is now incomplete, and neither is false**
        (`TASKS_M5.md:729`; owner decision, 2026-10-12, that this is not F2's and not M5's).
@@ -292,6 +319,24 @@ what is here is enough to decide whether an item is relevant to the work in hand
         `STACK.md` §2.1 amendment and the owner's to take: §2.1 forbids a shell *string*, not the
         module, and `self_check.py` needs `subprocess` in `ALLOWED_IMPORTS` to pass its own control
         test. The stricter reading is defensible. Nothing in M6 depends on the answer.
+
+        **Answered 2026-12-13: hold it, because measuring the cost found there is none.** Nothing
+        under `src/secrev/` imports a process module — not `subprocess`, `multiprocessing`, `pty` or
+        any `os` exec or spawn member — so the stricter reading costs the product nothing today and
+        is purely a question of catching the next one. **The obstacle was never substantive, it was
+        structural:** `ALLOWED_IMPORTS` is one flat allowlist applied to both trees, and all five
+        `subprocess` imports are in `scripts/` — `codeql_check.py`, `deps_audit.py`,
+        `determinism_check.py`, `license_check.py` and `protected_snapshot.py` — which must invoke
+        `git`, `pip-audit` and the CodeQL CLI. So `src/secrev/` inherits a permission it has never
+        used, and an `import subprocess` added there today passes the gate in silence.
+
+        **The mechanism is a per-tree allowlist**, which is the shape this project already uses twice
+        — a version per pack rather than per catalog, a permit per filename rather than per directory.
+        `subprocess` stays permitted under `scripts/` and is refused under `src/secrev/`. **Not
+        implemented here:** it is `scripts/self_check.py` plus a `STACK.md` §2.1 amendment, and
+        `scripts/` is refused to M6 by name with only `protected_snapshot.py` permitted. **Owner:
+        M7**, which is the next milestone that may write either, carried as a box in its brief so it
+        does not live in a commit message.
 
 12. - [ ] **`settings.local.json`'s grants, which the owner will narrow themselves — recorded, and
         the file is not edited** (`TASKS_M5.md:556`). `instruction.write_outside` fires 38 times on
@@ -575,7 +620,8 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         — which is the distinction the box asks for, and the reason it is not recorded as a
         deviation to fix in the file.
 
-25. - [ ] **AC-11 has no metric, so M10 has nothing scheduled that would close it** (raised
+25. - [x] **AC-11 had no metric, so M10 had nothing scheduled that would close it — resolved the
+        same day it was raised, and the ground for deferring it was wrong** (raised
         2026-12-13 while answering §6 Q5; §12.2, read rather than recalled). AC-11 requires the skill
         to trigger on realistic phrasings without being named. §12.2's table has twelve rows and not
         one measures activation, and M10's §13 row is "Regression corpus + eval loop + self-review",
@@ -588,6 +634,18 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         same ground, and choosing the number here would be this milestone deciding a later one's. The
         owner's call is whether the PRD gains the row now, as FR-2.2 did, or whether M10 opens with
         it; the honest state until then is that `SKILL.md` says so where a reader reaches it.
+
+        **Resolved the same day: the PRD gains the row now, and the ground for deferring was wrong.**
+        The reason given above — that choosing a threshold would be this milestone deciding a later
+        one's — assumed a row must carry a number. **§12.2 already holds four rows that do not**:
+        Cost is "tracked, not gated", and source contribution, catalog redundancy and partial-fix
+        rate are each "tracked" with a sentence instead of a target. So the row could always have
+        been added without choosing M10's threshold, and the deferral was protecting a constraint the
+        table does not have. §12.2 now carries **Activation — corpus prompts that reach the skill
+        without naming it (AC-11) — tracked, the threshold M10's, set against §12.1's corpus**, and
+        AC-11 itself now names the metric and records that it had none until this date, the shape
+        FR-2.2 was corrected into. The definition is AC-11's own sentence rather than an invention,
+        which is what made it safe to write here.
 
 26. - [ ] **The deliverable's skill name collides with Claude Code's own `security-review`**
         (observed 2026-12-13, from this session's own available-skills listing, which carries
@@ -602,6 +660,18 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         it here would resolve a conflict quietly in the direction the brief loses (`BRIEF_M1.md`
         §8). It belongs with M10's activation work, where it is measurable rather than arguable, and
         with M12's packaging, which is where an installed name is chosen.
+
+        **Decided 2026-12-13: the name does not change, and the collision is a packaging note rather
+        than an open question.** Three grounds. The PRD binds `security-review` in two places, so a
+        rename is a PRD correction and resolving it here would be settling a conflict in the
+        direction the brief loses (`BRIEF_M1.md` §8). The collision is on the *name*, which is how a
+        user invokes a skill explicitly, while AC-11 is about reaching it **without** naming it —
+        through the description, which no other skill in the client's set carries. And the two are
+        distinguishable at the point of use: one reviews the pending diff of the current branch, the
+        other takes a target and a mode and refuses a branch instead of a SHA at Phase 0. What
+        remains is a consequence to carry, not a decision to take: **whoever packages this for
+        installation (M12) checks the name against the client's own set at that time**, because a
+        built-in can be added after this is written and the check has to happen then rather than now.
 
 27. - [ ] **`STACK.md` §5 says an escaping symlink "is itself a candidate". It is not, and M5 was
         the milestone that owed it** (measured 2026-12-13, while checking whether any ledger but
@@ -640,6 +710,16 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         exists and fires. The analogy asserts a parity that does not hold, in a product-code comment,
         which is the second priority in this project's own ordering for stale claims.
 
+        **Owner assigned 2026-12-13, because "recorded" is how this went wrong the first time.** M2's
+        Q7 named a *brief* — `BRIEF_M5.md`, which did not exist yet — and the obligation did not
+        survive being written into a brief that was later closed. The same mistake twice would be
+        naming M7's brief and hoping. So: **M7 owns it, as a box in its Definition of done**, on the
+        ground that M7 is the next milestone that may write `src/` and owns the gate the gap is
+        invisible to. Recorded here *and* to be written into `BRIEF_M7.md` §4 when that brief is
+        drafted, which is `CLAUDE.md`'s own rule about a carried obligation that lives only in a
+        commit message — the rule TASK-M1-010 established when M2 carried it as a box rather than a
+        note.
+
 ---
 
 ## Open questions
@@ -661,9 +741,26 @@ false. That is the same finding M5 recorded about its own five questions: two re
 written from memory of the code rather than from the code. §6's own instruction, that every claim
 names the file it was read from, did not prevent it; reading the file is what did.
 
-**What is open is not a question.** Items 1–27 below are findings with owners, and the two unticked
-Definition-of-done boxes (A1, E1) need a review target that is not this repository. Neither is a
-decision waiting on anyone.
+**"Items are findings, not questions" was asserted here once and was not true of all of them**, and
+the correction is worth more than the sentence it replaces. Five items carried a decision rather than
+work — item 2's scope call, item 11's `STACK.md` reading, item 23's placement, item 25's PRD row and
+item 26's name — and calling the set "findings with owners" counted them as settled because they sat
+in a list of findings. **All five are now taken, each with the measurement that decided it**, and two
+of the five went against the direction the item itself expected:
+
+| | Decided | How it was settled |
+|---|---|---|
+| 2 | **Do not narrow** the instruction pack to the closure | 83 records, 2.8% of the ledger — and 38 of them are `settings.local.json`, the finding the layer exists for |
+| 11 | **Hold** `src/secrev` to no process module, by a per-tree allowlist | Nothing there imports one; all five are in `scripts/`, under one flat list |
+| 23 | The AC-10 scope decision is an **input to M7** | M7 owns `verify` and the FR-4.3 gate the blocker fires in |
+| 25 | **§12.2 gains the Activation row now** | The table already holds four rows carrying no number, so the deferral protected a constraint it does not have |
+| 26 | The **name stays**; M12 re-checks it at packaging | The PRD binds it twice, and AC-11 is about reaching the skill *without* naming it |
+
+**What remains is work with an owner, and one obligation that is a box rather than a note.** Item 27
+is assigned to M7's Definition of done, not to M7's goodwill, because M2's Q7 was assigned to a brief
+that did not exist yet and that is exactly how it was lost for a milestone. The other unticked items
+each name a milestone or a standing queue. **A1 and E1 need a review target that is not this
+repository**, which is the one thing here still waiting on the owner.
 
 **The other ledgers were checked for the same thing rather than assumed clean**, since the question
 was whether *any* open question remains before the next milestone and not only M6's. Every `Q`

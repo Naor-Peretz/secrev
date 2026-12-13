@@ -366,12 +366,13 @@ asks — "is this skill safe to install", "check this MCP server before I add it
 without being named. That is the `description` field above. What has been demonstrated
 is that the field exists and carries the vocabulary of both phrasings AC-11 names;
 **what has not been demonstrated is that it triggers**, and vocabulary is not
-activation. Proving it is an eval and belongs to **M10**, whose row is the corpus and
-the eval loop — but **§12.2's metric table has no activation row**, so AC-11 is an
-acceptance criterion with nothing yet scheduled to close it. That gap is recorded in
-`.claude/TASKS_M6.md` against M10 rather than answered here, because choosing the
-threshold would be this milestone deciding a later one's. Do not read the presence of a
-description as evidence of a metric that does not exist.
+activation. Proving it is an eval and belongs to **M10**, measured by §12.2's
+**Activation** row — which AC-11 had nothing behind until 2026-12-13, when answering
+this milestone's §6 Q5 found the table had no such row and the criterion no metric
+anywhere. The row is tracked and its threshold is M10's, set against §12.1's corpus. Two
+things follow for you. Do not read the presence of a description as evidence that it
+fires. And **keyword or pattern routing is not this mechanism** — a check built on one
+goes green on substring matching while the thing AC-11 names stays untested.
 
 **A rule this procedure wanted and did not find is a coverage gap, recorded in the
 ledger with the milestone it belongs to — not a pattern added here.** The catalog is

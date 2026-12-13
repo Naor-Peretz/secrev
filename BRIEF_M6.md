@@ -185,8 +185,11 @@ thirteen claims in four files.
       not close, since proving it is an eval (M10). What M6 owes is the description field and an
       honest statement of what has and has not been demonstrated about it. The statement is now
       narrower than the box's first draft, because answering Q5 measured §12.2 and found **no
-      activation metric at all**: the claim "an eval closes this in M10" is not true as scheduled,
-      and the gap is item 25 rather than a sentence in the procedure that defers to it.
+      activation metric at all**: the claim "an eval closes this in M10" was not true as scheduled.
+      Raised as item 25, and **resolved the same day** — §12.2 gains an Activation row, tracked, with
+      the threshold M10's, and AC-11 now names the metric and records that it had none. The ground
+      for deferring was wrong: four rows in that table already carry no number, so adding one never
+      required choosing M10's threshold.
 - [ ] **E1 — The procedure has been run end-to-end on a target that is not this repository**, and
       the run is reported: what the phase order caught that an unordered run would not have, and
       what it cost. Evidence: the workspace, and the gaps recorded in `.claude/TASKS_M6.md`.
@@ -391,8 +394,9 @@ before I add it"* without the user naming it. That is a frontmatter `description
 
 **Two claims in this question's first draft were false, and measuring them is what answered it**
 (`.claude/skills/skill-rules.json`, `.claude/hooks/skill_activation.py`, read 2026-12-13). The draft
-said the proof is "§12.2's own metric — M10's": **§12.2's table has no activation row**, so AC-11 has
-no metric at all, in M10 or anywhere. And it called `.claude/skills/` — "seven skills", which is now
+said the proof is "§12.2's own metric — M10's": **§12.2's table had no activation row**, so AC-11 had
+no metric at all, in M10 or anywhere. (It has one from 2026-12-13, which is item 25's resolution and
+not something that was true when the question was asked.) And it called `.claude/skills/` — "seven skills", which is now
 **nine** — "a working example of description-based triggering": the hook matches `keywords` by
 substring and `intentPatterns` by regex against the lowercased prompt, and `promptTriggers` carries
 no description field anywhere in the file. It is a keyword router, and AC-11's mechanism is a model
