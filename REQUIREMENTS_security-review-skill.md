@@ -801,6 +801,7 @@ first kind — this is a test harness, not a hunting ground.
 
 | Metric | Definition | v1 target |
 |---|---|---|
+| Activation | corpus prompts that reach the skill without naming it (AC-11) | tracked — the threshold is M10's, set against §12.1's corpus |
 | Recall | ground-truth issues correctly reported | ≥ 70% |
 | Instruction-layer recall | tracked separately — expected lower | ≥ 60% |
 | Ledger completeness | runs ending with zero `unresolved` | 100% |
@@ -841,7 +842,12 @@ first kind — this is a test harness, not a hunting ground.
   `environment` mode exists to assess. A guard that covers one write path and leaves another open
   is a composition risk (FR-0.8), not a partial success.
 - **AC-11** The skill triggers on realistic phrasings ("is this skill safe to install",
-  "check this MCP server before I add it") without the user naming the skill.
+  "check this MCP server before I add it") without the user naming the skill. **Measured by §12.2's
+  Activation row, which this criterion had no metric behind until 2026-12-13.** The mechanism is the
+  frontmatter `description`, written in M6; nothing before M10 can demonstrate that it fires, and a
+  description carrying the right vocabulary is not evidence that it does. Keyword or pattern routing
+  is not this mechanism and a check built on one would verify something else (`.claude/TASKS_M6.md`
+  item 25).
 
 ---
 
