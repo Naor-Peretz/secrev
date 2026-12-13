@@ -199,8 +199,9 @@ thirteen claims in four files.
 - [x] **G1 — `scope-guard.sh` has M6 rules** answering every scoped directory by name, including the
       one §6 Q1 creates, with a permit and a refusal asserted in `tests/harness/attack.py`.
 - [x] **G2 — The marker moves to `M6` only after G1**, never before (H-6).
-- [ ] Both gates green, read from the log and not from the tick; self-application clean; the receipt
-      written with the test count before and after.
+- [x] Both gates green, read from the log and not from the tick; self-application clean; the receipt
+      written with the test count before and after. `TASK-M6-001` … `TASK-M6-004`; 756 product tests
+      (was 740), 185 guard assertions, determinism stable over all four ledger blocks, audit clean.
 
 ### Where the evidence is, box by box
 
