@@ -149,58 +149,92 @@ thirteen claims in four files.
 - [ ] **A1 — A reader who was not in this session can run a review from `SKILL.md` alone.**
       Evidence: the end-to-end run of §3.5 performed by following the file, with every deviation
       from it recorded as a defect in the file rather than as a note about the run.
-- [ ] **A2 — The phase order is the PRD's, derived rather than restated.** Evidence:
+- [x] **A2 — The phase order is the PRD's, derived rather than restated.** Evidence:
       `tests/test_skill.py` reads §6's headings and compares; removing a phase from `SKILL.md`, or
       reordering two, turns it red. Defeat-verified both ways.
-- [ ] **A3 — The Phase 2 gate is enforced by whatever §6 Q2 decides, with a permit and a
+- [x] **A3 — The Phase 2 gate is enforced by whatever §6 Q2 decides, with a permit and a
       refusal.** Evidence: both directions asserted. A gate that only refuses passes by refusing
       everything — `BRIEF_M5.md` A6's lesson, and the reason that box demanded the permit too.
-- [ ] **A4 — Every command, script, file, `FR-` and `AC-` the procedure names exists.** Evidence:
+- [x] **A4 — Every command, script, file, `FR-` and `AC-` the procedure names exists.** Evidence:
       the test resolves each one; a citation to a requirement number that is not in the PRD is red.
       A procedure instructing a reader to run something that does not exist is H-1 in prose, and
       three of this milestone's phases legitimately name tools M7 and M9 will build — so the test
       distinguishes *named as future* from *named as available*, and the distinction is in the file.
-- [ ] **A5 — `SKILL.md` says where it stops, naming the milestone for each phase it cannot yet
+- [x] **A5 — `SKILL.md` says where it stops, naming the milestone for each phase it cannot yet
       automate.** Evidence: Phases 4, 6, 7 and 8 each carry the manual procedure *and* the
       milestone that mechanises it. "Not implemented" with no owner is how a gap becomes permanent.
-- [ ] **B1 — The output contract is stated and is the PRD's.** FR-7.2's mandatory sections,
+- [x] **B1 — The output contract is stated and is the PRD's.** FR-7.2's mandatory sections,
       including the **verified-correct inventory** (P6: negative findings are the only evidence of
       coverage) and the not-conclusively-assessed section (FR-4.4). Evidence: the section list
       compared against §FR-7.2 by the test, not by reading.
-- [ ] **B2 — The procedure is windowed by default (NFR-1).** Whole-file reads carry a recorded
+- [x] **B2 — The procedure is windowed by default (NFR-1).** Whole-file reads carry a recorded
       reason; the two standing exceptions are named with their citations — prose under FR-3.15 and
       surface candidates under FR-3.11, which are traced rather than windowed.
-- [ ] **B3 — Reviewed content is handled as data throughout (NFR-7, G-6).** Evidence: the procedure
+- [x] **B3 — Reviewed content is handled as data throughout (NFR-7, G-6).** Evidence: the procedure
       states the quoting rule at the point where content is first read, not only in a preamble, and
       names the G-6 consequence — an attempt by the target to direct the review is itself a
       High-severity finding. This is the one instruction a hostile target most wants the reviewer to
       have skipped, so its placement in the file is part of the assertion.
-- [ ] **C1 — Under 500 lines** (PRD §5), asserted by the test rather than checked once. The budget
+- [x] **C1 — Under 500 lines** (PRD §5), asserted by the test rather than checked once. The budget
       is NFR-1's: the file is loaded into the reviewing context before any target content is.
-- [ ] **C2 — The structural test fails when the structure breaks.** Evidence: each assertion
+- [x] **C2 — The structural test fails when the structure breaks.** Evidence: each assertion
       defeat-verified by removing what it protects and watching it go red. Every new assertion, per
       the standing rule.
-- [ ] **D1 — AC-11: the skill triggers on realistic phrasings without being named.** Evidence per
+- [x] **D1 — AC-11: the skill triggers on realistic phrasings without being named.** Evidence per
       §6 Q5 — this is the one acceptance criterion M6 can approach and not close, since proving it
       is an eval (M10). What M6 owes is the description field and an honest statement of what has
       and has not been demonstrated about it.
 - [ ] **E1 — The procedure has been run end-to-end on a target that is not this repository**, and
       the run is reported: what the phase order caught that an unordered run would not have, and
       what it cost. Evidence: the workspace, and the gaps recorded in `.claude/TASKS_M6.md`.
-- [ ] **E2 — And on this repository** (AC-10, §11 10.4), with the root-set consequence of §3.5
+- [x] **E2 — And on this repository** (AC-10, §11 10.4), with the root-set consequence of §3.5
       measured and stated: the root count and the closure's record count before and after, the way
       M5 reported 1,262 → 1,040.
-- [ ] **F1 — Every rule the procedure wanted and did not find is a recorded coverage gap**, and none
+- [x] **F1 — Every rule the procedure wanted and did not find is a recorded coverage gap**, and none
       of them is closed here. Evidence: the list, with the milestone each belongs to.
-- [ ] **F2 — Every document claim this milestone makes is true or gone.** `git grep -n` from the
+- [x] **F2 — Every document claim this milestone makes is true or gone.** `git grep -n` from the
       root, no pathspec, candidates derived from the claim rather than from the diff. Every hit
       sorted into **false**, **true for the old reason**, or **historical** — and the five deferral
       rows of §3.6 are the third kind.
-- [ ] **G1 — `scope-guard.sh` has M6 rules** answering every scoped directory by name, including the
+- [x] **G1 — `scope-guard.sh` has M6 rules** answering every scoped directory by name, including the
       one §6 Q1 creates, with a permit and a refusal asserted in `tests/harness/attack.py`.
-- [ ] **G2 — The marker moves to `M6` only after G1**, never before (H-6).
+- [x] **G2 — The marker moves to `M6` only after G1**, never before (H-6).
 - [ ] Both gates green, read from the log and not from the tick; self-application clean; the receipt
       written with the test count before and after.
+
+### Where the evidence is, box by box
+
+Recorded here because a ticked box with its evidence one file away is the thing §4's own preamble
+warns about. **A1 and E1 are deliberately unticked and are the only two open**, plus the receipt.
+
+**A2** `tests/test_skill.py::test_the_phase_order_is_the_prds_exactly`, reading PRD §6's headings at
+test time; defeat-verified both ways (phase removed, two phases reordered). A third assertion holds
+that the PRD still *has* headings in a readable shape, so the derived comparison cannot pass by
+comparing two empty lists. · **A3** Both halves inside Phase 2's own section: the gate's wording and
+`FR-2.2`/`H-1` (permit), and `M7` named as the owner of the mechanism that does not exist yet
+(refusal). Defeat cases strip each. The honest form is the admission, because Q2 chose prose and a
+skip *succeeds*. · **A4** Three assertions: every `FR-`/`AC-` resolves to a `**definition**` in the
+PRD; every `secrev` subcommand is either in `cli.COMMANDS` or declared future **on the line that
+names it**, checked per line after defeat-verification showed a whole-document search passes a new
+unowned mention; every `threat-models/`, `patterns/`, `surfaces/` or `structure/` path exists. ·
+**A5** `## Where this procedure stops` with Phases 2, 4, 6, 7 and 8, each naming M7 or M9 and what
+to do meanwhile. · **B1** FR-7.2's twelve sections compared against the requirement, whitespace
+normalised so the check is the contract and not where the paragraph wraps. · **B2** `NFR-1`,
+`FR-4.1`, and both standing exceptions by citation — `FR-3.15` and `FR-3.11`. · **B3** `G-6` and
+`NFR-7` asserted *within* Phase 4, where content is first read; the defeat case leaves both in the
+file and moves them out of that section, which is the weaker form that would otherwise pass. ·
+**C1** 364 lines against 500, asserted. · **C2** Twenty mutations, all twenty defeated. Two were not
+on the first run: one a real hole (A4's per-line check above), one a bug in the mutation itself,
+which changed nothing and so proved nothing while reporting a failure. · **D1** Frontmatter
+description plus the explicit statement that triggering is **not** demonstrated and M10 owns the
+proof. · **E2** `TASKS_M6.md`, "The first end-to-end run": roots 16 → 17 and **+0 everywhere else**,
+because prose citation had already made the procedure a member. The first measurement of this was
+contaminated by a worktree's missing gitignored files and is recorded with the correction. ·
+**F1** `TASKS_M6.md` items 20–24, none closed here. · **F2** The `SKILL.md`-is-M6 claim swept with
+no pathspec: five brief rows are **historical** and untouched; `CLAUDE.md`'s absent-assertion
+sentence was **false** and is corrected; its `src/` Q2 branch was **true for the old reason** and now
+states the answer. · **G1/G2** `attack.py`, permit and refusal under M6, and the marker moved after
+both existed.
 
 ---
 

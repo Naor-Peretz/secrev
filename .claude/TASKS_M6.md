@@ -388,6 +388,105 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
 
 ---
 
+## The first end-to-end run, on this repository (E2, AC-10, §11 10.4)
+
+Target `bdcce2be9699b1480c5101624b44561e4d78c958`, clean tree, 258 files, 46,631 LOC, **0
+`unread_code`** and two binary fixture assets. Run by following `SKILL.md` in order, which is what
+the box asks for and the only way the order gets tested.
+
+**The root-set consequence §3.5 demanded, and the first measurement of it was wrong.** The obvious
+experiment — a `git worktree` at the previous commit against the live checkout — reported roots
+16 → 17 and `unreachable` 73 → 92, and the second number is an artefact. A worktree holds no
+gitignored files, so the two trees differed by **21 files (237 vs 258)**, not by the one the
+procedure added. The corrected experiment runs the closure twice over **one** tree, once with
+detected roots and once with the same roots minus the procedure, which isolates the variable:
+
+| | without the procedure | with it | delta |
+|---|---|---|---|
+| roots | 16 | 17 | **+1** |
+| members | 166 | 166 | +0 |
+| unreachable | 92 | 92 | +0 |
+| unresolved | 590 | 590 | +0 |
+| prose | 81 | 81 | +0 |
+
+**The whole consequence is the root count**, and the reason is a finding rather than a relief:
+`skills/security-review/SKILL.md` was *already* a closure member before it was a root, reached from
+`BRIEF_M6.md:248`, `:262` and six lines of `tests/harness/attack.py` — **every one a prose or test
+citation and not one of them a load.** Promoting it to a root added nothing because the prose had
+pulled it in already. That is item 2's amplifier measured from the other side, and it is the
+general lesson of the measurement: a before/after over two checkouts of a repository with
+gitignored files compares two file sets, and the clean form holds the tree fixed and varies only
+the input under test.
+
+**The ledger, 2,940 candidates, all unresolved** — pattern 1,655, closure 1,214, structure 42,
+surface 29; by layer, code 2,261, manifest 371, instruction 308. Classified by what kind of file
+produced them:
+
+| Share | Candidates | Source kind |
+|---|---|---|
+| 39.1% | 1,151 | tests and fixtures |
+| 17.4% | 511 | the harness |
+| 17.0% | 500 | **our own goldens — records of candidates** |
+| 7.9% | 231 | our own ledgers and receipts |
+| 7.0% | 206 | project documents |
+| **6.6%** | **195** | **product code** |
+| 3.0% | 87 | our own rule data |
+| 2.0% | 59 | other |
+
+**27.8% of every question this review asks comes from a file we wrote about reviewing**, and 6.6%
+from the code under review. 33.3% of all candidates are in prose rather than code.
+
+21. - [ ] **The review's own records generate the review's questions, and the loop grows with every
+        run.** `tests/golden/f1_resolutions.md` — the golden that records how F1's candidates were
+        *resolved* — produces **141 candidates of its own**: 113 `manifest.hook_rewrite_event` and 28
+        `instruction.write_outside`, because resolving a candidate means quoting its rule id and its
+        excerpt, and the quote matches the rule again. 4.8% of this run's ledger is the artifact
+        that records the last run's ledger.
+
+        **This is not the prose-citation amplifier of item 2, and the distinction decides the fix.**
+        Item 2 is about closure *references* — documents citing paths. This is detection firing on a
+        *record of detection*, so it compounds: every review writes resolutions, every resolution is
+        swept by the next review, and the count rises monotonically with the project's own
+        diligence. `paths_exclude` on the affected patterns would answer it, and excluding our own
+        goldens from our own review is the kind of narrowing that has to be argued rather than
+        assumed — AC-10 says the skill passes its own review, and a review that skips the files it
+        finds inconvenient is the H-1 habit wearing a new hat. Recorded with the options and no
+        decision: `patterns/` is refused to M6 by name.
+
+22. - [ ] **`fs.agent_config_write` produces 811 candidates, 51% of them in prose**, which is
+        M5's F1 correction to `manifest.hook_rewrite_event` arriving at four times the volume and
+        for the same reason. Top files: `tests/harness/attack.py` (74), `.claude/receipts.md` (47),
+        `CLAUDE.md` (42) — a repository *about* agent configuration, where every sentence naming a
+        configuration path matches a rule that asks whether something **writes** to one. The rule's
+        `precision: high` rests on the same argument M5 retired for the hook rule: that the path is
+        literal rather than a shape. It is an M1 pattern and `patterns/` is refused to M6, so it is
+        recorded as the next catalog milestone's input, which is exactly how the nine M1 patterns
+        stood while four milestones recorded gaps.
+
+23. - [ ] **Phase 4 is not reachable at this volume, and that is the first end-to-end run's real
+        finding.** P4 requires every candidate resolved, FR-4.3 blocks the report while any is
+        `unresolved`, and this run produced 2,940. Item 2 recorded the volume question as a concern
+        about the closure; running the phases in order turns it into a blocker with a number, and
+        adds the part item 2 could not see — that the closure is only 41% of it, so narrowing the
+        closure alone does not answer it. **A thousand paragraphs is not a review**, and nor is
+        three thousand. The honest position is that the procedure's Phase 4 is correct and the
+        corpus it faces on self-review is dominated by the project's own prose, which means AC-10
+        cannot be closed by triage effort and needs a scope decision first. Owner's, and not M6's.
+
+24. - [ ] **Following the procedure inside this repository is blocked by this repository's guard
+        for two of the three Phase 3 commands.** `secrev surfaces` and `secrev structure` are bare
+        words identical to protected directory names, so `bash-guard.sh` refuses the command line as
+        though it named a path, and the documented workaround — run an existing script — means the
+        subcommand has to be moved off the command line into a file. `CLAUDE.md` already names these
+        two subcommands as the example of the over-match and `TASKS_M2.md` carries the open finding
+        that the guard should match a path segment. **Recorded here because A1 is about a reader
+        following the file**: the commands in `SKILL.md` are correct and a reader outside this
+        repository types them directly, so this is a defect in the harness and not in the procedure
+        — which is the distinction the box asks for, and the reason it is not recorded as a
+        deviation to fix in the file.
+
+---
+
 ## Open questions
 
 They live in `BRIEF_M6.md` §6 while they are questions, and move here with their answers when they

@@ -163,19 +163,25 @@ permit and a refusal asserted against them (H-6).
 prose and is refused both of the others, each by name — `src/secrev/`, `patterns/`, `surfaces/`,
 `structure/` and `threat-models/`. Two paths are permitted by **name** rather than by directory:
 `skills/security-review/`, which is M6's own tree, and `scripts/protected_snapshot.py`, whose root
-list had to change because the procedure is a protected path. `src/` is the refusal most likely to
-move — `BRIEF_M6.md` §6 Q2 asks whether the Phase 2 gate is prose or a mechanism in `run.json`, and
-if it is a mechanism then `cli.py` enters M6's remit and that branch is what must say so.
+list had to change because the procedure is a protected path. `src/` was the refusal most likely to
+move — `BRIEF_M6.md` §6 Q2 asked whether the Phase 2 gate is prose or a mechanism in `run.json`,
+and a mechanism would have brought `cli.py` into M6's remit. **Q2 answered prose (option (c),
+2026-12-10), so `src/` stays refused** and the mechanism is M7's, beside `verify_ledger.py`. The
+refusal held under test the same day: the first end-to-end run found a stale `--entry` help string
+in `cli.py` and it was recorded rather than fixed (`TASKS_M6.md` item 20).
 
 **`skills/security-review/` is a protected path (H-4), added in the change that created the
 directory** — the way `surfaces/` was in M2, `threat-models/` in M3 and `structure/` in M4. It is
 H-4 reaching the one thing above the data: the procedure carries the phase order and the gate, so an
 unreviewed edit there removes a check from every later review while every run still reports success.
 Two segments, like `tests/golden/`, because a bare `skills` would also protect
-`tests/fixtures/skills/quiet/SKILL.md`. **The protection landed before the file**, and an assertion
-in `attack.py` holds that `SKILL.md` is still absent so that the ordering is measured rather than
-claimed — the device `closure.py` used, whose failure message says to invert it when the file
-arrives.
+`tests/fixtures/skills/quiet/SKILL.md`. **The protection landed before the file**, and until the
+file arrived an assertion in `attack.py` held that `SKILL.md` was *absent*, so the ordering was
+measured rather than claimed — the device `closure.py` used, whose failure message said to invert
+it when the file arrived. **It is now inverted**, and the inverted form still earns its place: the
+path the guards protect and the path the procedure occupies were written in different commits, and
+a protected directory beside the real one is silent in both directions, refusing writes nobody
+makes while the file nobody protects takes them. The two are now asserted to be one string.
 
 Every box in the Definition of done of `BRIEF_M0.md`, `BRIEF_M1.md` and `BRIEF_M2.md` is ticked,
 with per-task receipts in `.claude/receipts.md` and the ledgers in `.claude/TASKS_M0.md`,
