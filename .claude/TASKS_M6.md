@@ -798,6 +798,39 @@ from the code under review. 33.3% of all candidates are in prose rather than cod
         are corrections to shipped behaviour that a later milestone has to land, and splitting them
         across two owners is how one of them gets lost.
 
+29. - [x] **The harness workflow's test-of-a-test was dead for two weeks, and it caught itself the
+        moment anything was pushed** (found and fixed 2026-12-13, when `m6/skill` reached the remote
+        for the first time). `harness.yml`'s step "the assertions can fail" defeats
+        `self-application-guard.sh` and asserts the harness gate goes red — the one check standing
+        between "the suite tests the harness" and "the suite describes it". Its expression was
+        `s/^exit 2$/exit 0/`, and **`a7990df` (H-10, 2026-11-29) turned the guard's only column-0
+        `exit 2` into `exit 0`** and left the remaining six indented inside branches. From that
+        commit the expression matched no line.
+
+        **What makes this the project's own argument rather than an embarrassment: the step did not
+        pass.** Its own "asserted, not assumed" branch compares the file against a backup and exits 1
+        when the defeat changed nothing — and its comment, written before any of this, says why:
+        *"if the expression matched nothing, the gate below would stay green and this step would read
+        as 'the suite cannot fail' when in fact nothing was defeated."* It said exactly that, in CI,
+        on the first push. **H-1 held.** What failed is not the check but the two weeks: `harness.yml`
+        runs only in CI, nothing was pushed, so a correct red signal sat unsent. That is M2's
+        closed-in-work-and-open-in-evidence in a new place, and it is the argument for pushing before
+        a milestone is called closed rather than after.
+
+        **Fixed, and measured before and after rather than reasoned about.** The expression is now
+        `s/^\([[:space:]]*\)exit 2$/\1exit 0/`, restoring the indentation rather than dropping it. Old
+        expression: **0 substitutions**, step verifies nothing. New: **6 substitutions**, and
+        `.claude/check.sh` exits 1 — a defeated guard turns the harness gate red, which is the claim
+        the step makes. Verified by running the workflow's own line, read out of the workflow rather
+        than retyped, against a copy of the tree; the live guard was never modified.
+
+        **A fourth location class for the stale-mechanism rule, and the first one in CI.** `CLAUDE.md`
+        orders the search by who reads it — printed string, then product comment, then test comment.
+        This was none of those: a **CI workflow expression**, read by nobody until it runs, in a file
+        `is_nfr3_path` does not name and no gate lints. It is the hardest class yet, because the
+        expression was *true for the old reason* — it named a line that existed when it was written —
+        and no search for a removed identifier reaches a regex whose subject moved by four spaces.
+
         **Owner assigned 2026-12-13, because "recorded" is how this went wrong the first time.** M2's
         Q7 named a *brief* — `BRIEF_M5.md`, which did not exist yet — and the obligation did not
         survive being written into a brief that was later closed. The same mistake twice would be

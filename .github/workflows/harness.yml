@@ -156,7 +156,18 @@ jobs:
           # (STACK.md §4). The backup it leaves is removed: a stray .bak beside
           # a guard is the kind of thing a later scan reports and a reader has
           # to work out.
-          sed -i.bak 's/^exit 2$/exit 0/' "$GUARD"
+          #
+          # The leading `[[:space:]]*` is load-bearing, and the indentation is
+          # restored rather than dropped: `^exit 2$` matched nothing from
+          # a7990df (H-10, 2026-11-29) onward, because that commit turned the
+          # guard's one column-0 `exit 2` into `exit 0` and left every
+          # remaining one indented inside a branch. The expression then applied
+          # to no line for two weeks and this step failed on its own
+          # assertion below — correctly, and only once something was pushed,
+          # which is the gap between closed-in-work and closed-in-evidence.
+          # Measured before changing it: the old expression makes 0
+          # substitutions, this one makes 6 and turns the harness gate red.
+          sed -i.bak 's/^\([[:space:]]*\)exit 2$/\1exit 0/' "$GUARD"
           rm -f "$GUARD.bak"
           # Asserted, not assumed: if the expression matched nothing, the gate
           # below would stay green and this step would read as "the suite
