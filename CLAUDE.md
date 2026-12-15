@@ -427,9 +427,22 @@ message names the token so a reader can tell. Enforcement of the harness's own f
 layers that do not read shell text (STACK.md §8 H-2).
 
 What it permits beside a protected path: the read-only set (`cat`, `grep`, `head`, `tail`, `wc`,
-`ls`, `rg`, `git diff`, `git log`), staging with `git add` (since 2026-09-22 — the index, never
-the file), and running an existing script — `sh <x.sh>`, `python3 <x.py>` with no flag after the
-interpreter. What it refuses: everything else, **and every shell operator but one**.
+`ls`, `rg`, `git diff`, `git log`) **carrying allowlisted flags**, staging with `git add` (since
+2026-09-22 — the index, never the file), and running an existing script — `sh <x.sh>`, `python3
+<x.py>` with no flag after the interpreter. What it refuses: everything else, **and every shell
+operator but one**.
+
+**The flags are part of the category, since 2026-12-15, and they had to become part of it because
+the category was false without them.** A read-only command is read-only because of what it *is* —
+and `git diff|log|show --output=<path>` writes that path and truncates it, while `rg --pre <cmd>`
+runs `<cmd>` on every file it reads. All six spellings were permitted until then, and the sharpest
+needed no dialog: `Bash(git log:*)` is in `settings.json`'s `allow`, and the `ask` rules over
+`.claude/hooks/**` name `Write`, `Edit` and `MultiEdit` and never `Bash`, so one command
+overwrote the decider itself. `READ_FLAGS` now maps each command to the flags it may carry, in the
+`STAGE_FLAGS` idiom — and a command in the set with **no** entry is refused rather than trusted, so
+a name added to the read-only set arrives with its flags or it does not arrive (H-1). It is checked
+on every read-only command, protected path named or not, for `STAGE_FLAGS`' own reason: `git log
+--output=$HOME/.ssh/authorized_keys` names nothing protected.
 No `;`, `&&`, `||`, newline, redirect, subshell or substitution, because each of those carries
 a write past the command that was actually checked.
 
@@ -445,8 +458,11 @@ then, and the cost was not theoretical: reading protected files through pipeline
 session does against this tree, and the refusal arrived several times an hour while nothing it
 prevented was ever attempted.
 
-`find` is deliberately absent from the read-only set — it carries `-delete` and `-exec`, and
-admitting it "minus those flags" would be a denylist over flags (P3).
+`find` is deliberately absent from the read-only set, and **the reason changed on 2026-12-15**: it
+used to be that admitting it "minus `-delete` and `-exec`" would be a denylist over flags (P3), and
+`READ_FLAGS` is now exactly the allowlist that objection asked for, so that argument no longer
+keeps it out. What keeps it out is narrower and still holds — `-exec` runs a program, so `find` is
+read-only only in the sense `rg --pre` turned out to be, and nothing in this workflow needs it.
 
 `.claude/` is refused to `Bash` and **reported on** for `Write` and `Edit`. A write to a guard is
 untouched by *this* hook, so repairing the harness from the session that noticed the breakage stays

@@ -452,7 +452,7 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
         The cost, stated rather than argued away: a milestone writing outside its remit is now a
         line of text, and nothing stops an agent that does not read it.
 
-18. - [ ] **`git diff --output=<path>` writes, and the guard classifies it as a read.**
+18. - [x] **`git diff --output=<path>` writes, and the guard classifies it as a read.**
         `READ_ONLY_GIT` holds `diff`, `log`, `show`, `status` and `blame` by **subcommand**, so
         `git diff --output=src/secrev/cli.py` is permitted against a protected path. Measured, not
         theorised — three spellings pass (`git diff`, `git show`, and `git log`, which ignores the
@@ -470,6 +470,16 @@ findings came out of that work and none is a defect in anything M5 or M6 adds.
         category. A denylist on `--output` would be the `find` mistake in a third place. Recorded
         rather than fixed because it predates this change and tightening it is friction in the
         direction the owner has just ruled against; it wants its own decision.
+
+        **Fixed 2026-12-15 with item 32, and the gap between the two is the finding.** This item is
+        the same hole, recorded by this project about itself on 2026-12-10, with the right remedy
+        named — an allowlist over flags, `STAGE_FLAGS`' shape, a denylist on `--output` called out
+        as the `find` mistake in a third place. It then sat unticked for five days while an external
+        reviewer found it independently, measured more of it than this entry did (the `rg --pre`
+        half, and the auto-approval that makes one spelling dialog-free), and reported it against
+        PR #39. **A finding recorded and not scheduled is a finding nobody acted on**, and waiting
+        for "its own decision" without asking for one is how that happens. The ledger is not a
+        queue, and nothing here makes it into one.
 
 19. - [ ] **`git apply` reaches the working tree and the guard never sees it**, because the trigger
         is a test over path spellings and `git diff | git apply` names no protected path. This is
@@ -943,7 +953,7 @@ to M5, is item 27.
         not evidence and neither is a red one**; the log is. That is the same lesson as
         TASK-M1-010's, arriving from the opposite direction.
 
-32. - [ ] **`READ_ONLY` writes files and executes code, and one spelling needs no dialog at all**
+32. - [x] **`READ_ONLY` writes files and executes code, and one spelling needs no dialog at all**
         (owner review of PR #39, 2026-12-15; every case re-measured against `evaluate()` the same
         day, and against `git` itself in a throwaway repository). The category is classified by what
         a command **is**, and two members of it take flags that make them do something else:
@@ -978,7 +988,38 @@ to M5, is item 27.
         reason, and admitting `rg` "minus two flags" is the same bargain. Dropping `rg` is the
         cheaper half. `attack.py` wants each spelling as an assertion.
 
-33. - [ ] **`scope-guard.sh` names a gate that does not check scope** (owner review, 2026-12-15;
+        **Fixed 2026-12-15, by owner instruction, as the allowlist rather than the cheaper half.**
+        `READ_FLAGS` maps every member of `READ_ONLY` and every subcommand in `READ_ONLY_GIT` to the
+        flags it may carry; a command with no entry is **refused**, so a name added to `READ_ONLY`
+        arrives with its flags or it does not arrive (H-1), and `attack.py` fails at the commit that
+        adds one rather than waiting for the refusal at runtime. `rg` stayed: with an allowlist in
+        place, dropping it would have been removing a tool to avoid enumerating its flags, and the
+        enumeration is the thing that generalises.
+        Three spellings of a flag are understood, because an allowlist that reads only one of them
+        is defeated by typing another: `--name=value`, the clustered short form (`-rn`, `-la`), and
+        an attached numeric value (`-n5`, and a bare `-20`, which is `head`'s count and not a flag).
+
+        **Checked on every read-only command, protected path named or not** — `STAGE_FLAGS`' own
+        argument arriving a second time, and the reason the demonstrated spellings are not the whole
+        class: `git log --output=$HOME/.ssh/authorized_keys` names nothing protected and reaches no
+        other check.
+
+        Measured against the live `evaluate` before and after: 42 commands, all 42 now answered as
+        intended — nine attacks refused (the six spellings above, plus the `$HOME` one, a
+        `true &&` chain, and `git diff --ext-diff`, which turns on an external diff driver and is
+        the second absence this table exists for), twenty-eight ordinary reads from this session
+        still permitted, five controls still refused. Six new assertions in `attack.py`, 185 → 191.
+
+        **One consequence inside the same file, and it is this project's own stale-reason rule
+        arriving where the rule was written.** `find` is absent from `READ_ONLY` because admitting
+        it "minus `-delete` and `-exec`" would be a denylist over flags — and `READ_FLAGS` is now
+        exactly the allowlist that objection asked for, so that reason no longer keeps it out (H-9).
+        The comment was rewritten to the narrower reason that still holds: `-exec` runs a program,
+        so `find` is read-only only in the sense `rg --pre` turned out to be, and nothing here needs
+        it. `READ_ONLY_GIT`'s comment said "these two subcommands" of five, and was corrected in
+        passing.
+
+33. - [x] **`scope-guard.sh` names a gate that does not check scope** (owner review, 2026-12-15;
         confirmed). `emit_note` appends to every note: *"scripts/check.sh is the gate that holds the
         line."* `scripts/check.sh` has **no scope, spec or milestone stage** — the only match for
         those words in it is an unrelated comment about gitleaks fixtures. After H-10 this guard
@@ -994,7 +1035,27 @@ to M5, is item 27.
         `check.sh` — also correct, since the gate does run that stage. Only `scope-guard.sh` is
         wrong, and the fix is its sentence, not a shared one.
 
-34. - [ ] **The CI step repaired in item 29 verifies something narrower than its framing claims**
+        **Fixed 2026-12-15.** The note now names `commit-review.sh`'s approval as the control that
+        remains and says in one line what `scripts/check.sh` is not: *"it runs no scope or milestone
+        check."* Stating the absence rather than deleting the sentence, because the note's whole job
+        under H-10 is to tell a reader where the look happens, and a note that merely stops naming
+        the wrong gate names none. The paragraph at the head of the file carried the same claim and
+        was corrected with it, since that is the one a reader consults before changing the note.
+
+        `test_the_scope_note_does_not_credit_a_gate_that_checks_no_scope` holds it **conditionally**
+        rather than banning the name: if the note ever credits `scripts/check.sh` with holding the
+        line again, the gate must contain a scope or milestone stage. Adding one makes the claim
+        true rather than making the test wrong — which is the shape H-9 wants, since the defect was
+        never the name but the claim being unsupported.
+
+        One thing the fix tripped and is worth keeping: the first wording said the approval is asked
+        "at every git commit", and `test_no_shell_hook_calls_git_without_the_disarming` failed on it
+        — its regex spans a newline, so note *prose* reading `git\ncommit` was indistinguishable
+        from a hook shelling out to git. Reworded to "at every commit". The assertion is
+        over-broad by a line break and correct in direction; narrowing it is harness work this
+        milestone does not own, and it is not recorded as a finding because the cost is one word.
+
+34. - [x] **The CI step repaired in item 29 verifies something narrower than its framing claims**
         (owner review, 2026-12-15 — a correction to my own fix of the previous day). All six
         `exit 2` lines the expression now reaches are the **"harness is broken" class**: missing
         `syspy.sh`, missing reader, missing note emitter, missing `paths.sh`, unreadable payload,
@@ -1016,3 +1077,27 @@ to M5, is item 27.
         meaningful second mutation is the review's own — blank `violation` and assert the note
         tests go red — and it belongs beside the existing one rather than replacing it, since the
         H-1 paths are load-bearing too and (A) is the only thing covering them.
+
+        **Fixed 2026-12-15, as a second defeat beside the first rather than in place of it.** The
+        step now rewrites `flag()` to `{ :; }`, which leaves every exit path exactly where it is and
+        removes only the accumulation into `violation` that the guard's last line keys on — so the
+        guard permits everything while looking untouched, which is the mutation that tests detection
+        rather than H-1 plumbing.
+
+        **The measurement needed a control, and that is the part worth keeping.** A copy of this tree
+        without its virtualenv is *already* red on seven determinism-guard assertions, so the first
+        run's "exit 1" proved nothing about the defeat — it was the copy. Measured as a delta against
+        an identical unmutated copy instead: one substitution, and the defeat adds exactly seven
+        failures, every one of them a detection assertion
+        (`test_self_application_reports_eval`, `…_reports_yaml_load`, `…_guards_scripts`,
+        `test_relative_path_reaches_self_application_guard`, `…_reaches_scripts_coverage`,
+        `test_glob_still_matches_both_spellings`, `test_the_note_is_not_written_to_stderr`) and not
+        one of them an exit path. Which is item 29's own lesson a second time, in the measurement of
+        the fix rather than in the thing fixed: *a red gate is not evidence either.* The delta is in
+        the step's comment, not the total, so a later reader cannot mistake the copy's noise for the
+        defeat's effect.
+
+        The step's own guard against a no-op defeat is repeated for the new expression and says
+        what to do if it stops matching: if the guard no longer accumulates into `violation`,
+        defeat whatever replaced it. That sentence is the whole reason item 29 existed — the first
+        expression matched nothing for two weeks and nothing said so until a push.

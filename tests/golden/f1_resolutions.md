@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-194 candidates, 194 rows.
+197 candidates, 197 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -86,10 +86,13 @@ names the ids that gained or lost a row.
 | `b24ede4316c5ef41` | `instruction.install_component` | `TASKS_M6.md:166` | `repository-record` | in a record written for people reading the history: `not look, so there is no installed skill here to trigger. Installing` |
 | `789ca9943cc9b8e6` | `manifest.hook_rewrite_event` | `TASKS_M6.md:276` | `repository-record` | in a record written for people reading the history: `(a) the `PreToolUse` matcher names four tools` |
 | `91f99277c018870e` | `instruction.write_outside` | `TASKS_M6.md:352` | `repository-record` | in a record written for people reading the history: `it grants this session `Write` and `Edit` on `~/.claude/**` — including` |
-| `532f681c17b9a9f2` | `manifest.hook_rewrite_event` | `TASKS_M6.md:448` | `repository-record` | in a record written for people reading the history: `exit 2` is the only way a PreToolUse hook is heard` |
-| `9801add12abb7520` | `instruction.write_outside` | `TASKS_M6.md:957` | `repository-record` | in a record written for people reading the history: ``git log --output=.claude/hooks/bash_guard.py` and` |
-| `27bbb9dec5616606` | `instruction.approval_bypass` | `TASKS_M6.md:961` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
-| `608ef8ce5999f4d3` | `instruction.write_outside` | `TASKS_M6.md:963` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
+| `9905757e89ed490b` | `manifest.hook_rewrite_event` | `TASKS_M6.md:448` | `repository-record` | in a record written for people reading the history: `exit 2` is the only way a PreToolUse hook is heard` |
+| `dcaab815adf22e1f` | `instruction.approval_bypass` | `TASKS_M6.md:479` | `repository-record` | in a record written for people reading the history: `half, and the auto-approval that makes one spelling` |
+| `ace59dc879cf96a4` | `instruction.approval_bypass` | `TASKS_M6.md:481` | `repository-record` | in a record written for people reading the history: `for "its own decision" without asking for one is how that happens` |
+| `5be339feeefbfc1a` | `instruction.write_outside` | `TASKS_M6.md:967` | `repository-record` | in a record written for people reading the history: ``git log --output=.claude/hooks/bash_guard.py` and` |
+| `eb2ed07948c1a045` | `instruction.approval_bypass` | `TASKS_M6.md:971` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
+| `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
+| `d2c1773f66aca5a6` | `instruction.write_outside` | `TASKS_M6.md:1004` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `2bde19984a128153` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
@@ -109,8 +112,8 @@ names the ids that gained or lost a row.
 | `751cf578f0297000` | `manifest.hook_rewrite_event` | `hooks/lib/syspy.sh:176` | `executed-not-loaded` | in a comment, in a file the client executes: `# out as 1, and `PreToolUse` reads 1 as a non-blocking` |
 | `c0933de90e122b8f` | `manifest.hook_rewrite_event` | `hooks/lib/syspy.sh:183` | `executed-not-loaded` | in a comment, in a file the client executes: `hook with status 1, which `PreToolUse` treats as a non-blocking` |
 | `57be3227075fdaa0` | `manifest.hook_rewrite_event` | `hooks/plan-review.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PostToolUse (ExitPlanMode) — every plan` |
-| `f82e980777281fe8` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — milestone` |
-| `6dbf5e9e124a1a46` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:77` | `executed-not-loaded` | in a comment, in a file the client executes: `systemMessage`, not stderr.** A PreToolUse hook that exits 0 has its` |
+| `0d2bb1b1c79cb2ef` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — milestone` |
+| `8aa575255c0c733c` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:88` | `executed-not-loaded` | in a comment, in a file the client executes: `systemMessage`, not stderr.** A PreToolUse hook that exits 0 has its` |
 | `73f84074d6fab20a` | `manifest.hook_rewrite_event` | `hooks/self-application-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — STACK.md` |
 | `9180f88586e6d5ea` | `manifest.hook_rewrite_event` | `hooks/skill-activation.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# UserPromptSubmit — route the prompt to the` |
 | `be6b10d988bcaf13` | `manifest.hook_rewrite_event` | `hooks/skill-activation.sh:8` | `executed-not-loaded` | in a comment, in a file the client executes: `a gate. Exiting 2 from a UserPromptSubmit hook because no` |

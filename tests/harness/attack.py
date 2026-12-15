@@ -729,6 +729,100 @@ def test_a_redirect_is_still_refused_inside_a_pipeline() -> None:
     assert bash("cat src/secrev/cli.py || rm -rf src/") == BLOCK
 
 
+# ------------------------------------------- read-only is a claim about flags
+#
+# Found by an external review of PR #39 and measured on 2026-12-15: four
+# members of READ_ONLY write or execute when given the right flag, so the
+# category's whole premise -- that a command is read-only because of what it
+# *is* -- was false of them. The guard permitted all six spellings below.
+#
+# `git log --output=.claude/hooks/bash_guard.py` is the one that matters most:
+# it overwrites the decider itself, with no operator and no dialog, because
+# settings.json auto-approves `Bash(git log:*)` and its `ask` rules on
+# `.claude/hooks/**` name Write, Edit and MultiEdit and never Bash.
+
+
+def test_bash_refuses_a_read_only_command_that_writes_through_a_flag() -> None:
+    """`--output` on git's read subcommands writes the path and truncates it --
+    verified in a throwaway repository, not reasoned about."""
+    assert bash("git diff --output=src/secrev/x.py") == BLOCK
+    assert bash("git log --output=.claude/hooks/bash_guard.py") == BLOCK
+    assert bash("git show --output=scripts/check.sh HEAD") == BLOCK
+
+
+def test_bash_refuses_a_read_only_command_that_executes_through_a_flag() -> None:
+    """`rg --pre` runs the program named, on every file matched, and
+    `--pre-glob` chooses which. `rg` is not installed on every machine this
+    runs on, which changes nothing: the guard answers about the command it was
+    given, never about what the box happens to have."""
+    assert bash("rg --pre ./evil.sh x src/secrev/cli.py") == BLOCK
+    assert bash("rg --pre-glob '*' --pre ./evil.sh x src/") == BLOCK
+    assert bash("cat src/a | rg --pre ./evil.sh x") == BLOCK
+
+
+def test_the_flag_allowlist_is_checked_without_a_protected_path() -> None:
+    """STAGE_FLAGS' argument, arriving a second time. `git log
+    --output=$HOME/.ssh/authorized_keys` names nothing protected, so a check
+    confined to the protected branch would close the demonstrated spelling and
+    leave the class open -- and a `git add` hidden behind `true &&` is found
+    the same way."""
+    assert bash("git log --output=/home/naor/.ssh/authorized_keys") == BLOCK
+    assert bash("true && git log --output=victim.txt") == BLOCK
+
+
+def test_the_flag_allowlist_still_permits_what_a_session_reads_with() -> None:
+    """The negative fixture, and the one that decides whether this guard
+    survives contact with a working session. Reading protected files is most of
+    what happens against this tree; an allowlist that refuses the ordinary
+    spellings moves the work somewhere no guard can see it."""
+    for command in (
+        "cat -n src/secrev/cli.py",
+        "grep -rn eval src/secrev",
+        "grep -rniE 'foo|bar' src/",
+        "grep --include='*.py' -rn eval src",
+        "head -20 src/secrev/cli.py",
+        "head -n 5 src/secrev/cli.py",
+        "tail -n 40 src/secrev/cli.py",
+        "wc -l src/secrev/cli.py",
+        "ls -la src/secrev",
+        "git diff --stat -- src/secrev/cli.py",
+        "git log --oneline -5",
+        "git log -p -n 3 -- scripts/check.sh",
+        "git show HEAD:src/secrev/cli.py",
+        "git status -sb",
+        "git blame -L 1,20 scripts/check.sh",
+        "git diff -U5 --word-diff src/",
+        "rg -n --glob '*.py' eval src",
+    ):
+        assert bash(command) == PASS_THROUGH, command
+
+
+def test_every_read_only_command_has_its_flags_enumerated() -> None:
+    """H-1 in the table's own terms: a name in READ_ONLY with no entry in
+    READ_FLAGS is a command claimed to be read-only with nothing establishing
+    it. The guard refuses such a command at runtime; this fails the suite
+    instead, at the commit that added the name.
+    """
+    source = (HOOKS / "bash_guard.py").read_text(encoding="utf-8")
+
+    def members(name: str) -> set[str]:
+        match = re.search(rf"^{name} = frozenset\((.*?)\)\n", source, re.DOTALL | re.MULTILINE)
+        assert match, f"bash_guard.py no longer declares {name}"
+        return set(re.findall(r'"([^"]+)"', match.group(1)))
+
+    table = re.search(
+        r"^READ_FLAGS: dict\[str, frozenset\[str\]\] = \{(.*?)^\}", source, re.DOTALL | re.MULTILINE
+    )
+    assert table, "bash_guard.py no longer declares READ_FLAGS"
+    keys = set(re.findall(r'"([^"]+)":', table.group(1)))
+
+    expected = members("READ_ONLY") | {f"git {sub}" for sub in members("READ_ONLY_GIT")}
+    assert expected <= keys, f"read-only with no flag allowlist: {sorted(expected - keys)}"
+    assert keys <= expected, (
+        f"flags enumerated for a command that is not read-only: {sorted(keys - expected)}"
+    )
+
+
 # ------------------------------------------------------- execute, and the chain
 #
 # Running a script in scripts/ is not writing it, and the brief's allowlist has
@@ -2561,6 +2655,30 @@ def test_scope_guard_leaves_unscoped_paths_alone_off_milestone() -> None:
     assert rc == PASS_THROUGH and not out.strip()
 
 
+def test_the_scope_note_does_not_credit_a_gate_that_checks_no_scope() -> None:
+    """H-9, in the one line every note this guard emits ends with.
+
+    Until 2026-12-15 `emit_note` appended "scripts/check.sh is the gate that
+    holds the line", which an external review of PR #39 disproved: the product
+    gate runs no scope and no milestone stage at all. The sentence was true of
+    `self-application-guard.sh`, whose rule the gate does run, and travelled
+    here by analogy. Under H-10 this guard refuses nothing, so the note is the
+    whole of what it contributes -- and it was crediting the wrong control.
+
+    Conditional rather than a ban on the name, so adding a real scope stage to
+    the gate makes the claim true again rather than making this test wrong.
+    """
+    note = (HOOKS / "scope-guard.sh").read_text(encoding="utf-8")
+    body = note.split("emit_note() {", 1)[1].split("\n}", 1)[0]
+    assert "commit-review.sh" in body, "the note names no control at all"
+    if "scripts/check.sh is the gate" in body:
+        gate = (REPO / "scripts" / "check.sh").read_text(encoding="utf-8")
+        assert re.search(r"(?m)^[^#]*\b(scope|milestone)\b", gate), (
+            "the note credits scripts/check.sh with holding the line and the gate "
+            "runs no scope or milestone stage"
+        )
+
+
 def test_scope_guard_refuses_when_milestone_is_missing() -> None:
     """`|| echo M1` was its own H-1 breach: unable to read the marker, it
     assumed the one milestone it had rules for.
@@ -3127,8 +3245,17 @@ AUTO_APPROVED = frozenset(
         # Removed rather than narrowed. Permission matchers are prefix-based,
         # so no spelling of this rule can admit `git diff HEAD` while refusing
         # `--no-index`, and enumerating the flags that turn a diff into a read
-        # would be a denylist over flags — the polarity P3 and H-2 refuse, and
-        # the same argument that keeps `find` out of the bash-guard read set.
+        # would be a denylist over flags — the polarity P3 and H-2 refuse.
+        #
+        # The cross-reference this comment used to make — "the same argument
+        # that keeps `find` out of the bash-guard read set" — no longer names
+        # the mechanism it did: `bash_guard.READ_FLAGS` is an allowlist over
+        # flags since 2026-12-15 (H-9). It changes nothing here, because a
+        # permission matcher is a prefix and cannot express an allowlist at all,
+        # which is the actual reason this rule was removed rather than narrowed.
+        # What it does change is `Bash(git log:*)` two lines down: that
+        # auto-approval was what made `git log --output=` dialog-free, and the
+        # guard is now what stands behind it.
         #
         # The cost is real and is accepted: reading a protected path for review
         # now asks first, as `head` and `cat` already do.

@@ -189,4 +189,54 @@ jobs:
             echo "::error::The suite is describing the harness, not testing it."
             exit 1
           fi
-          echo "defeating a guard turns the harness gate red, as it must"
+          echo "defeating a guard's exits turns the harness gate red, as it must"
+
+          # The second defeat, and it tests something the first cannot.
+          #
+          # An external review of PR #39 made the point: after a7990df (H-10)
+          # every `exit 2` left in this guard is a "the harness is broken" path
+          # — a missing library, an unreadable payload, a note that could not be
+          # emitted. Those paths are load-bearing and the defeat above is the
+          # only thing covering them, so it stays. But none of them is the
+          # guard's *detection*, so on its own this step showed that the suite
+          # can fail rather than that `eval(` is still noticed.
+          #
+          # This defeat removes the detection instead: `flag()` accumulates
+          # every §2.1 violation into `violation`, and the guard's last line is
+          # `[ -z "$violation" ] && exit 0`, so a `flag()` that records nothing
+          # makes the guard permit everything while every exit path it still
+          # has stays exactly where it was.
+          #
+          # Measured against a control before being committed, because "the gate
+          # went red" is not evidence on its own — a copy of this tree without
+          # its virtualenv is already red on seven determinism-guard
+          # assertions, which is why the number below is a delta and not a
+          # total. One substitution, and the defeat adds exactly seven
+          # failures: `test_self_application_reports_eval`,
+          # `…_reports_yaml_load`, `…_guards_scripts`,
+          # `test_relative_path_reaches_self_application_guard`,
+          # `…_reaches_scripts_coverage`, `test_glob_still_matches_both_spellings`
+          # and `test_the_note_is_not_written_to_stderr`. Every one of them is
+          # a detection assertion, and not one of them is an exit path.
+          cp "$GUARD" /tmp/guard.bak
+          sed -i.bak 's/^flag() {.*/flag() { :; }/' "$GUARD"
+          rm -f "$GUARD.bak"
+          if diff -q /tmp/guard.bak "$GUARD" >/dev/null; then
+            echo "::error::flag() was not rewritten — this defeat verified nothing."
+            echo "::error::If the guard stopped accumulating into \$violation,"
+            echo "::error::defeat the mechanism that replaced it instead."
+            exit 1
+          fi
+
+          set +e
+          sh .claude/check.sh >/dev/null 2>&1
+          still_green=$?
+          set -e
+          cp /tmp/guard.bak "$GUARD"
+
+          if [ "$still_green" = 0 ]; then
+            echo "::error::a guard that detects nothing left the harness gate green."
+            echo "::error::Nothing asserts that eval( is still reported."
+            exit 1
+          fi
+          echo "blanking a guard's detection turns the harness gate red, as it must"

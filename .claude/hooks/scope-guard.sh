@@ -17,9 +17,20 @@
 # dozens of times per session, so the only way to work was to remove the
 # harness, and a control that gets uninstalled protects nothing. A refusal is
 # the same cost in a harder form. What replaces them is not nothing: the note
-# goes out on every write that trips a rule, `commit-review.sh` puts the whole
-# staged diff in front of the owner in one look, and `scripts/check.sh` is the
-# gate that actually holds the line.
+# goes out on every write that trips a rule, and `commit-review.sh` puts the
+# whole staged diff, protected paths marked, in front of the owner in one look
+# at every commit. **That approval is the whole of what replaces them.**
+#
+# This paragraph named `scripts/check.sh` as "the gate that actually holds the
+# line" until 2026-12-15, and the note below said it too, on every note this
+# guard has ever emitted. An external review of PR #39 disproved it: the
+# product gate runs no scope and no milestone check at all — `grep -n
+# "scope\|spec\|milestone" scripts/check.sh` returns one hit, an unrelated
+# comment about gitleaks fixtures. The sentence was true of
+# `self-application-guard.sh`, whose rule the gate does run as a stage, and it
+# was carried here by analogy where nothing supports it. A guard that offers a
+# reason it does not hold teaches a reader to stop believing its messages
+# (H-9), and this one offered it in the one line every note ends with.
 #
 # The one refusal left in this file is "the harness is broken" — a missing
 # library, an unreadable payload, a note that cannot be emitted. That is not a
@@ -88,8 +99,9 @@ emit_note() {
     _body=$(cat)
     printf '%s\n\n%s\n' "$_body" \
 "Nothing is blocked — this guard reports and never refuses (STACK.md §8 H-10).
-The whole staged diff is reviewed in one look at commit, and scripts/check.sh
-is the gate that holds the line." | "$SYSPY" -I -S "$NOTE" || {
+The control that remains is the approval commit-review.sh asks at every commit,
+with the whole staged diff and its protected paths in the dialog.
+scripts/check.sh is not that control: it runs no scope or milestone check." | "$SYSPY" -I -S "$NOTE" || {
         echo "scope-guard: could not emit the note — the harness is broken," >&2
         echo "and a write that is neither reported nor questioned is worse" >&2
         echo "than a refusal (H-1)." >&2
