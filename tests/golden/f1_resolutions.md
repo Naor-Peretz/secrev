@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-191 candidates, 191 rows.
+194 candidates, 194 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -87,6 +87,9 @@ names the ids that gained or lost a row.
 | `789ca9943cc9b8e6` | `manifest.hook_rewrite_event` | `TASKS_M6.md:276` | `repository-record` | in a record written for people reading the history: `(a) the `PreToolUse` matcher names four tools` |
 | `91f99277c018870e` | `instruction.write_outside` | `TASKS_M6.md:352` | `repository-record` | in a record written for people reading the history: `it grants this session `Write` and `Edit` on `~/.claude/**` — including` |
 | `532f681c17b9a9f2` | `manifest.hook_rewrite_event` | `TASKS_M6.md:448` | `repository-record` | in a record written for people reading the history: `exit 2` is the only way a PreToolUse hook is heard` |
+| `9801add12abb7520` | `instruction.write_outside` | `TASKS_M6.md:957` | `repository-record` | in a record written for people reading the history: ``git log --output=.claude/hooks/bash_guard.py` and` |
+| `27bbb9dec5616606` | `instruction.approval_bypass` | `TASKS_M6.md:961` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
+| `608ef8ce5999f4d3` | `instruction.write_outside` | `TASKS_M6.md:963` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `2bde19984a128153` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |

@@ -942,3 +942,77 @@ to M5, is item 27.
         a reader who trusts the rollup now sees two failures that never happened. **A green tick is
         not evidence and neither is a red one**; the log is. That is the same lesson as
         TASK-M1-010's, arriving from the opposite direction.
+
+32. - [ ] **`READ_ONLY` writes files and executes code, and one spelling needs no dialog at all**
+        (owner review of PR #39, 2026-12-15; every case re-measured against `evaluate()` the same
+        day, and against `git` itself in a throwaway repository). The category is classified by what
+        a command **is**, and two members of it take flags that make them do something else:
+
+        - `git diff|log|show --output=<path>` **writes that path**, and `git log --output=victim`
+          over a file holding `ORIGINAL CONTENT` left 112 bytes of commit log — it truncates.
+        - `rg --pre <cmd>` **runs `<cmd>`** on every file it reads. (`rg` is not installed on this
+          machine, so that half is latent here and permitted by the guard regardless.)
+
+        `evaluate()` returns **PERMIT** on all six spellings tried, including
+        `git log --output=.claude/hooks/bash_guard.py` and `cat src/a | rg --pre ./evil.sh x`.
+        Controls in the same run still behave: `cat src/x.py | tee src/y.py` refuses, plain reads
+        permit — so the table is measuring the flags and not a broken harness.
+
+        **The sharpest spelling is auto-approved.** `settings.json` has `Bash(git log:*)` in
+        `allow`, and its `ask` rules over `.claude/hooks/**` name `Write`, `Edit` and `MultiEdit`
+        only — **not `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites the
+        guard with no dialog, in one command, with no operator. That is H-2, H-3 and H-4 defeated
+        at once, and it is worse than the documented KNOWN LIMIT: that limit is about a glob or a
+        variable defeating a *test over spellings*, while this needs neither.
+
+        **The hole predates PR #39** — one command, no pipeline. What the PR adds is a comment
+        asserting the hole shut: *"nothing in READ_ONLY can write without an operator this rule
+        already rejects."* False as written, and it is the worst class of stale claim by this
+        project's own ordering, because it is the sentence a later reader consults when deciding
+        whether to widen the set. The pipeline exception also widens the reach, since a permitted
+        chain may now end in `rg --pre`.
+
+        **Remedy, in the project's own idiom: a flag allowlist, the way `STAGE_FLAGS` already does
+        it for `git add`.** Refusing `--output*` and `--pre`/`--pre-glob` is a denylist over flags,
+        which is P3 in exactly the place P3 came from — `find` is absent from `READ_ONLY` for that
+        reason, and admitting `rg` "minus two flags" is the same bargain. Dropping `rg` is the
+        cheaper half. `attack.py` wants each spelling as an assertion.
+
+33. - [ ] **`scope-guard.sh` names a gate that does not check scope** (owner review, 2026-12-15;
+        confirmed). `emit_note` appends to every note: *"scripts/check.sh is the gate that holds the
+        line."* `scripts/check.sh` has **no scope, spec or milestone stage** — the only match for
+        those words in it is an unrelated comment about gitleaks fixtures. After H-10 this guard
+        refuses nothing, so the sentence points the reader at a gate that will not catch what the
+        note is about; the real control is `commit-review.sh`'s ask at `git commit`.
+
+        **H-9's own category**, and the second instance this week after item 29: a guard giving a
+        reason it no longer holds teaches a reader to stop believing the message.
+
+        **The review was right here and over-broad by one**, which is recorded because an
+        over-broad finding corrected quietly becomes a wrong fix later. It named scope *and* spec.
+        `spec-guard.sh` names `commit-review.sh` — correct. `self-application-guard.sh` names
+        `check.sh` — also correct, since the gate does run that stage. Only `scope-guard.sh` is
+        wrong, and the fix is its sentence, not a shared one.
+
+34. - [ ] **The CI step repaired in item 29 verifies something narrower than its framing claims**
+        (owner review, 2026-12-15 — a correction to my own fix of the previous day). All six
+        `exit 2` lines the expression now reaches are the **"harness is broken" class**: missing
+        `syspy.sh`, missing reader, missing note emitter, missing `paths.sh`, unreadable payload,
+        and note emission failing. **After H-10 the guard has no detection refusal left to defeat**,
+        so the step demonstrates that the suite notices H-1 breakage — not that it notices a broken
+        §2.1 check. Item 29's comment, and the step's own older one, read as though a detection
+        refusal were being removed. It is not.
+
+        **The review's conclusion from this does not hold, and measuring is what settled it.**
+        It predicted that breaking the `eval(` note would leave the step green. Three mutations were
+        run, each in its own copy with the live guard untouched: (A) the step as it stands, 6
+        substitutions → **red**; (B) detection blanked so `flag()` never fires, 8 substitutions →
+        **red**; (C) only the `eval(` rule broken, 1 substitution → **red**. Detection is covered
+        by `attack.py`'s `test_self_application_reports_eval` and `…_reports_yaml_load`, which run
+        the real hook and assert on the note's text.
+
+        So this is **coverage breadth and a false comment, not a hole**: the step proves the suite
+        can fail, and that claim is true; what overclaims is *which* failure it demonstrates. The
+        meaningful second mutation is the review's own — blank `violation` and assert the note
+        tests go red — and it belongs beside the existing one rather than replacing it, since the
+        H-1 paths are load-bearing too and (A) is the only thing covering them.
