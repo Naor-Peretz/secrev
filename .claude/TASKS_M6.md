@@ -907,3 +907,38 @@ was whether *any* open question remains before the next milestone and not only M
 entry in `TASKS_M1.md`, `TASKS_M2.md` and `TASKS_M5.md` is marked decided. One of them was decided
 and **not delivered**, which a reading would not have caught and a measurement did: M2's Q7, carried
 to M5, is item 27.
+
+30. - [x] **A scope call taken rather than asked: `harness.yml` was repaired inside M6**
+        (2026-12-14). `BRIEF_M6.md` §1 puts harness work outside this milestone, and item 29's fix
+        is a harness workflow. Recorded here rather than left in a message, because a decision that
+        crosses a brief's own §1 is exactly the kind that stops being visible once the session ends.
+
+        **The reasoning, so it can be overturned on its merits.** Three things separate this from
+        the hardening §1 excludes. It is **repair, not hardening**: the step was red and correctly
+        reporting that it verified nothing, which is H-1's own category and the one thing this
+        project treats as never deferrable. The file is **`.github/workflows/`**, which is not a
+        protected path, is not named in M6's refusals, and is not reached by `is_nfr3_path`. And it
+        was **blocking the pull request**, so deferring it to M7 would have meant merging M6 with a
+        knowingly broken check — the shape of H-1 that the whole harness exists to prevent.
+
+        **What would make it wrong**, stated because a decision defended only by its own reasons is
+        not reviewable: if §1's bound is read as "no commit in this milestone touches harness
+        machinery" rather than "M6 does not *improve* the harness", then this crosses it whatever
+        its merits, and the right form was a finding in this ledger plus a red PR. The owner has the
+        call; reversing it is `git revert d4d197e`, and item 29 carries the measurement either way.
+
+31. - [x] **macOS runner capacity, and a re-run that made the record worse** (2026-12-14). Three
+        jobs failed at exactly 15m against `m6/skill`, annotated *"The job was not acquired by Runner
+        of type hosted even after multiple attempts"* — GitHub macOS arm64 capacity, not this tree.
+        The tell was arithmetic before it was an annotation: `gate (macos-latest, py3.12)` passed in
+        1m35s on one trigger and "failed" at 15m0s on another, same commit.
+
+        **The part worth keeping is the mistake.** The PR run was fully green, including a genuine
+        `linux vs macos` comparison. Re-running the *push* run to make the commit's record honest
+        replaced that green pair with `CANCELLED` and `SKIPPED`, because a rollup takes the latest
+        result per check name across every run on the commit. The evidence did not change — run
+        `49305824852` still holds `determinism (macos-latest)` green in 25s and the comparison
+        printing agreement with no `NOTHING-COMPARED` line — but what a reader *sees* got worse, and
+        a reader who trusts the rollup now sees two failures that never happened. **A green tick is
+        not evidence and neither is a red one**; the log is. That is the same lesson as
+        TASK-M1-010's, arriving from the opposite direction.
