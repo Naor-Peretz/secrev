@@ -169,7 +169,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         and the imported path printed as a discriminator: control 0, defeated **3**, every E1 test.
         Third time this session a measurement of mine could not tell its two cases apart.
 
-5. - [ ] **`recon` does not know `.claude-plugin/marketplace.json`** (M6 item 28, found by E1). On
+5. - [x] **`recon` does not know `.claude-plugin/marketplace.json`** (M6 item 28, found by E1). On
         `anthropics/skills` at `c82f95bc` the target ships that file and `entrypoints.declared` came
         back **empty**, while `closure` independently found twenty `SKILL.md` roots. The divergence
         between the two commands is the design (P11) and is written into the procedure's Phase 1 with
@@ -177,6 +177,30 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         installs, which is exactly what `recon._entrypoints` exists to report. Carried with item 4
         deliberately — both are corrections to shipped behaviour and splitting them across owners is
         how one gets lost. Box E2.
+
+        **Done 2026-12-16, and re-measured against the same target at the same commit: `declared`
+        went 0 → 24**, five plugins and nineteen skill paths, `unreadable` empty. The schema was
+        **read from the manifest** rather than inferred — the target was re-cloned at `c82f95bc` for
+        exactly that — because a field composed from a guessed schema is the kind that looks
+        authoritative and is not, which is the failure this field's own G-3 note was written about.
+
+        Each plugin by name, plus its `source` when that source is a path, plus every path under
+        `skills` — those are components a host installs on their own, and reporting the collections
+        without the collected would be the narrower silence.
+
+        **One limit, stated rather than discovered.** A `source` that is a remote reference instead
+        of a string is reported **by name only**: which key of that object names the location is not
+        guessed, and resolving one would be a fetch that §2.1 forbids. Not recorded as unreadable —
+        the manifest is not malformed, this tool simply says less about it — and not dropped either,
+        since the plugin is declared whatever its source. It is a `coverage_gaps` line under a new
+        `entrypoints:` prefix, because FR-3.8 says a reader should see a limit rather than infer it.
+
+        **The prefix allowlist refused that line and had to be widened deliberately**, which is the
+        assertion working: `test_every_coverage_gap_names_the_source_it_belongs_to` enumerates the
+        prefixes it accepts, so a new one arrives by someone deciding it is a source rather than by
+        the check growing to fit whatever it is handed. The recon golden gained exactly that one
+        line, in sorted position, with `declared` unchanged — the fixture tree ships no marketplace
+        manifest, so there was nothing else for the diff to explain.
 
 ## Raised during M7, not fixed here
 

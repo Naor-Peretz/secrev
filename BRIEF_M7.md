@@ -192,8 +192,13 @@ what was convenient to finish, which is the shape item 23 named.
       fail 3-for-3 when the feature is removed. `TASKS_M7.md` item 4 carries the three decisions and
       the two corrections the measurement needed; item 15 records the `threat-models/` evidence line
       this improves and that M7 is refused.
-- [ ] **E2** Item 28: `.claude-plugin/marketplace.json` is a declared entry point, measured against
-      `anthropics/skills` at `c82f95bc`, where `declared` came back empty.
+- [x] **E2** Item 28: `.claude-plugin/marketplace.json` is a declared entry point, measured against
+      `anthropics/skills` at `c82f95bc`, where `declared` came back empty. **Done 2026-12-16: 0 → 24
+      on that target at that commit**, five plugins and nineteen skill paths, nothing unreadable.
+      The schema was read from the manifest rather than inferred — a field composed from a guessed
+      schema looks authoritative and is not. One limit stated as a `coverage_gaps` line under a new
+      `entrypoints:` prefix: a plugin whose `source` is a remote reference is reported by name only,
+      since resolving it would be a fetch §2.1 forbids. `TASKS_M7.md` item 5 carries the rest.
 - [x] **E3** Item 11: `subprocess` is refused under `src/secrev/` and permitted under `scripts/`,
       with the `STACK.md` §2.1 amendment landed and a test that fails on an `import subprocess`
       added to the package. **It lands as its own commit, before any `src/` change, with that test

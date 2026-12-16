@@ -7,6 +7,7 @@ the fixture tree or the classification rules changed, and both are decisions.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import unicodedata
@@ -713,12 +714,20 @@ def test_every_coverage_gap_names_the_source_it_belongs_to() -> None:
     The two lines that carry no prefix are deliberate and are the exclusions:
     a directory that was never walked and a file that was never read are facts
     about the review as a whole, not limits of one source.
+
+    `entrypoints:` joined in M7 with box E2 and had to be **added here**, which
+    is the allowlist doing its job: a new prefix arrives by someone deciding it
+    is a source rather than by the assertion widening to accept whatever it is
+    given. It names a limit of `recon`'s own declared-metadata reading, which is
+    not a candidate source and is still a thing a reader needs attributed.
     """
     gaps = recon(FIXTURES).coverage_gaps
     unprefixed = [
         gap
         for gap in gaps
-        if not gap.startswith(("surface:", "structure:", "closure:", "instruction:", "manifest:"))
+        if not gap.startswith(
+            ("surface:", "structure:", "closure:", "instruction:", "manifest:", "entrypoints:")
+        )
         and not gap.startswith(("excluded from review", "present but not read"))
     ]
     assert not unprefixed, f"coverage gaps naming no source: {unprefixed}"
@@ -732,6 +741,97 @@ def test_entrypoints_are_declared_metadata_only(tmp_path: Path) -> None:
     (tmp_path / "app.py").write_text("def main():\n    pass\n", encoding="utf-8")
     result = recon(tmp_path)
     assert result.entrypoints["declared"] == ["demo = demo.cli:main"]
+
+
+def test_a_marketplace_manifest_declares_entry_points(tmp_path: Path) -> None:
+    """M7 box E2 / `TASKS_M7.md` item 5, found by running the procedure.
+
+    On `anthropics/skills` at `c82f95bc` the target ships
+    `.claude-plugin/marketplace.json` and `declared` came back **empty** — a
+    manifest declaring what a host installs, which is this field's entire
+    subject, read by nothing. Re-measured against that same target after the
+    change: **24 declarations**, five plugins and nineteen skill paths, nothing
+    unreadable.
+
+    The shape here is copied from that manifest rather than invented, which
+    matters because guessing a schema is how a reader gets a field that looks
+    authoritative and is not.
+    """
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin" / "marketplace.json").write_text(
+        json.dumps(
+            {
+                "name": "example-marketplace",
+                "owner": {"name": "someone"},
+                "plugins": [
+                    {
+                        "name": "document-skills",
+                        "source": "./",
+                        "skills": ["./skills/xlsx", "./skills/docx"],
+                    },
+                    {"name": "bare-plugin", "source": "./"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = recon(tmp_path)
+    assert result.entrypoints["declared"] == [
+        "./skills/docx",
+        "./skills/xlsx",
+        "bare-plugin = ./",
+        "document-skills = ./",
+    ]
+    assert result.entrypoints["unreadable"] == []
+
+
+def test_a_plugin_whose_source_is_not_a_path_is_still_declared(tmp_path: Path) -> None:
+    """The limit, asserted rather than left to be discovered.
+
+    The format allows a source that is a remote reference rather than a string,
+    and `_entrypoints` does not guess which key of such an object is the
+    location: resolving it would be a fetch, which `STACK.md` §2.1 forbids at
+    runtime, and naming the wrong key would put a claim in `declared` that the
+    manifest does not make.
+
+    So the plugin is reported **by name alone** — it is declared either way, and
+    dropping it would be the silence this field exists to prevent. Not recorded
+    as unreadable, because the manifest is not malformed; this tool simply
+    reports less about it.
+    """
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin" / "marketplace.json").write_text(
+        json.dumps(
+            {"plugins": [{"name": "remote-plugin", "source": {"source": "github", "repo": "a/b"}}]}
+        ),
+        encoding="utf-8",
+    )
+    result = recon(tmp_path)
+    assert result.entrypoints["declared"] == ["remote-plugin"]
+    assert result.entrypoints["unreadable"] == []
+
+
+def test_a_malformed_marketplace_manifest_is_recorded_not_silent(tmp_path: Path) -> None:
+    """`_read_manifest`'s rule, extended to the third manifest.
+
+    Absent and malformed are different facts and only the first means there was
+    nothing to read. Each row is a shape that declares nothing usable, and each
+    has to say so rather than produce the same empty `declared` as a target that
+    ships no marketplace at all.
+    """
+    for body, expected in (
+        ('{"plugins": 5}', "`plugins` is int"),
+        ('{"plugins": ["x"]}', "`plugins[0]` is str"),
+        ('{"plugins": [{"name": "p", "skills": 5}]}', "`plugins[0].skills` is int"),
+    ):
+        (tmp_path / ".claude-plugin").mkdir(exist_ok=True)
+        (tmp_path / ".claude-plugin" / "marketplace.json").write_text(body, encoding="utf-8")
+        result = recon(tmp_path)
+        assert any(expected in item for item in result.entrypoints["unreadable"]), (
+            f"{body} produced {result.entrypoints['unreadable']}, which does not name "
+            f"{expected!r} — a malformed manifest read as an absent one is the collapse "
+            "_read_manifest's docstring is about"
+        )
 
 
 def test_no_credential_reaches_a_declared_entry_point(tmp_path: Path) -> None:

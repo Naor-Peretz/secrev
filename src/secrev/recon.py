@@ -336,6 +336,52 @@ def _entrypoints(root: Path, found: frozenset[str], unreadable: list[str]) -> di
                 f"package.json (`bin` is {type(binaries).__name__}, not an object or string)"
             )
 
+    # `.claude-plugin/marketplace.json` (M7 box E2, M6 item 28). A marketplace
+    # manifest declares what a host installs, which is this function's whole
+    # subject — and it was absent from the list until now, found by running the
+    # procedure against `anthropics/skills` at `c82f95bc`, where `declared` came
+    # back **empty** for a target that ships one. Read by name like the two
+    # manifests above, so the same symlink note applies.
+    #
+    # **Each plugin by name, plus its source only when that source is a path.**
+    # The format also allows a source that is a remote reference rather than a
+    # string, and this function does not guess which key of such an object is the
+    # location: resolving a remote source would be a fetch, which §2.1 forbids at
+    # runtime, and naming the wrong key would put a claim in `declared` that the
+    # manifest does not make. The plugin is still declared either way, so it is
+    # still reported — by name alone, which is the honest half.
+    #
+    # The paths under `skills` are reported too. Each is a component a host
+    # installs on its own, so omitting them would report the collections and not
+    # the things collected.
+    if ".claude-plugin/marketplace.json" in found:
+        data = _read_manifest(root / ".claude-plugin" / "marketplace.json", json.loads, unreadable)
+        plugins = data.get("plugins")
+        if isinstance(plugins, list):
+            for index, plugin in enumerate(plugins):
+                if not isinstance(plugin, dict):
+                    unreadable.append(
+                        f"marketplace.json (`plugins[{index}]` is "
+                        f"{type(plugin).__name__}, not an object)"
+                    )
+                    continue
+                name = plugin.get("name")
+                label = name if isinstance(name, str) else f"plugins[{index}]"
+                source = plugin.get("source")
+                declared.append(f"{label} = {source}" if isinstance(source, str) else label)
+                skills = plugin.get("skills")
+                if isinstance(skills, list):
+                    declared += [item for item in skills if isinstance(item, str)]
+                elif skills is not None:
+                    unreadable.append(
+                        f"marketplace.json (`plugins[{index}].skills` is "
+                        f"{type(skills).__name__}, not an array)"
+                    )
+        elif plugins is not None:
+            unreadable.append(
+                f"marketplace.json (`plugins` is {type(plugins).__name__}, not an array)"
+            )
+
     # From the walk, never from `glob`. `Path.glob` follows a symlinked
     # directory, so a target shipping `.github -> /somewhere/else` had a foreign
     # directory's workflow filenames copied into `recon.json` under this
@@ -642,6 +688,18 @@ _CATALOG_LAYER_GAPS = (
     "patterns narrow that gap and do not close it",
 )
 
+# What `_entrypoints` cannot say about a *declaration*, prefixed for the reason
+# above. One line, added with M7's box E2: the marketplace manifest joined the
+# list and brought a limit with it, and stating the limit beside the new
+# capability is the difference between a field a reader can check and one that
+# merely looks authoritative.
+_ENTRYPOINT_GAPS = (
+    "entrypoints: a marketplace plugin whose `source` is a remote reference rather "
+    "than a path is reported by name only — which key of that object names the "
+    "location is not guessed, and resolving it would be a fetch (STACK.md §2.1 "
+    "forbids runtime network calls)",
+)
+
 _CLOSURE_GAPS = (
     "closure: a reference is read line by line and recognised by its file suffix "
     "or by a Markdown link target, so a path built from variables, split across "
@@ -750,6 +808,7 @@ def _coverage_gaps(
         f"closure: a member in a code language no rule set reads is in the closure "
         f"and nothing examines its contents; {unparsed_languages}",
         *_CLOSURE_GAPS,
+        *_ENTRYPOINT_GAPS,
         *_CATALOG_LAYER_GAPS,
         f"structure: rules are read in Python only; {unparsed_languages}",
         *_STRUCTURE_GAPS,
