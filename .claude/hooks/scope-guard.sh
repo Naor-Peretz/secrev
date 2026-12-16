@@ -624,6 +624,99 @@ case "$MILESTONE" in
     esac
     ;;
 
+  # M7 inverts M6 again. M6 wrote prose and was refused src/ and scripts/ by
+  # name; M7 writes the gates, so both are open — but open *by filename*, which
+  # is the normal form since M5 and the owner's correction to M5's first draft:
+  # a brief that names files names something a guard can check, and declining to
+  # check it is a weaker rule arguing for itself.
+  #
+  # The data directories stay refused by name, not by omission (the D-1 lesson
+  # from M3). A gate reads rulesets; it does not get to change what they ask.
+  M7)
+    case "$path" in
+      # The four modules BRIEF_M7.md §2 names, and no other. verify.py is new;
+      # ledger.py gains the §7 fields; closure.py and recon.py are items 4 and
+      # 5, the two corrections to shipped behaviour M6 could not make.
+      src/secrev/verify.py|*/src/secrev/verify.py) exit 0 ;;
+      src/secrev/ledger.py|*/src/secrev/ledger.py) exit 0 ;;
+      src/secrev/closure.py|*/src/secrev/closure.py) exit 0 ;;
+      src/secrev/recon.py|*/src/secrev/recon.py) exit 0 ;;
+      src/secrev/cli.py|*/src/secrev/cli.py) exit 0 ;;
+      # Item 2: the per-tree import allowlist. One file, because that is the
+      # whole of M7's business in scripts/ and a directory permit would also
+      # cover check.sh, the determinism check and the licence allowlist.
+      scripts/self_check.py|*/scripts/self_check.py) exit 0 ;;
+      # Phase 2's and Phase 4's gate paragraphs, which M6 wrote as prose naming
+      # this milestone. M7 is what that prose names.
+      skills/security-review/*|*/skills/security-review/*) exit 0 ;;
+      *src/secrev/*)
+        {
+          echo "SCOPE — M7 writes the gates, not the sources that feed them."
+          echo "$path is in src/secrev/, and BRIEF_M7.md §2 names five modules:"
+          echo "verify.py, ledger.py, closure.py, recon.py and cli.py."
+          echo
+          echo "A source that needs changing so a gate reads better is P11 in"
+          echo "the small. If this is a sixth module the gate genuinely needs,"
+          echo "the brief is what moves — not this list, and not quietly."
+        } | emit_note
+        exit 0
+        ;;
+      *scripts/*)
+        {
+          echo "SCOPE — M7's business in scripts/ is one file."
+          echo "$path is in scripts/, and the brief names self_check.py alone:"
+          echo "the per-tree import allowlist, item 2, with its STACK.md §2.1"
+          echo "amendment."
+          echo
+          echo "A gate stage the milestone wants is a finding to record, not a"
+          echo "stage to add here — the rule that held from M1 to M6."
+        } | emit_note
+        exit 0
+        ;;
+      *patterns/*)
+        {
+          echo "SCOPE — the catalog is closed to M7."
+          echo "$path is in patterns/: M1's two packs and M5's two packs."
+          echo
+          echo "Triaging 2,940 candidates is the first time anyone reads them in"
+          echo "bulk, and it will want rules that do not exist. That is a"
+          echo "coverage gap to record. Resolving a candidate by changing the"
+          echo "rule that asked the question is the gate deciding its own input."
+        } | emit_note
+        exit 0
+        ;;
+      *surfaces/*)
+        {
+          echo "SCOPE — M7 gates the ledger; it adds no reachability classes."
+          echo "$path is in surfaces/, and a kind decides which entry points"
+          echo "enter the ledger at all (P11, NFR-6). New kinds are M8."
+        } | emit_note
+        exit 0
+        ;;
+      *structure/*)
+        {
+          echo "SCOPE — the structural rules are M4's, and closed."
+          echo "$path is in structure/, whose parameters decide which calls count"
+          echo "as sinks (STACK.md §8 H-4)."
+        } | emit_note
+        exit 0
+        ;;
+      *threat-models/*)
+        {
+          echo "SCOPE — the threat models are M3's, and closed."
+          echo "$path is in threat-models/, whose overlays decide which questions"
+          echo "every later review of an archetype asks (BRIEF_M3.md §1)."
+          echo
+          echo "FR-2.2's gate is about having presented the composed model before"
+          echo "reading content. Editing what is composed is M8's, and the three"
+          echo "new overlays are M8's too."
+        } | emit_note
+        exit 0
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+
   # M0 is harness repair (BRIEF_M0.md). Its own §2 edits scripts/check.sh, so
   # scripts/ is inside its remit; src/ and patterns/ are the tool and its
   # catalog, which M0 has no business touching. H-6 asks a guard to know what

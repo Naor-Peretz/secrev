@@ -103,6 +103,31 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         out of each brief and holding that the file is there — the same device as the
         Definition-of-done check that refuses an unticked box below the marker.
 
+7. - [ ] **Every permit assertion in `attack.py` is vacuous since H-10, and only an attempted
+        defeat found it** (2026-12-16, while adding M7's own). The shape is
+        `rc == PASS_THROUGH and not asks(out)`, used by M5's and M6's permit tests and by M7's
+        first draft. It cannot fail: a milestone branch that *lacks* a permit falls through to the
+        directory note, which emits text and exits 0 — and since H-10 made the guards report
+        instead of ask, `asks(out)` is false for a note as surely as for silence. So the assertion
+        says "this write was not blocked", which has been true of every write under every milestone
+        for two and a half weeks.
+
+        **Measured, because the first draft of M7's permit test looked fine and was not.** Two of
+        the five named permits were deleted in a copy with the live guard untouched, run as a delta
+        against an identical unmutated copy: **zero added failures**. With the assertion rewritten
+        to "the guard said nothing" — `scope_note`, and the note empty — the same defeat adds
+        **exactly one**, and it is the right test. That is H-8 doing the only thing it is for: the
+        guard was correct and the check on it was not, and nothing but an attempted bypass
+        distinguishes those.
+
+        **A silent permit and a noted permit are different states**, which is H-1's own distinction
+        arriving inside an assertion rather than inside a gate. M7's is fixed; **M5's and M6's are
+        not**, and they are not this milestone's to fix — the harness rule in `BRIEF_M7.md` §1 says
+        a finding that is not a defect in something M7 adds is recorded here. The shape of the
+        answer is one helper that every permit test calls, rather than six call sites each spelling
+        the condition for themselves, which is the derivation question item 9 of M6's ledger keeps
+        asking in other places.
+
 ## Open questions
 
 `BRIEF_M7.md` §6 carries four, none answered at the time this ledger was created:
