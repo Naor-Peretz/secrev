@@ -79,26 +79,8 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         correcting a claim *about* the check is part of landing it, and a comment cannot be the
         thing the ordering protects against.
 
-14. - [ ] **The gate has never pointed the self-check at `scripts/`, and doing so is a judgment, not
-        three allowlist entries.** Found while building item 2: `check.sh` runs `self_check.py` with
-        no argument, which scans `src/secrev` alone. `self-application-guard.sh` *does* cover
-        writes into `scripts/`, so the guard watches a tree the gate does not — and that asymmetry
-        is invisible from either side.
-
-        Pointed there by hand it reports four, and **none is a §2.1 violation**: `shutil` in
-        `determinism_check.py`, `site` and two `os.environ.get()` in `protected_snapshot.py`. They
-        are allowlist gaps for a tree that has never been scanned, which is item 2's own argument
-        arriving from the other direction — one list over two trees is wrong in *both* directions,
-        and this is the half where the package's strictness is imposed on code that legitimately
-        needs more.
-
-        **Not fixed, and deliberately not fixed by adding the three entries.** Widening an allowlist
-        until a scan goes quiet is the move `.gitleaks.toml` is explicitly not allowed — each of
-        the three is a question about that tree (`os.environ` in particular: a checker whose
-        behaviour depends on the environment is a different claim from one that reads a file), and
-        answering three questions to make a stage green is how a gate stops meaning anything. The
-        mechanism to answer them now exists; what it needs is someone deciding, which is why this is
-        an item rather than a line in the previous one.
+14. — **moved to "Awaiting owner decision" below** (owner, 2026-12-17: these are decisions, not
+        findings). Kept at its number so every reference to item 14 stays true.
 
 3. - [ ] **What is in scope when FR-4.3 fires** (M6 item 23; `BRIEF_M7.md` §6 Q2). The first
         end-to-end self-review produced **2,940 unresolved candidates** — pattern 1,655, closure
@@ -114,6 +96,16 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         this repository. Answered before any candidate is triaged (§3), because resolving two
         thousand and then deciding what was in scope is deciding scope by what was convenient to
         finish.
+
+        **The scope is decided (owner, 2026-12-17) and the box stays open, which is the point of
+        leaving it open.** Q2 above carries the ruling: the gate judges the closure, the remainder is
+        reported by rule and by class with the closure's known gaps beside it, and "outside the
+        scope" is never rendered as "examined and clean". What is *not* done is the thing this item
+        is about — no candidate has been triaged, and the breakdown the condition requires does not
+        exist yet because `verify` does not exist yet. Ticking it on the strength of the decision
+        would be the collapse this ledger keeps recording in other places: a decision about work is
+        not the work, and an item that marks itself done when its question is answered stops tracking
+        anything. It closes at box B5, against real output.
 
 4. - [x] **An escaping symlink enters no ledger** (M6 item 27, and M2's Q7 before it). `STACK.md` §5
         says such a symlink "is itself a candidate (a closure question, per P9)", unconditionally;
@@ -344,27 +336,141 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         brief naming a ledger it had not created (item 6): nothing was broken and nothing would have
         reported it.
 
-15. - [ ] **`_agentic-core.md`'s evidence line for an escaping closure can now name a candidate, and
-        `threat-models/` is refused to M7 by name.** CORE-15's evidence reads `recon.json →
-        inventory.symlinks[].escapes_root`, which was the only thing there was and is still true.
-        Since box E1 it is the weaker of two: a recon *field* is not a candidate, so under P4 it
-        carries no obligation to resolve anything, while `hits.jsonl → rule_id:
-        closure.escaping_symlink` does — and the file's own §0 says a question implying a path it
-        does not have is worse than one with none, which is the distinction exactly.
+15. — **moved to "Awaiting owner decision" below** (owner, 2026-12-17). Kept at its number.
 
-        Not edited, and the refusal is the point rather than an obstacle: a gate reads rulesets and
-        does not get to change what they ask (`BRIEF_M7.md` §1, the D-1 lesson from M3). The next
-        milestone that owns `threat-models/` should upgrade the line.
+## Awaiting owner decision
+
+**This section exists because the owner drew a line this ledger had not** (2026-12-17): items 14 and
+15 *"are decisions, not findings"*, and sitting in a findings list is how a decision gets read as
+settled. That is item 8's amplifier wearing different clothes — and it is also the finding PR #41's
+own receipt recorded about M6, *"decisions wearing a finding's clothes, and two went the other
+way"*. The same mistake, two milestones running, which is the argument for a section rather than a
+convention.
+
+Each carries a **recommendation** and **what would make the recommendation wrong**. Neither is acted
+on until the owner rules.
+
+### 14 — should the gate point the self-check at `scripts/`?
+
+`check.sh` runs `self_check.py` with no argument, which scans `src/secrev` alone.
+`self-application-guard.sh` *does* cover writes into `scripts/`, so the guard watches a tree the gate
+does not, and the asymmetry is invisible from either side. Pointed there by hand it reports four, and
+**none is a §2.1 violation**: `shutil` in `determinism_check.py`, `site` and two `os.environ.get()`
+in `protected_snapshot.py`.
+
+**Recommendation: yes, point it there — and admit `os.environ` to the scripts tree only together
+with a test that pins the floor those two reads cannot drop below.**
+
+The owner asked for `os.environ.get` separately, and the distinction they drew — *a checker whose
+behaviour depends on the environment is a different claim from one that reads a file* — turns out to
+name a third thing that is neither. Both sites read the environment to discover **which files to
+watch**, because the thing being watched is itself environment-resolved: git reads `XDG_CONFIG_HOME`
+ahead of `~/.config`, and the hooks resolve their interpreter through `PATH`. A watcher that ignores
+the environment watches the wrong file on a machine that sets it — the §2.1 concern inverted.
+
+Measured rather than argued, 2026-12-17, by running `_git_files` and `_interpreter_files` under
+manipulated environments:
+
+| | `XDG_CONFIG_HOME` → `_git_files` | `PATH` → `_interpreter_files` |
+|---|---|---|
+| as-is | 18 files, 2 configs | 45 |
+| unset / empty | 18, 2 | **40** |
+| decoy / nonexistent | 18, 2 | **40** |
+
+`XDG_CONFIG_HOME` is **strictly additive** — the two fixed candidates are appended before it is read,
+so no value removes a watched file. `PATH` is additive in *construction* (`sys.executable` and the
+venv bins go in first and survive every manipulation) but **not in effect**: five of the 45 entries
+are PATH-derived, and emptying PATH loses them. So an environment that shrinks between the before and
+after snapshots can hide a plant in a directory the second snapshot no longer looks at. The fixed
+floor holds; the discovered part does not.
+
+That is precisely why the allowlist entry should not arrive alone. The permission is defensible
+*given* a floor, and **nothing asserts the floor today** — which is the shape of this project's own
+recurring finding: a property that holds, with nothing measuring that it still holds.
+
+**What would make the recommendation wrong:** if the floor test turns out to need `PATH` itself to
+describe what it is asserting, it is a test of the mechanism by the mechanism and proves nothing —
+the `attack.py` lesson from item 7. The floor must be nameable without reading the environment
+(`sys.executable`, the venv bins, the two fixed git configs). If it cannot be, the honest answer is
+narrower: scan `scripts/`, refuse `os.environ`, and have `protected_snapshot.py` take the two values
+as arguments from `check.sh`, which moves the environment read to the shell where it is visible.
+
+`shutil` and `site` are separate and smaller, and each is still a judgment: `shutil` in
+`determinism_check.py` is tree copying, which the package has never needed and that tree plainly
+does; `site` in `protected_snapshot.py` resolves the interpreter's own search paths, which is the
+same discovery question in a third place.
+
+### 15 — should `_agentic-core.md`'s CORE-15 evidence line be upgraded, and by whom?
+
+CORE-15's evidence reads `recon.json → inventory.symlinks[].escapes_root`, which was the only thing
+there was and is still true. Since box E1 it is the weaker of two: a recon *field* is not a
+candidate, so under P4 it carries no obligation to resolve anything, while `hits.jsonl → rule_id:
+closure.escaping_symlink` does — and the file's own §0 says a question implying a path it does not
+have is worse than one with none.
+
+**Recommendation: leave it to the next milestone that owns `threat-models/`, and do not grant M7 a
+permit for it.** The refusal is the point rather than an obstacle: a gate reads rulesets and does not
+get to change what they ask, which is `BRIEF_M7.md` §1 and the D-1 lesson from M3. The line is
+*weaker than it could be*, not false, so nothing is broken while it waits.
+
+**What would make the recommendation wrong:** if M8 — which writes three more overlays — reads
+CORE-15 as the template for how an escaping-path question cites its evidence, the weak form
+propagates three times before anyone corrects it, and the cost of waiting stops being zero. The check
+is whether M8's brief names CORE-15 as a model. If it does, upgrade the line first, under a permit
+naming that one file.
+
+### 16 — may stage 2 of Q3 touch the four modules M7 is refused?
+
+New, 2026-12-17, raised by the Q3 ruling rather than found. Renaming `catalog_version` to
+`ruleset_version` reaches `src/secrev/catalog.py`, `sweep.py`, `surfaces.py` and `structure.py` —
+each constructs the field — plus `patterns/_base.yaml` and `skills/security-review/SKILL.md`. All six
+are refused to M7 **by name**. Twelve non-document files carry the identifier.
+
+**Recommendation: a narrow permit naming those six files, for this rename only, in the commit the
+owner already specified** — stage 2, one commit, every golden regenerated. The alternative is
+deferring the rename to a later milestone, which the Q3 ruling already weighed and declined: freezing
+a contract while leaving a known-false name in it is freezing a defect, and the name has been wrong
+for half the records it describes since M2.
+
+**What would make the recommendation wrong:** if the permit is written as a directory rather than as
+six filenames, it reopens the catalog and the procedure to a milestone that has no business in
+either, and M5's correction applies — a brief that names files names something a guard can check.
+Equally, if the rename cannot be done without *also* changing how those modules compute the value,
+then it is not a rename and the permit is the wrong instrument.
 
 ## Open questions
 
-`BRIEF_M7.md` §6 carries four. **All four are answered below, on 2026-12-16, and the owner's
-standing instruction is what moved them**: "continue without asking for my approval". Each answer
-names what would make it wrong, which is the item-30 form — a decision defended only by its own
-reasons cannot be reviewed; one with its reversal written beside it can. None of them is recorded as
-the owner's.
+`BRIEF_M7.md` §6 carries four. They were answered below on 2026-12-16 under the owner's standing
+instruction, each with what would make it wrong — the item-30 form, since a decision defended only
+by its own reasons cannot be reviewed while one with its reversal beside it can.
+
+**All four are now the owner's, decided 2026-12-17.** Q1 approved as reading 2, Q2 approved with a
+condition, Q3 approved, Q4 approved with item 11 left open. Each sub-section below records the
+owner's ruling above the reasoning that was offered.
+
+**The standing instruction's scope is now stated rather than inferred, which is the half that was
+missing when these were answered** (owner, 2026-12-17):
+
+> Implementation choices inside the brief — yes. A change to the PRD, to §7's contract, or to a
+> gate's scope definition — no. Those stay open until I decide.
+
+That boundary is load-bearing and it is not where this session drew it. "Continue without asking"
+was read as covering pushes and PRs but *not* decisions, which was right by luck rather than by
+rule: nothing distinguished the two until now. The line is drawn at **what a later milestone cannot
+undo** — a brief's implementation choice is revisable by the next commit, a frozen contract is not,
+which is D-4's whole subject. Read it this way for every milestone after this one.
 
 ### Q1 — the timestamp conflict. **Reading 2: the verification record leaves `hits.jsonl`.**
+
+> **Owner, 2026-12-17: approved, reading 2.** The §7 and FR-4.5 correction goes in through
+> spec-guard **in its own commit, before the first line of code in `verify.py`.**
+
+The ordering is the ruling's operative half, and it is stricter than "a separate commit": it fixes
+the *sequence*. A gate written against a record that can still gain a field invalidates every
+judgment stored before the record settles — D-4 arriving on the very records D-4 is about — so the
+contract is frozen first and `verify.py` is written against something that cannot move under it.
+This is the same argument as `inventory.py` coming before `recon` and `sweep` in M1, and it is now
+binding rather than advisory.
 
 Answered as the brief's recommendation and **raised to the PRD regardless**, because §7 is a binding
 data contract and `BRIEF_M1.md` §8 does not let a brief resolve a conflict with the PRD quietly. The
@@ -395,6 +501,32 @@ implemented (box C1), not before.
 
 ### Q2 — scope when FR-4.3 fires. **Neither narrowing. The gate's scope is the closure, and self-review is reported rather than excluded.**
 
+> **Owner, 2026-12-17: approved, with a condition.** The remainder outside the closure is **not
+> reported as a bare number**. It is broken down by rule and by class, and beside it the closure's
+> own known gaps are listed — what was not followed. *"Outside the scope" does not mean "examined and
+> clean", and the report has to show the difference.*
+
+The condition is the answer's missing half, and naming it as a condition rather than a correction is
+the accurate reading: the answer established *which* set the gate judges and said nothing about what
+the unjudged set looks like to a reader. A single count is the shape that collapses them — "1,726
+records outside the closure" reads as a residue that was weighed, and nothing in it distinguishes a
+candidate the closure deliberately excludes from one the closure *failed to reach*. Those are
+P4's two different states again: an exclusion is a scope decision and a miss is a coverage gap, and
+only the second is a hole.
+
+So the remainder carries three things: a breakdown **by rule id** (which questions those candidates
+are), a breakdown **by class** (which FR-3 layer asked), and the closure's **known gaps** stated
+beside them — prose citation not followed as a load, references resolved in text but not in binary
+assets, and whatever F2 measures. `Closure.unreachable` already carries this argument one layer
+down: it refuses to call its members dead, because deciding which are loaded by a mechanism this
+tool did not see is reading rather than matching. The condition is that same refusal applied to the
+gate's own remainder, which is where it matters more — a reader who trusts a count stops looking.
+
+**What would make the condition insufficient:** a breakdown that is itself a wall of rule ids is a
+number with more digits. If the per-rule table runs past what anyone reads, the useful form is the
+*gaps* list first and the counts beneath it, since the gaps are the part a reader can act on. Decide
+that against the real output at box B5, not here.
+
 The two candidates the numbers named were *exclusions* — 27.8% our own review records, 33.3% prose —
 and E1 killed both as general rules: on `anthropics/skills` prose was **worse** at 60.1%, so
 "exclude prose" is a self-review convenience that would blind the tool on a real artifact, and
@@ -413,6 +545,27 @@ FR-3.15's reading question rather than any boundary. That is measurable at box F
 
 ### Q3 — §7 versus the code. **The PRD moves, in two places, and `catalog_version` is renamed.**
 
+> **Owner, 2026-12-17: approved.** Add `match_excerpt` to §7 and rename to `ruleset_version`. **Two
+> stages: lock the record's shape first, then the rename in one commit together with a regeneration
+> of every golden.**
+
+The staging is the ruling's substance, and it is the answer this item's own falsifier asked for —
+"freeze the shape now and schedule the rename as its own change with the goldens regenerated in one
+commit" was written here as the escape hatch if the blast radius proved large. It is now the plan
+rather than the fallback, which is the right order: the two stages answer different questions, and a
+commit that both freezes a contract and renames a field across every artifact makes the freeze
+unreadable in the diff.
+
+**Stage 2 is blocked on a scope decision, and it is raised rather than resolved.** The field is
+constructed by every candidate source, so the rename reaches `src/secrev/catalog.py`, `sweep.py`,
+`surfaces.py` and `structure.py` — **four modules `BRIEF_M7.md` §2 refuses to this milestone by
+name** — and `patterns/_base.yaml` and `skills/security-review/SKILL.md`, both also refused. Twelve
+non-document files carry the name in all. The brief's five permitted modules cannot hold the change,
+so stage 2 needs either a narrow permit naming those files for this one rename, or its own commit
+under a later milestone. Recorded as an awaiting-owner item below rather than decided here: a
+milestone that extends its own scope to fit a change is the gate deciding its own input, which is the
+D-1 reasoning the permits were written from.
+
 `match_excerpt` is in the shipped record, in the golden, and in G-3's redaction path; §7 omitting it
 is an omission in the document, not a field to delete. And `catalog_version` has been wrong for half
 the records it describes since M2 — a surface record carries the kinds file's version, a structural
@@ -427,6 +580,40 @@ the *shape* now and schedule the rename as its own change with the goldens regen
 Decide that when the diff is in front of you, not here.
 
 ### Q4 — which command requires the acknowledgement. **Every Phase 3 command, not `verify`.**
+
+> **Owner, 2026-12-17: approved** — all Phase 3 commands, the check living in `cli.py`. **This does
+> not close item 11.** Who writes the acknowledgement? If the agent writes it with a command, D2
+> proves only that the ordering held, not that the model was presented. Propose a mechanism
+> requiring an owner action — a dialog the owner answers, or a token the owner types. If that is not
+> needed in M7, then **D and FR-2.2 state in plain words what the gate does not prove.**
+
+The ruling keeps the answer and refuses its consolation. This session's amendment said the
+attestation is "the client's and the harness's, not `src/secrev/`'s" and treated that as the end of
+the matter — but naming an owner is not the same as the obligation being discharged, and M2's Q7 is
+the standing proof: it assigned the escaping symlink to M5 in September, M5 closed without it, and
+the binding sentence stayed true on paper for five milestones until M7's box E1. An obligation
+handed to a layer that does not yet exist is an obligation nobody holds.
+
+So item 11 stays open with a **proposal** owed, not a note. The two shapes the ruling names differ in
+what they cost and what they prove:
+
+- **A token the owner types.** The composed threat model is rendered with a short digest of itself,
+  the owner passes that digest to the next command, and `cli.py` checks it against a recomputation.
+  Proves the model was *rendered* and that a human round-tripped a value derived from it. Cheap, no
+  client support, and it survives being automated only by someone deliberately scripting the digest
+  — which is a different act from forgetting the phase. Its weakness is that typing a digest is not
+  reading a model, and nothing closes that.
+- **A dialog the client presents.** Stronger on presentation and the only one that actually matches
+  FR-2.2's words, and it is outside this tool: it needs the harness, which is NFR-7's and M11's
+  territory. Worth naming as the destination so the token is read as a stage rather than the answer.
+
+The recommendation is the **token**, delivered in M7, with the gate's output saying in plain words
+that it proves rendering and round-trip and not reading — the half-naming D4 already requires, now
+with something behind it rather than a deferral. **What would make this wrong:** if the digest turns
+into something the skill procedure instructs the agent to compute and pass, the mechanism has become
+a self-written entry with extra arithmetic, and it is worse than the entry because it *looks* like
+attestation. The check is whether `SKILL.md` can be written without telling the agent the digest —
+if it cannot, the token is theatre and the honest delivery is the entry plus the plain statement.
 
 FR-2.2's words are *"before reading artifact content"*, and `sweep`, `surfaces` and `structure` are
 the commands that read content. Hanging the requirement on `verify` gates the wrong moment: a run

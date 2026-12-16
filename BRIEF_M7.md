@@ -147,6 +147,14 @@ what was convenient to finish, which is the shape item 23 named.
       NFR-7's enforcement arrives in M11. A reader must not be able to take exit 0 for "the review
       is sound"; that conflation is H-1's two states with a green tick over them.
 
+- [ ] **B6** The remainder outside the gate's scope is reported **by rule id and by class**, with the
+      closure's known gaps listed beside it — owner's condition on Q2, 2026-12-17. A single count is
+      the shape that collapses a deliberate exclusion into a failure to reach, which are P4's two
+      states again: an exclusion is a scope decision, a miss is a coverage gap, and only the second
+      is a hole. `Closure.unreachable` already refuses to call its members dead for this reason; this
+      is that refusal applied to the gate's own remainder, where it matters more because a reader who
+      trusts a count stops looking.
+
 **C — the FR-4.6 triggers**
 
 - [ ] **C1** All seven trigger rows implemented, each with a test, and **invalidated and expired are
@@ -174,6 +182,14 @@ what was convenient to finish, which is the shape item 23 named.
       the user answers, or a token the user types. Both live in the client and the harness rather
       than in `src/secrev/`, so M7 delivers the ordering half, says so in the gate's output, and
       names the attestation as unbuilt rather than implying the stronger claim.
+- [ ] **D5** A mechanism requiring an **owner action** is proposed, not merely deferred — owner on
+      Q4, 2026-12-17. Naming an owner for an obligation is not discharging it: M2's Q7 assigned the
+      escaping symlink to M5 in September, M5 closed without it, and the sentence stayed true on
+      paper for five milestones until box E1. The ledger's recommendation is a **token** — the
+      composed model is rendered with a short digest of itself, the owner passes that digest to the
+      next command, and `cli.py` checks it against a recomputation — which proves rendering and a
+      human round-trip, and not reading. The gate's output must say exactly that much. If the token
+      is rejected, D4's plain statement is the delivery and this box says so.
 
 **E — the carried corrections**
 
@@ -256,12 +272,26 @@ what was convenient to finish, which is the shape item 23 named.
 
 ---
 
-## 6. Questions — four, all answered in `.claude/TASKS_M7.md`
+## 6. Questions — four, all decided by the owner on 2026-12-17
 
-> Answered on 2026-12-16 under the owner's standing instruction to continue without asking, each
-> with what would make it wrong recorded beside it, and **none of them recorded as the owner's**.
-> The reasoning is kept in the ledger rather than collapsed into this section, because a live
-> decision belongs where the next session will look for it. In summary: **Q1** reading 2 — the
+> **All four are the owner's.** Q1 approved as reading 2, with the §7/FR-4.5 correction required in
+> its own commit **before the first line of `verify.py`**. Q2 approved **with a condition**: the
+> remainder outside the closure is broken down by rule and by class, with the closure's known gaps
+> beside it — "outside the scope" must never render as "examined and clean". Q3 approved, in **two
+> stages**: lock the record's shape, then the rename in one commit with every golden regenerated.
+> Q4 approved — all Phase 3 commands, the check in `cli.py` — but it **does not close item 11**: a
+> mechanism requiring an owner action is owed, or D and FR-2.2 state plainly what the gate does not
+> prove.
+>
+> The owner also fixed the standing instruction's boundary, which had been inferred rather than
+> stated: implementation choices inside this brief proceed without asking; **a change to the PRD, to
+> §7's contract, or to a gate's scope definition does not**. The line is what a later milestone
+> cannot undo, which is D-4's subject. `.claude/TASKS_M7.md` carries it for every milestone after
+> this one.
+>
+> Answered first on 2026-12-16 under that standing instruction, each with what would make it wrong
+> recorded beside it. The reasoning is kept in the ledger rather than collapsed into this section,
+> because a live decision belongs where the next session will look for it. In summary: **Q1** reading 2 — the
 > verification record leaves `hits.jsonl` for a sibling artifact, and the PRD is corrected rather
 > than worked around; **Q2** neither narrowing — the gate's scope is the closure (P9) and the
 > remainder is reported, not excluded; **Q3** the PRD moves, and `catalog_version` is renamed
