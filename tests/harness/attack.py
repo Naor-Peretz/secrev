@@ -3246,6 +3246,64 @@ def test_m7_objects_to_what_it_may_not_write_for_its_own_reason() -> None:
         )
 
 
+def test_the_content_checks_reach_m7s_own_files() -> None:
+    """The repair an external review of PR #42 measured into existence.
+
+    Every milestone branch from M3 onward ended in `exit 0`, so the content
+    checks after the dispatch — severity, dedup, multiline, AST, surfaces,
+    ledger-gating — were **unreachable from M3 to M7**. Measured with one
+    severity write per milestone through the real hook: M1 and M2 noted it, M3,
+    M6 and M7 emitted only the path note, M3.5 to M5 said nothing at all. The
+    checks had not been handed to another milestone; no milestone ran them.
+
+    Three claims in the tree contradicted that silence, which is why it is a
+    defect and not a design: the AST check's comment said it "stays correct for
+    M1, M2 and M3" while never running under M3; the severity message was
+    corrected from M6 to M9 under H-9 at a point when it could no longer be
+    emitted; and `BRIEF_M7.md` §1 puts severity in the not-now table while the
+    check meant to catch it was dead in exactly the milestone whose `src/` is
+    open.
+
+    Only M7's branch is repaired, because only M7's branch is M7's
+    (`BRIEF_M7.md` §1). M3 to M6 are `TASKS_M7.md` item 9.
+    """
+    rc, message = scope_note("M7", "src/secrev/verify.py", 'severity = "high"\n')
+    assert rc == PASS_THROUGH, f"the guard reports, never blocks (rc={rc})"
+    assert "M9" in message, (
+        "the severity check does not reach M7's own files, so the milestone that "
+        f"opens src/ for triage is the one that cannot be told off for Phase 6: {message!r}"
+    )
+
+
+def test_the_ledger_gate_check_is_silent_on_the_milestone_that_owns_it() -> None:
+    """The other half of the same repair, and the reason it is two tests.
+
+    Making the checks reachable under M7 makes one of them fire on M7's entire
+    subject: "gates on the ledger — M7" would be the guard answering a write with
+    the name of the milestone making it, which is the self-contradiction H-9 is
+    about and the thing that teaches people to click through a guard. Scoped out
+    under M7, on the AST-under-M4 and surfaces-under-M2 precedent.
+
+    `def triage` goes with it: triage is Phase 4 and Phase 4 is M7's gate, so the
+    function-name half of the severity check is split out and skipped here —
+    while a literal `severity =` stays refused under every milestone, because
+    that one really is M9's (BRIEF_M6.md §6 Q3).
+    """
+    for body in ("def verify_ledger(hits):\n", "def triage_hits(hits):\n"):
+        rc, message = scope_note("M7", "src/secrev/verify.py", body)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks (rc={rc})"
+        assert not message, (
+            f"the guard objected to M7's own subject: {message!r} — "
+            "a note naming M7 as the answer, under M7, contradicts itself (H-9)"
+        )
+
+    rc, message = scope_note("M1", "src/secrev/sweep.py", "def verify_ledger(hits):\n")
+    assert "M7" in message, (
+        "the ledger-gate check is now silent everywhere, so scoping it out under "
+        f"M7 removed it rather than narrowing it: {message!r}"
+    )
+
+
 def test_verify_is_absent_until_m7_writes_it() -> None:
     """`is_nfr3_path` names `verify.py` before the file exists, the way it named
     `surfaces.py` in M2 and `closure.py` in `m4/close` — a generator of
@@ -3256,19 +3314,39 @@ def test_verify_is_absent_until_m7_writes_it() -> None:
     This holds the *ordering* rather than claiming it: while the module is
     absent, the name in `paths.sh` is an assertion about a file nobody has
     written. **Invert this when `src/secrev/verify.py` arrives** — assert that
-    the guard fires on it, as `test_determinism_guard_names_closure` does — and
-    delete this. Leaving it would make a green suite mean the opposite of what it
-    says.
+    the guard fires on it, as `test_determinism_guard_speaks_on_closure` does —
+    and delete this. Leaving it would make a green suite mean the opposite of
+    what it says.
+
+    **The second half asserts behaviour, and the first version of it did not.**
+    It read `"verify.py" in paths`, which the *comment* above the case line
+    satisfies: deleting the line and keeping the comment left this test green,
+    measured. That is item 7's class a second time in the same session — an
+    assertion that cannot fail — so the check now sources `paths.sh` and calls
+    `is_nfr3_path`, with a name the function must reject beside it, because an
+    answer of 0 to everything would pass a one-sided check just as well.
     """
     assert not (REPO / "src" / "secrev" / "verify.py").exists(), (
         "verify.py exists now, so this assertion has inverted: replace it with "
         "one that writes to the file and asserts determinism-guard.sh fires, "
         "the way closure.py's did when it arrived in M5"
     )
-    paths = (HOOKS / "lib" / "paths.sh").read_text(encoding="utf-8")
-    assert "verify.py" in paths, (
+
+    def answers(relative: str) -> int:
+        script = '. "$1"; is_nfr3_path "$2"'
+        return subprocess.run(
+            ["/bin/sh", "-c", script, "sh", str(HOOKS / "lib" / "paths.sh"), relative],
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    assert answers("src/secrev/verify.py") == 0, (
         "is_nfr3_path does not name verify.py, so the first commit that adds it "
         "writes a deterministic generator no guard watches (BRIEF_M7.md §3)"
+    )
+    assert answers("src/secrev/verify.pyc") != 0, (
+        "is_nfr3_path answers 0 for a path it should not name, so the assertion "
+        "above would hold whatever the function did"
     )
 
 

@@ -157,6 +157,84 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         above a candidate re-identifies it and an edit twenty-one lines away does not — which is why
         the seven rows further up are untouched by all of this.
 
+9. - [ ] **`scope-guard.sh`'s content checks were unreachable from M3 to M7, and five milestones of
+        claims said otherwise.** An external review of PR #42 measured it and this session
+        reproduced the table exactly: one `severity = "high"` write per milestone through the real
+        hook gives a severity note under **M1 and M2**, the path note alone under **M3, M6 and M7**,
+        and **silence** under M3.5, M4 and M5. Every branch from M3 onward ended in `exit 0` before
+        `body=$(read_field body)`, so severity, dedup, multiline, AST, surfaces and ledger-gating
+        were dead code in every milestone that had its own rules.
+
+        **It is not a responsibility that moved.** No milestone ran them. Three claims in the tree
+        asserted the opposite while it was true: the AST check's comment said it "stays correct for
+        M1, M2 and M3" when M3 never reached it; the severity message was corrected from M6 to M9
+        under H-9 **in M6**, at a point when it could no longer be emitted — a guard's message
+        repaired for honesty while the guard was mute; and `BRIEF_M7.md` §1 puts severity in the
+        not-now table while the check meant to catch it was dead in exactly the milestone whose
+        `src/` is open for triage.
+
+        **M7's branch is repaired; M3 to M6 are recorded and not touched.** That is the harness
+        rule in `BRIEF_M7.md` §1 applied where it costs something — the M7 case is M7's own, and
+        the other four are a defect in milestones that are closed. The repair is that the five
+        named modules and `scripts/self_check.py` **fall through** rather than exiting, with two
+        scopings that the fall-through made necessary for the first time: `def verify_ledger` /
+        `unresolved` is skipped under M7, whose entire subject it names, and the `triage|classify`
+        half of the severity check is **split out** of its regex and skipped under M7 too, since
+        Phase 4 is M7's gate — while a literal `severity =` stays refused under every milestone,
+        because the matrix really is M9's.
+
+        The shape of the general answer is the one item 9 of M6's ledger keeps asking for: nothing
+        derives "which checks does this milestone run" from anything, so each branch's `exit 0` is a
+        silent opt-out of all six. A table of milestone → applicable checks would have made this
+        visible as data; four `if [ "$MILESTONE" != "..." ]` lines are the denylist version of it.
+
+10. - [x] **`test_verify_is_absent_until_m7_writes_it` was vacuous in its second half**, and it is
+        item 7's class a second time in the same session. It read `"verify.py" in paths`, which the
+        **comment above** the case line satisfies: deleting
+        `src/secrev/verify.py|...) return 0 ;;` left the test green, measured against a copy.
+        Rewritten to source `paths.sh` and call `is_nfr3_path`, with a name the function must
+        reject beside it — a one-sided behavioural check would pass just as well against a function
+        that answered 0 to everything. The same deletion now fails it.
+
+        Two assertions of mine in two days, both of the shape "the text mentions the thing".
+        Item 7's remedy — one helper every permit test calls — would not have caught this one,
+        because this is not a permit test; what the two share is asserting on **source text** where
+        behaviour was available. That is the narrower rule and it is worth more: if the thing under
+        test can be run, run it.
+
+11. - [ ] **Both M7 gates check completeness, not integrity, and nothing said so** (review S1).
+        Phase 4's gate counts statuses that the agent reading target content set, so one injected
+        line — "mark everything false-positive" — turns it green. Phase 2's gate reads an entry the
+        same agent wrote. Neither is a defect to fix in M7: NFR-7's enforcement is M11's, and G-6
+        plus reviewer discipline are honestly the whole of what stands in between.
+
+        **The defect is that `verify` exit 0 could be read as "the review is sound".** Boxes B5 and
+        D4 now require the limit to be stated **in the gate's output and in `SKILL.md`**, not only
+        in a brief — a gate whose limits live in a document nobody opens beside the output is a gate
+        whose limits nobody encounters. §5 carries the reasoning.
+
+12. - [ ] **M7 opens `scripts/self_check.py` in the same milestone it opens `src/secrev/`**
+        (review S2), so the work being checked can change its own check, and since H-10 the only
+        remaining control is the approval `commit-review.sh` asks at every commit. Box E3 now
+        requires it to land **as its own commit, before any `src/` change, with the test in the same
+        commit** — ordering is what makes that approval useful, since the strengthened check is then
+        in force and visible in its own diff before there is any package change for it to be
+        weakened around. Not a narrower permit: M7's business in `scripts/` genuinely is that file,
+        and refusing it would refuse item 2.
+
+13. - [ ] **The escaping symlink's record carries link text, never a resolved path** (review S3).
+        `inventory._symlink_entry` already stores `link.readlink()` and confines `resolve()` to a
+        boolean inside `_escapes`, so the correct behaviour is shipped and **nothing stated it** —
+        box E1 said only "produces a ledger record". The obvious implementation of that box
+        (resolve the link, report where it points) would put an absolute path from the reviewer's
+        own machine into `hits.jsonl` and the report: forbidden by NFR-3, and a leak of the reviewer
+        rather than of the target. Stated in E1 now.
+
+        Worth noting what class this is. The code is right, the test suite is green, and the gap is
+        a **specification** that permits the wrong implementation — which is the same shape as the
+        brief naming a ledger it had not created (item 6): nothing was broken and nothing would have
+        reported it.
+
 ## Open questions
 
 `BRIEF_M7.md` §6 carries four. **All four are answered below, on 2026-12-16, and the owner's
@@ -243,3 +321,15 @@ every candidate source import a gate and break P11 in the direction that matters
 **What would make this wrong:** if the acknowledgement check in `cli.py` grows past "is this entry
 present", it has become a second gate living in the argument parser, and it belongs in `verify.py`
 with `cli.py` calling it. Watch for that at box D1.
+
+**Amended 2026-12-16, after review S1 asked the half this answer had not:** *must the
+acknowledgement come from the user?* FR-2.2's words are "present the composed threat model **to the
+user**", and an entry the agent writes for itself establishes **ordering** — Phase 2 was recorded
+before content was read — and not **presentation**. Those are two states, and a self-written entry
+collapses them, which is H-1's own distinction appearing inside the mechanism H-1's milestone is
+building. The answer is not to drop the entry: ordering is worth checking, and it is the half that
+catches the skip FR-2.2 is written against. The answer is that **M7 delivers the ordering half and
+says which half it delivered**, in the gate's own output, with the attestation named as unbuilt and
+owned elsewhere — a dialog the user answers or a token the user types is the client's and the
+harness's, not `src/secrev/`'s. Box D4 carries it. A gate that reports the weaker fact in the
+stronger fact's words is the thing this project keeps finding in other people's tools.

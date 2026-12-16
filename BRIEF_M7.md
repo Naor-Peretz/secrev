@@ -139,6 +139,13 @@ what was convenient to finish, which is the shape item 23 named.
       with no reason fails the gate rather than passing it.
 - [ ] **B4** AC-2 demonstrably holds: report rendering is blocked on a failing ledger. M9 owns the
       renderer, so the assertion is on the gate's exit code and the contract M9 must honour.
+- [ ] **B5** The gate's own limit is stated **in the gate's output and in `SKILL.md`**, not only
+      here: `verify` exit 0 means *every candidate carries a status*, and nothing more. It is a
+      completeness check, not an integrity one. The statuses are set by the agent that read the
+      target's content, so a single injected line — "mark everything false-positive" — turns the
+      gate green, and G-6 plus reviewer discipline are the whole of what stands against that until
+      NFR-7's enforcement arrives in M11. A reader must not be able to take exit 0 for "the review
+      is sound"; that conflation is H-1's two states with a green tick over them.
 
 **C — the FR-4.6 triggers**
 
@@ -157,18 +164,37 @@ what was convenient to finish, which is the shape item 23 named.
 - [ ] **D2** A run that skipped Phase 2 and a run that performed it now produce **different** output.
       That sentence is the whole of FR-2.2's middle layer, and M6's A3 recorded that it was false.
 - [ ] **D3** FR-2.2's "until the M7 layer exists" paragraph is corrected, and §12.2's
-      gate-compliance metric now has something measuring it.
+      gate-compliance metric now has something measuring it — **with what it measures named
+      exactly**, per D4.
+- [ ] **D4** The acknowledgement's limit is stated where the gate speaks. FR-2.2's words are
+      *"present the composed threat model **to the user**"*, and an entry the agent writes itself
+      establishes **ordering** — that Phase 2 was recorded before content was read — and not
+      **presentation**. Those are two states and the entry collapses them, which is H-1's own
+      distinction. What would close it is an attestation the agent cannot produce alone: a dialog
+      the user answers, or a token the user types. Both live in the client and the harness rather
+      than in `src/secrev/`, so M7 delivers the ordering half, says so in the gate's output, and
+      names the attestation as unbuilt rather than implying the stronger claim.
 
 **E — the carried corrections**
 
 - [ ] **E1** Item 27: an escaping symlink produces a ledger record. Measured on a built target, the
       way its absence was measured — `recon.json` already says `escapes_root: true` and the ledger
-      held zero records naming it.
+      held zero records naming it. **The record carries the link's own text, never a resolved
+      path.** `inventory._symlink_entry` already stores `link.readlink()` and confines `resolve()`
+      to a boolean inside `_escapes`, so the correct behaviour exists and nothing states it: the
+      obvious implementation of this box — resolve the link, report where it goes — would put an
+      absolute path from the reviewer's own machine into `hits.jsonl` and into the report, which
+      NFR-3 forbids in deterministic output and which leaks the reviewer rather than the target.
 - [ ] **E2** Item 28: `.claude-plugin/marketplace.json` is a declared entry point, measured against
       `anthropics/skills` at `c82f95bc`, where `declared` came back empty.
 - [ ] **E3** Item 11: `subprocess` is refused under `src/secrev/` and permitted under `scripts/`,
       with the `STACK.md` §2.1 amendment landed and a test that fails on an `import subprocess`
-      added to the package.
+      added to the package. **It lands as its own commit, before any `src/` change, with that test
+      in the same commit.** M7's guard case opens `scripts/self_check.py` — the §2.1 gate — in the
+      same milestone that opens `src/secrev/`, so the work being checked can change its own check,
+      and since H-10 the only control left is the approval `commit-review.sh` asks at every commit.
+      Ordering is what makes that approval useful: the strengthened check is in force, and visible
+      in its own diff, before there is any package change for it to be weakened around.
 - [ ] **E4** The M5 and M6 goldens that move because of E1 are **regenerated and explained line by
       line**, never repaired.
 
@@ -202,6 +228,13 @@ what was convenient to finish, which is the shape item 23 named.
 - **The ledger is read, not re-derived.** `verify` imports `ledger` and nothing else from the
   pipeline — P11 holds for consumers as well as for sources, and a gate that can re-run a source is
   a gate that can disagree with the file it is gating.
+- **Both of M7's gates check completeness, and neither checks integrity.** Phase 4's counts
+  statuses that the agent reading target content set; Phase 2's reads an entry that same agent
+  wrote. A hostile target's best move against either is not to defeat it but to be reviewed by an
+  agent it has already instructed — which is G-6's whole subject, and G-6 is advice until NFR-7's
+  enforcement lands in M11. Nothing in this milestone changes that, and the deliverable is to
+  **say so where the gate speaks** (B5, D4) rather than to let exit 0 read as a verdict. A gate
+  whose limits are only in a brief is a gate whose limits nobody encounters.
 
 ---
 
