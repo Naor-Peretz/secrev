@@ -174,7 +174,13 @@ what was convenient to finish, which is the shape item 23 named.
 
 **F — the scope decision and the sweep**
 
-- [ ] **F1** §6 Q2 answered, in `.claude/TASKS_M7.md`, with the reasoning kept beside it.
+- [x] **F1** §6 Q2 answered, in `.claude/TASKS_M7.md`, with the reasoning kept beside it. Answered
+      2026-12-16 along with the other three: **neither narrowing**, because E1 killed both as general
+      rules — prose dominance was *worse* on a real artifact, 60.1% against 33.3% here, so excluding
+      prose would blind the tool on a target while helping only on us. The gate's scope is the
+      closure (P9), 1,214 of 2,940, and the remainder is **reported with its count** rather than
+      excluded, which is `Closure.unreachable`'s own argument one layer up. AC-10 becomes "resolve
+      the closure and state the remainder".
 - [ ] **F2** `secrev verify` run against this repository and the number reported, whatever it is.
 - [ ] **F3** The whole-tree stale-mechanism sweep, `git grep` from the root with no pathspec, every
       hit sorted into false / true-for-the-old-reason / historical.
@@ -199,7 +205,20 @@ what was convenient to finish, which is the shape item 23 named.
 
 ---
 
-## 6. Questions — four, none answered here
+## 6. Questions — four, all answered in `.claude/TASKS_M7.md`
+
+> Answered on 2026-12-16 under the owner's standing instruction to continue without asking, each
+> with what would make it wrong recorded beside it, and **none of them recorded as the owner's**.
+> The reasoning is kept in the ledger rather than collapsed into this section, because a live
+> decision belongs where the next session will look for it. In summary: **Q1** reading 2 — the
+> verification record leaves `hits.jsonl` for a sibling artifact, and the PRD is corrected rather
+> than worked around; **Q2** neither narrowing — the gate's scope is the closure (P9) and the
+> remainder is reported, not excluded; **Q3** the PRD moves, and `catalog_version` is renamed
+> `ruleset_version` with the freeze; **Q4** every Phase 3 command, in `cli.py`, not `verify`.
+>
+> Q1 stays *raised* as well as answered. §7 is a binding data contract, so the deliverable is a
+> spec-guard edit to the PRD, not a brief quietly disagreeing with it (`BRIEF_M1.md` §8) — the same
+> route M6's Q2 took when it corrected FR-2.2.
 
 ### Q1 — FR-4.5 puts a timestamp inside `hits.jsonl`, and NFR-3 forbids one. (The conflict this brief raises.)
 

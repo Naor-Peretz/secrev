@@ -128,20 +128,118 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         the condition for themselves, which is the derivation question item 9 of M6's ledger keeps
         asking in other places.
 
+8. - [x] **Item 21's amplifier fired on this ledger, and the instance narrows it again.** Recording
+        Q1's answer added **one** candidate, `instruction.approval_bypass` at `TASKS_M7.md:134`, on
+        the sentence that quotes the instruction those answers were taken under. 197 → 198 rows.
+
+        M6's item 21 bounded the generator as *"writing a sentence shaped like the thing detected"*
+        rather than "writing about detection", and this is the cleanest instance of it yet: four
+        paragraphs **about** approval, gates and bypasses raise nothing, while one short quotation
+        of an approval-waiving phrase raises a candidate. The rule is reading the shape, which is
+        what it is for, and the row is correctly classed `repository-record`. No pattern change —
+        this is the behaviour the pack was written to have, and the gap is `precision`, which M5
+        already set honestly on the rules that needed it.
+
+        **And then writing this item moved the row it is about, three times.** This item sits above
+        the candidate and inside its ±20 window, so every edit to these paragraphs re-identified it
+        — FR-4.6 trigger 1, invalidated rather than renumbered, with file, rule, class and excerpt
+        byte-identical each time. The first draft claimed the row had not moved, which was true of
+        the regeneration before it and false by the time it was written.
+
+        **So the id is deliberately not quoted here, and that is the lesson rather than a dodge.**
+        Copying it into prose makes a second source of truth for something `tests/golden/`
+        already holds, and a second source of truth that sits *inside the window it describes*
+        cannot be kept current — each correction invalidates the value the correction was making
+        accurate. That is item 16's class, arriving where the record is about the mechanism itself.
+        The golden is the value; this is the explanation.
+
+        The invariant is the point in both directions. An id follows window *content*, so an edit
+        above a candidate re-identifies it and an edit twenty-one lines away does not — which is why
+        the seven rows further up are untouched by all of this.
+
 ## Open questions
 
-`BRIEF_M7.md` §6 carries four, none answered at the time this ledger was created:
+`BRIEF_M7.md` §6 carries four. **All four are answered below, on 2026-12-16, and the owner's
+standing instruction is what moved them**: "continue without asking for my approval". Each answer
+names what would make it wrong, which is the item-30 form — a decision defended only by its own
+reasons cannot be reviewed; one with its reversal written beside it can. None of them is recorded as
+the owner's.
 
-- **Q1 — FR-4.5 puts a timestamp inside `hits.jsonl` and NFR-3 forbids one.** The conflict this
-  brief raises, and the milestone's central question. Three readings are stated there and none is
-  chosen here. M6's Q2 is the precedent: raising the conflict is what corrected FR-2.2, and
-  resolving it inside the brief would have lost that.
-- **Q2 — what is in scope when FR-4.3 fires.** Item 3 above.
-- **Q3 — does the PRD's §7 listing need correcting, or does the code?** `ledger.Hit` carries
-  `match_excerpt`, which §7 does not list, and `catalog_version`'s name has been wrong for half the
-  records it describes since M2, with the correction raised in `.claude/TASKS_M2.md` and never
-  taken. Freezing the contract is this milestone's deliverable, so the divergence has to be settled
-  rather than inherited.
-- **Q4 — which command requires the Phase 2 acknowledgement.** `verify` leaves a run that never
-  reaches `verify` ungated; every Phase 3 command fires it before content is read, which is what
-  FR-2.2 asks for, at the cost of four commands learning about a fifth's artifact.
+### Q1 — the timestamp conflict. **Reading 2: the verification record leaves `hits.jsonl`.**
+
+Answered as the brief's recommendation and **raised to the PRD regardless**, because §7 is a binding
+data contract and `BRIEF_M1.md` §8 does not let a brief resolve a conflict with the PRD quietly. The
+deliverable is the correction, not the workaround: the `verification` block moves out of the hits
+record into a sibling artifact keyed by candidate id, and §7 and FR-4.5 are amended through
+spec-guard to say so.
+
+**Why reading 2 and not the other two.** Reading 1 — "the determinism claim is over *generated*
+records only" — is what the shipped code already behaves as, and that is exactly why it looked like
+the answer and is not one. Nothing in the determinism stage distinguishes a generated ledger from a
+triaged one. Adopt reading 1 and the stage either starts failing on a file that legitimately differs,
+or somebody excludes the stage and the real invariant stops being checked — a red gate that means
+nothing, or a green one that verifies nothing, and the project has shipped both of those mistakes
+already (M0's green over an unrunnable stage, TASK-M1-010's `NOTHING-COMPARED` path). Reading 3 —
+drop `verified_at` — removes the one field FR-4.5's own sentence is about ("who/what verified it,
+when"), and a verification you cannot date is one you cannot expire, which is half the trigger table.
+
+Reading 2 keeps `hits.jsonl` byte-identical **forever**, which is what NFR-3 actually asks for, and
+it gives FR-4.6 a file whose whole purpose is to be re-read and rewritten on re-review. D-4 is the
+argument underneath: NFR-3 is the one requirement that does not survive being retrofitted, and
+putting mutable, dated judgment data inside the byte-compared artifact *is* the retrofit. The cost is
+a join on every re-review, and it is a real cost.
+
+**What would make this wrong:** if the join turns out to need the hit's own fields often enough that
+every consumer re-assembles the two files anyway, then the split is a cost with no buyer and reading
+1 plus an explicit scope sentence in NFR-3 is better. Measure it when FR-4.6's triggers are
+implemented (box C1), not before.
+
+### Q2 — scope when FR-4.3 fires. **Neither narrowing. The gate's scope is the closure, and self-review is reported rather than excluded.**
+
+The two candidates the numbers named were *exclusions* — 27.8% our own review records, 33.3% prose —
+and E1 killed both as general rules: on `anthropics/skills` prose was **worse** at 60.1%, so
+"exclude prose" is a self-review convenience that would blind the tool on a real artifact, and
+"exclude our own records" does not generalise off this repository at all. An exclusion that only
+helps when the target is us is not a scope definition; it is a way of passing our own gate.
+
+So the gate's scope is **P9's**: the closure. 1,214 of 2,940 records, and the rest are reported as
+what they are — candidates outside the reviewed set, with their count, which is `Closure.unreachable`'s
+own argument one layer up. **AC-10 is then not "resolve 2,940"; it is "resolve the closure and state
+the remainder".** That is a scope definition that reads the same on this repository and on a target.
+
+**What would make this wrong:** if resolving the 1,214 shows the closure's own instruction-layer
+share is itself dominated by prose citation — the four-hop `TASKS → BRIEF → test` chain M5 measured
+and reverted a fix for — then the closure is not a small enough unit either, and the answer is
+FR-3.15's reading question rather than any boundary. That is measurable at box F2 and not before.
+
+### Q3 — §7 versus the code. **The PRD moves, in two places, and `catalog_version` is renamed.**
+
+`match_excerpt` is in the shipped record, in the golden, and in G-3's redaction path; §7 omitting it
+is an omission in the document, not a field to delete. And `catalog_version` has been wrong for half
+the records it describes since M2 — a surface record carries the kinds file's version, a structural
+record the rule file's, a pattern record the *pack's* — with the correction raised in
+`.claude/TASKS_M2.md` and never taken. Freezing the contract while leaving the name false is
+freezing a known defect; the rename is `ruleset_version`, and it lands with the freeze or the freeze
+is not one.
+
+**What would make this wrong:** a rename touches every artifact golden and every consumer, so if the
+blast radius turns out to reach M9's renderer contract before M9 exists, the honest move is to freeze
+the *shape* now and schedule the rename as its own change with the goldens regenerated in one commit.
+Decide that when the diff is in front of you, not here.
+
+### Q4 — which command requires the acknowledgement. **Every Phase 3 command, not `verify`.**
+
+FR-2.2's words are *"before reading artifact content"*, and `sweep`, `surfaces` and `structure` are
+the commands that read content. Hanging the requirement on `verify` gates the wrong moment: a run
+that reads every file and never calls `verify` is exactly the skip FR-2.2 exists to stop, and it
+would still succeed. That is D2's sentence — a skipped Phase 2 and a performed one must produce
+different output — failing at the only point where it is cheap to check.
+
+The cost is real and is the reason this was a question: four commands learn that `run.json` has an
+acknowledgement entry. It is paid once, in `cli.py`, where the workspace is already resolved and
+where the other cross-command concerns already live — not in each source module, which would make
+every candidate source import a gate and break P11 in the direction that matters.
+
+**What would make this wrong:** if the acknowledgement check in `cli.py` grows past "is this entry
+present", it has become a second gate living in the argument parser, and it belongs in `verify.py`
+with `cli.py` calling it. Watch for that at box D1.
