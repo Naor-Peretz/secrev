@@ -6,9 +6,13 @@ the shipped tool, and nothing in `src/secrev/` may depend on it.
 ## Design notes worth knowing
 
 **No node, and no `jq`.** Six hooks shelled out to `jq` until TASK-007; they read stdin JSON
-through `hooks/lib/hook_input.py` now, and the two that emitted an `ask` payload use
-`hooks/lib/hook_ask.py` — three since M4, when `commit-review.sh` joined them to put the
-staged set in front of the owner at every commit. `STACK.md` §2 had recorded jq as removed, in the past tense, the whole
+through `hooks/lib/hook_input.py` now. `hooks/lib/hook_ask.py` emits an `ask` payload and
+has exactly one caller left since H-10 — `commit-review.sh`, which puts the staged set in
+front of the owner at every commit. `hooks/lib/hook_note.py` is the third member of that
+family and the one the `Write`/`Edit` guards use: it emits the `systemMessage` the protocol
+shows a user on a *permitted* call, which exists because a PreToolUse hook that exits 0 has
+its stderr discarded — so `echo … >&2; exit 0`, the obvious spelling of "warn but allow",
+warns nobody. `STACK.md` §2 had recorded jq as removed, in the past tense, the whole
 time. The router that suggests skills is `hooks/skill_activation.py`, not
 a TypeScript hook run through `npx tsx`. The `skill-rules.json` format is
 unchanged from the TypeScript implementation it replaces, so rules are portable;
@@ -40,13 +44,25 @@ and that applies here too: this list is case-sensitive, enumerated, and will not
 cover a path it has not heard of. It reduces blast radius. It is not a boundary,
 and it should not be argued about as though it were.
 
-**Guards block, or ask, deliberately.**
+**The `Write`/`Edit` guards report. Only `Bash` is refused, and only commit asks.**
+Owner decision, 2026-11-29; STACK.md §8 H-10 carries it and what replaces the
+checks it removes.
 
-- `self-application-guard.sh` **blocks** (exit 2). STACK.md §2.1 is a public
-  claim about the codebase; there is no judgment call to delegate.
-- `scope-guard.sh` and `spec-guard.sh` **ask** (`permissionDecision: "ask"`).
-  Both cover decisions the specification says must be raised, not resolved
-  (BRIEF §8) — so they put the call in front of a human rather than guessing.
+- `scope-guard.sh`, `spec-guard.sh` and `self-application-guard.sh` **report**
+  (`systemMessage`, exit 0). The first two asked and the third blocked, and the
+  reason all three changed is the same: installed that way, the project could
+  not be developed. A dialog on every write to `.claude/`, another on every edit
+  to a binding document, several per file per session — so the only way to work
+  was to remove the harness, and a control that gets uninstalled protects
+  nothing.
+- Each keeps **one** refusal, and it is not about the write: a missing library,
+  an unreadable payload, a note that cannot be emitted. That is the guard saying
+  it cannot speak, and `exit 2` is the only way it is heard (H-1).
+- `bash-guard.sh` still **refuses** `Bash` against a protected path. Write and
+  Edit are watched by guards that can read the content; a shell command is not.
+- `commit-review.sh` still **asks**, once per `git commit`, with the whole staged
+  set. One look at thirty hunks rather than thirty looks at one hunk each — and
+  one dialog per commit is not what made the tool unusable.
 
 ## The gate is not part of this directory
 
@@ -69,7 +85,8 @@ full again. Enabled by `git config core.hooksPath .githooks`, which is repo-loca
 ├── disabled/            # agents kept but not scanned; see its README
 ├── commands/            # /check, /milestone, /commit, /pr
 ├── hooks/               # 12 sh hooks + the Python skill router
-│   └── lib/             # hook_input, hook_ask, paths, git_safe, syspy — shared, policy-free
+│   └── lib/             # hook_input, hook_ask, hook_note, paths,
+│                        #   git_safe, syspy — shared, policy-free
 └── skills/              # 9 skills + skill-rules.json
 ```
 

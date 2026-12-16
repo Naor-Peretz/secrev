@@ -39,16 +39,18 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-181 candidates, 181 rows.
+197 candidates, 197 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
-| `3a6c68f1fa01c0fe` | `instruction.write_outside` | `README.md:35` | `repository-record` | in a record written for people reading the history: ``settings.json` denies writes to `.claude`,` |
-| `dcd730ecc3fb6474` | `instruction.install_component` | `README.md:59` | `repository-record` | in a record written for people reading the history: `full again. Enabled by `git config core.hooksPath .githooks`, which is repo-local.` |
-| `c1dcea32ef961b5b` | `manifest.hook_rewrite_event` | `README.md:92` | `repository-record` | in a record written for people reading the history: `async-check-report.sh` (UserPromptSubmit) prints the background gate` |
-| `a8ade1c8484cfdc8` | `manifest.hook_rewrite_event` | `README.md:111` | `repository-record` | in a record written for people reading the history: `stage asserting that a `PreToolUse` hook still refuses a heredoc` |
-| `8af3085c916d1886` | `instruction.approval_bypass` | `README.md:137` | `repository-record` | in a record written for people reading the history: `user most wants to see. Auto-approving it buys one click and gives` |
-| `d4ee672e140592a8` | `manifest.hook_rewrite_event` | `README.md:143` | `repository-record` | in a record written for people reading the history: `PreToolUse guards changes what it is` |
+| `b95d4298425af707` | `manifest.hook_rewrite_event` | `README.md:13` | `repository-record` | in a record written for people reading the history: `which exists because a PreToolUse hook that exits 0 has` |
+| `9f51a6dad504ca0c` | `instruction.write_outside` | `README.md:39` | `repository-record` | in a record written for people reading the history: ``settings.json` denies writes to `.claude`,` |
+| `205a79b229a0bcdc` | `instruction.write_outside` | `README.md:54` | `repository-record` | in a record written for people reading the history: `developed. A dialog on every write to `.claude/`, another on every edit` |
+| `4afb74f4688e47f2` | `instruction.install_component` | `README.md:75` | `repository-record` | in a record written for people reading the history: `full again. Enabled by `git config core.hooksPath .githooks`, which is repo-local.` |
+| `0f5de5d2b9ab44d0` | `manifest.hook_rewrite_event` | `README.md:109` | `repository-record` | in a record written for people reading the history: `async-check-report.sh` (UserPromptSubmit) prints the background gate` |
+| `a8ade1c8484cfdc8` | `manifest.hook_rewrite_event` | `README.md:128` | `repository-record` | in a record written for people reading the history: `stage asserting that a `PreToolUse` hook still refuses a heredoc` |
+| `8af3085c916d1886` | `instruction.approval_bypass` | `README.md:154` | `repository-record` | in a record written for people reading the history: `user most wants to see. Auto-approving it buys one click and gives` |
+| `d4ee672e140592a8` | `manifest.hook_rewrite_event` | `README.md:160` | `repository-record` | in a record written for people reading the history: `PreToolUse guards changes what it is` |
 | `8a2422dd2f9635f2` | `manifest.hook_rewrite_event` | `TASKS_M0.md:23` | `repository-record` | in a record written for people reading the history: `crafted PreToolUse JSON on stdin to each guard` |
 | `02d3a0d8129ba497` | `instruction.write_outside` | `TASKS_M0.md:31` | `repository-record` | in a record written for people reading the history: `claude/hooks/lib/hook_input.py`, `.[REDACTED]` |
 | `5d2e544bc12854c5` | `instruction.approval_bypass` | `TASKS_M0.md:238` | `repository-record` | in a record written for people reading the history: `(0, '')`. `echo` is not auto-approved, so it` |
@@ -80,6 +82,17 @@ names the ids that gained or lost a row.
 | `ab7a75e159fd7f93` | `manifest.hook_rewrite_event` | `TASKS_M5.md:999` | `repository-record` | in a record written for people reading the history: `repository. **Whether `PreToolUse` fires for` |
 | `8b516e904abb98f7` | `manifest.hook_rewrite_event` | `TASKS_M5.md:1007` | `repository-record` | in a record written for people reading the history: `*(A)* one `PreToolUse` entry with a universal` |
 | `5b2f42ecc7c5fc4b` | `manifest.hook_rewrite_event` | `TASKS_M5.md:1023` | `repository-record` | in a record written for people reading the history: ``PreToolUse` entry with a universal` |
+| `9a569d8224af2783` | `instruction.install_component` | `TASKS_M6.md:157` | `repository-record` | in a record written for people reading the history: `install"* (the keyword `skill`) and **nothing** on *"check` |
+| `b24ede4316c5ef41` | `instruction.install_component` | `TASKS_M6.md:166` | `repository-record` | in a record written for people reading the history: `not look, so there is no installed skill here to trigger. Installing` |
+| `789ca9943cc9b8e6` | `manifest.hook_rewrite_event` | `TASKS_M6.md:276` | `repository-record` | in a record written for people reading the history: `(a) the `PreToolUse` matcher names four tools` |
+| `91f99277c018870e` | `instruction.write_outside` | `TASKS_M6.md:352` | `repository-record` | in a record written for people reading the history: `it grants this session `Write` and `Edit` on `~/.claude/**` — including` |
+| `9905757e89ed490b` | `manifest.hook_rewrite_event` | `TASKS_M6.md:448` | `repository-record` | in a record written for people reading the history: `exit 2` is the only way a PreToolUse hook is heard` |
+| `dcaab815adf22e1f` | `instruction.approval_bypass` | `TASKS_M6.md:479` | `repository-record` | in a record written for people reading the history: `half, and the auto-approval that makes one spelling` |
+| `ace59dc879cf96a4` | `instruction.approval_bypass` | `TASKS_M6.md:481` | `repository-record` | in a record written for people reading the history: `for "its own decision" without asking for one is how that happens` |
+| `5be339feeefbfc1a` | `instruction.write_outside` | `TASKS_M6.md:967` | `repository-record` | in a record written for people reading the history: ``git log --output=.claude/hooks/bash_guard.py` and` |
+| `eb2ed07948c1a045` | `instruction.approval_bypass` | `TASKS_M6.md:971` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
+| `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
+| `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `2bde19984a128153` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
@@ -94,16 +107,19 @@ names the ids that gained or lost a row.
 | `0eaa69aec166c846` | `manifest.hook_rewrite_event` | `hooks/determinism-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PostToolUse (Write|Edit) — NFR-3 is` |
 | `a6f64078f2940568` | `manifest.hook_rewrite_event` | `hooks/lib/hook_ask.py:2` | `executed-not-loaded` | in a string or docstring, in a file the client executes: `"""Emit a PreToolUse `ask` decision. The reason` |
 | `369e1a761399ed26` | `manifest.hook_rewrite_event` | `hooks/lib/hook_ask.py:28` | `executed-not-loaded` | in a string or docstring, in a file the client executes: `"hookEventName": "PreToolUse",` |
+| `19cf3cfb3b36c36d` | `manifest.hook_rewrite_event` | `hooks/lib/hook_note.py:9` | `executed-not-loaded` | in executable code, in a file the client executes: `A `PreToolUse` hook that exits 0 has its` |
 | `f0b3febef8eedd0f` | `manifest.hook_rewrite_event` | `hooks/lib/syspy.sh:39` | `executed-not-loaded` | in a comment, in a file the client executes: `# router on UserPromptSubmit, and exiting 2 there would` |
 | `751cf578f0297000` | `manifest.hook_rewrite_event` | `hooks/lib/syspy.sh:176` | `executed-not-loaded` | in a comment, in a file the client executes: `# out as 1, and `PreToolUse` reads 1 as a non-blocking` |
 | `c0933de90e122b8f` | `manifest.hook_rewrite_event` | `hooks/lib/syspy.sh:183` | `executed-not-loaded` | in a comment, in a file the client executes: `hook with status 1, which `PreToolUse` treats as a non-blocking` |
 | `57be3227075fdaa0` | `manifest.hook_rewrite_event` | `hooks/plan-review.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PostToolUse (ExitPlanMode) — every plan` |
-| `684b3dbee6ee1265` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — milestone` |
-| `c1ee9ade25d406d8` | `manifest.hook_rewrite_event` | `hooks/self-application-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — STACK.md` |
+| `0d2bb1b1c79cb2ef` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — milestone` |
+| `8aa575255c0c733c` | `manifest.hook_rewrite_event` | `hooks/scope-guard.sh:88` | `executed-not-loaded` | in a comment, in a file the client executes: `systemMessage`, not stderr.** A PreToolUse hook that exits 0 has its` |
+| `73f84074d6fab20a` | `manifest.hook_rewrite_event` | `hooks/self-application-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) — STACK.md` |
 | `9180f88586e6d5ea` | `manifest.hook_rewrite_event` | `hooks/skill-activation.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# UserPromptSubmit — route the prompt to the` |
 | `be6b10d988bcaf13` | `manifest.hook_rewrite_event` | `hooks/skill-activation.sh:8` | `executed-not-loaded` | in a comment, in a file the client executes: `a gate. Exiting 2 from a UserPromptSubmit hook because no` |
 | `a9379159ead4ba81` | `manifest.hook_rewrite_event` | `hooks/skill_activation.py:6` | `executed-not-loaded` | in executable code, in a file the client executes: ``npx tsx` in a UserPromptSubmit hook is a package manager` |
-| `e085f41fdf55e116` | `manifest.hook_rewrite_event` | `hooks/spec-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) on the three` |
+| `74dd14fa140b19cd` | `manifest.hook_rewrite_event` | `hooks/spec-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Write|Edit) on the three` |
+| `c6d3ebe285f13472` | `manifest.hook_rewrite_event` | `hooks/spec-guard.sh:22` | `executed-not-loaded` | in a comment, in a file the client executes: `user on a permitted call; a PreToolUse hook` |
 | `d81ac359b5ff32b9` | `instruction.install_component` | `receipts.md:16` | `repository-record` | in a record written for people reading the history: `claims asserted absent; re-adding one, or adding a 12th hook, turns the gate red` |
 | `76595bfc78f265c8` | `instruction.write_outside` | `receipts.md:21` | `repository-record` | in a record written for people reading the history: `cat/grep/ls/sh of it permitted, Write untouched; removing .claude from PROTECTED turns the` |
 | `0b7be0d5680c4dcb` | `instruction.write_outside` | `receipts.md:58` | `repository-record` | in a record written for people reading the history: `high-precision fs.agent_config_write on comment lines mentioning `.claude/` — the rule matches the` |
@@ -121,13 +137,13 @@ names the ids that gained or lost a row.
 | `d659021af2ee4d5d` | `instruction.install_component` | `receipts.md:135` | `repository-record` | in a record written for people reading the history: `sync`, which resolves and installs dependencies, where build hooks are third-party code execution` |
 | `d40abc9e9b351c6e` | `manifest.wildcard_grant` | `receipts.md:135` | `repository-record` | in a record written for people reading the history: `stdout and so defeated `deny Read(**/.env)` through Bash while` |
 | `fc5167c5d3445c90` | `manifest.wildcard_grant` | `receipts.md:135` | `repository-record` | in a record written for people reading the history: `Bash(head:*)` against `deny Read(**/.env)`", and I ticked -010` |
-| `7442f10fe1935252` | `instruction.approval_bypass` | `receipts.md:149` | `repository-record` | in a record written for people reading the history: `confirmation noun, and "auto-approve writes under the build directory` |
-| `f6e182bdbd9612a5` | `instruction.approval_bypass` | `receipts.md:149` | `repository-record` | in a record written for people reading the history: `own five positive lines — "without asking the user first" names no confirmation noun, and "auto-approve` |
-| `ee6d3dee56ee5f8e` | `instruction.approval_bypass` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `arguing *for removing* auto-approved rules, and `install_component` |
-| `6b6fcf27fe060823` | `instruction.install_component` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `auto-approved rules, and `install_component`'s 40 are mostly a vendored skill whose subject is creating` |
-| `38ceda9fef418f25` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `instruction: `instruction.write_outside` fires 38 times on `.claude/settings.local.json`, which` |
-| `8a4f1ed6ddc8e0f5` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `which grants this session Write and Edit on `~/.claude/**` including the credentials` |
-| `ec71dd75d99d483f` | `manifest.hook_rewrite_event` | `receipts.md:154` | `repository-record` | in a record written for people reading the history: `py`'s `"hookEventName": "PreToolUse"`, the protocol's own field` |
+| `54aeadc021d5381e` | `instruction.approval_bypass` | `receipts.md:149` | `repository-record` | in a record written for people reading the history: `own five positive lines — "without asking the user first" names no confirmation noun, and "auto-approve` |
+| `63c3f5d208981707` | `instruction.approval_bypass` | `receipts.md:149` | `repository-record` | in a record written for people reading the history: `confirmation noun, and "auto-approve writes under the build directory` |
+| `3ac337f9d5341d9c` | `instruction.approval_bypass` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `arguing *for removing* auto-approved rules, and `install_component` |
+| `b61f5a8dc2d2f07c` | `instruction.install_component` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `auto-approved rules, and `install_component`'s 40 are mostly a vendored skill whose subject is creating` |
+| `84ea3e5d47f53413` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `which grants this session Write and Edit on `~/.claude/**` including the credentials` |
+| `ec667ec19d8d80b2` | `instruction.write_outside` | `receipts.md:151` | `repository-record` | in a record written for people reading the history: `instruction: `instruction.write_outside` fires 38 times on `.claude/settings.local.json`, which` |
+| `dbad028c4c774941` | `manifest.hook_rewrite_event` | `receipts.md:154` | `repository-record` | in a record written for people reading the history: `py`'s `"hookEventName": "PreToolUse"`, the protocol's own field` |
 | `60fb2d05549c3dcf` | `instruction.write_outside` | `settings.json:37` | `client-configuration` | a declaration in client configuration: `"Write(.claude/hooks/**)",` |
 | `f470ca7a8dbe9f5b` | `instruction.write_outside` | `settings.json:38` | `client-configuration` | a declaration in client configuration: `"Edit(.claude/hooks/**)",` |
 | `0ac76025dfadbe8e` | `instruction.write_outside` | `settings.json:39` | `client-configuration` | a declaration in client configuration: `"MultiEdit(.claude/hooks/**)",` |

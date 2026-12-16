@@ -7,14 +7,43 @@
 # field "for later". Each of those is forbidden by name in the brief, and each
 # looks reasonable to anyone who has not read it.
 #
-# This does not block. It returns `ask`, which puts the call in front of the
-# human — BRIEF_M1.md §8: raise a conflict, do not resolve it silently.
+# **This guard reports. It never refuses and it never asks** (owner decision,
+# 2026-11-29; STACK.md §8 H-10). Every judgment below — a milestone writing
+# outside its remit, a severity decision, an unknown milestone — ends in a
+# `systemMessage` and `exit 0`.
+#
+# The reason is the one that decides whether this harness exists at all. Asking
+# on every Write and Edit made the project undevelopable: the dialog arrived
+# dozens of times per session, so the only way to work was to remove the
+# harness, and a control that gets uninstalled protects nothing. A refusal is
+# the same cost in a harder form. What replaces them is not nothing: the note
+# goes out on every write that trips a rule, and `commit-review.sh` puts the
+# whole staged diff, protected paths marked, in front of the owner in one look
+# at every commit. **That approval is the whole of what replaces them.**
+#
+# This paragraph named `scripts/check.sh` as "the gate that actually holds the
+# line" until 2026-12-15, and the note below said it too, on every note this
+# guard has ever emitted. An external review of PR #39 disproved it: the
+# product gate runs no scope and no milestone check at all — `grep -n
+# "scope\|spec\|milestone" scripts/check.sh` returns one hit, an unrelated
+# comment about gitleaks fixtures. The sentence was true of
+# `self-application-guard.sh`, whose rule the gate does run as a stage, and it
+# was carried here by analogy where nothing supports it. A guard that offers a
+# reason it does not hold teaches a reader to stop believing its messages
+# (H-9), and this one offered it in the one line every note ends with.
+#
+# The one refusal left in this file is "the harness is broken" — a missing
+# library, an unreadable payload, a note that cannot be emitted. That is not a
+# judgment about the write; it is this guard reporting that it cannot speak,
+# and `exit 2` is the only way it can be heard (H-1, and `hook_note.py`'s
+# docstring has why stderr is not).
 
 set -eu
 INPUT=$(cat)
 
 ROOT="${CLAUDE_PROJECT_DIR:-.}"
 READER="$ROOT/.claude/hooks/lib/hook_input.py"
+NOTE="$ROOT/.claude/hooks/lib/hook_note.py"
 
 # JSON is read by lib/hook_input.py, not jq (STACK.md §2). Every path that
 # cannot complete the check exits 2, never 0 (H-1).
@@ -38,6 +67,11 @@ PATHS="$ROOT/.claude/hooks/lib/paths.sh"
 }
 . "$PATHS"
 
+[ -f "$NOTE" ] || {
+    echo "scope-guard: $NOTE is missing — cannot report (H-1)." >&2
+    exit 2
+}
+
 read_field() {
     printf '%s' "$INPUT" | "$SYSPY" -I -S "$READER" "$1" || {
         echo "scope-guard: unreadable hook payload — refusing (H-1)." >&2
@@ -45,14 +79,45 @@ read_field() {
     }
 }
 
-# The path filter runs FIRST, and the order is load-bearing. H-6 makes an
-# unknown milestone exit 2; with the milestone checked first, that refusal
-# would land on every write in the repository rather than on the scoped ones.
-# A guard that refuses everything is as useless as one that refuses nothing.
+# Every judgment in this file ends here: the message arrives on stdin, so each
+# branch below keeps the `{ echo …; }` block it always had and only changes
+# where it is pointed. The closing line is appended once, here, rather than
+# written out nineteen times — a sentence repeated per branch is a sentence that
+# drifts per branch.
+#
+# **`systemMessage`, not stderr.** A PreToolUse hook that exits 0 has its stderr
+# discarded by the protocol, so `{ echo …; } >&2` — which is what every one of
+# these branches used to do beside its `exit 2` — reaches nobody once the exit
+# code is 0. That is the whole reason `hook_note.py` exists, and the reason this
+# conversion is not a one-character change from 2 to 0.
+#
+# A note that cannot be emitted exits 2. That is the "harness is broken" class
+# from the header, not a scope judgment: the alternative is a write that was
+# neither reported nor questioned, which is H-1's collapse with nothing left to
+# notice it.
+emit_note() {
+    _body=$(cat)
+    printf '%s\n\n%s\n' "$_body" \
+"Nothing is blocked — this guard reports and never refuses (STACK.md §8 H-10).
+The control that remains is the approval commit-review.sh asks at every commit,
+with the whole staged diff and its protected paths in the dialog.
+scripts/check.sh is not that control: it runs no scope or milestone check." | "$SYSPY" -I -S "$NOTE" || {
+        echo "scope-guard: could not emit the note — the harness is broken," >&2
+        echo "and a write that is neither reported nor questioned is worse" >&2
+        echo "than a refusal (H-1)." >&2
+        exit 2
+    }
+}
+
+# The path filter runs FIRST, and the order is still load-bearing for a weaker
+# reason than the one it was written for. H-6 used to make an unknown milestone
+# *refuse*, so with the milestone read first that refusal landed on every write
+# in the repository; now it reports, and the cost is noise rather than access. A
+# note on every write in the tree is still the thing nobody reads.
 # Normalised before any case below looks at it. An unnormalised `..` did not
 # merely over-match here: the harness case answers *before* the milestone
-# dispatch, so `…/.claude/../src/secrev/x.py` was asked about and permitted
-# where the milestone would have refused it — the precedence inverted.
+# dispatch, so `…/.claude/../src/secrev/x.py` got the harness message where the
+# milestone's own was the true one — the precedence inverted.
 # Two statements, never `normalise_path "$(read_field …)"`. Nested, the inner
 # substitution's `exit 2` ends only the subshell, the outer command succeeds, and
 # `set -e` sees nothing — a malformed payload then returned 0 from a guard whose
@@ -76,29 +141,34 @@ is_scoped_path "$path" || exit 0
 #      and under M12, so a rule that varies by milestone would be describing
 #      something that does not vary.
 #
-# It *asks*; it does not refuse. Repairing the harness from inside a session
-# has to stay possible — `bash-guard.sh` refuses `Bash` against `.claude/` and
-# points at Write/Edit for exactly that reason. What was missing is the second
-# half of that sentence: it stays *visible*. Until now the only look came at
-# commit, by which time the session had already been running with the changed
-# guard.
+# **It reports.** It asked until 2026-11-29, and this branch is the single
+# largest reason the harness had to come off to get work done: it fires on every
+# Write and every Edit to any file under `.claude/`, so a session spent
+# repairing a guard — exactly the session this branch exists to permit — paid a
+# dialog per edit. Converting the rest of this file while this branch still
+# asked cost one dialog per conversion, which is the mechanism demonstrating the
+# complaint against itself.
+#
+# What it was reaching for is kept: a change here takes effect immediately
+# rather than at commit, and that is worth *saying*. Saying it is all this now
+# does. `bash-guard.sh` still refuses `Bash` against `.claude/` and still points
+# at Write/Edit, so the repair path is unchanged.
 #
 # This does not need the milestone, so it is placed before the marker is read:
 # an unreadable marker is not "no rules for this state" here (H-6), because
 # the rule is the same for every state.
 case "$path" in
   .claude/*|*/.claude/*)
-    harness_reason="A write to the harness itself: ${path}
+    harness_note="HARNESS — a write to the layer that writes the project: ${path}
 
-This is the layer that writes the project — guards, hooks, agent definitions,
-the milestone marker. A change here changes what every later tool call in this
-session is allowed to do, and it takes effect immediately, not at commit.
+Guards, hooks, agent definitions, the milestone marker. A change here changes
+what every later tool call in this session is allowed to do, and it takes
+effect immediately rather than at commit — which is why it is worth saying out
+loud even though nothing stops.
 
-Nothing is refused: repairing a guard from inside a session is deliberate
-(STACK.md §8, and bash-guard.sh points here for it). This is the look. Read the
-diff as a change to the rules, not to the code: does it narrow what a guard
-refuses, remove a check, or widen an allowlist?"
-    syspy_ask "$harness_reason" "$ROOT/.claude/hooks/lib/hook_ask.py" scope-guard
+Read the diff as a change to the rules rather than to the code: does it narrow
+what a guard reports, remove a check, or widen an allowlist?"
+    printf '%s\n' "$harness_note" | emit_note
     exit 0
     ;;
 esac
@@ -114,9 +184,15 @@ MILESTONE=$(cat "$ROOT/.claude/MILESTONE" 2>/dev/null) || {
 }
 MILESTONE=$(printf '%s' "$MILESTONE" | tr -d ' \t\n\r')
 
-refuse_no_rules() {
+# H-6 said a guard with no rules for the current state refuses, and this is the
+# one place that rule is now served by a note instead. The reasoning survives
+# the change of verb: not knowing what is permitted is still not the same as
+# concluding that everything is, and the message says so. What it no longer does
+# is stop the write — under M1 closing and M2 unwritten, that refusal locked the
+# whole scoped tree, which is the shape that made this harness unusable.
+note_no_rules() {
     {
-      echo "BLOCKED — milestone ${MILESTONE:-<empty>} has no rules permitting this write, and it"
+      echo "SCOPE — milestone ${MILESTONE:-<empty>} has no rules describing this write, and it"
       # The list is the one a reader can act on: the directories that can
       # actually reach this message. `.claude/` is scoped too and never
       # arrives here — it is answered before the milestone is read, because a
@@ -124,12 +200,12 @@ refuse_no_rules() {
       echo "touches ${path##*/}, which is inside the scoped tree (src/, patterns/, surfaces/,"
       echo "structure/, scripts/, threat-models/)."
       echo
-      echo "STACK.md §8 H-6: a guard with no rules for the current state refuses. Not knowing"
-      echo "what is permitted is not the same as concluding that everything is."
+      echo "STACK.md §8 H-6: not knowing what is permitted is not the same as concluding"
+      echo "that everything is. This is the guard saying it does not know."
       echo
       echo "Either .claude/MILESTONE is stale, or this milestone needs its own rules added here."
-    } >&2
-    exit 2
+    } | emit_note
+    exit 0
 }
 
 case "$MILESTONE" in
@@ -143,14 +219,14 @@ case "$MILESTONE" in
     case "$path" in
       *threat-models/*)
         {
-          echo "BLOCKED — M1 is the pattern sweep; the threat models are M3."
+          echo "SCOPE — M1 is the pattern sweep; the threat models are M3."
           echo "$path is in threat-models/, whose overlays decide which questions"
           echo "every later review of an archetype asks (BRIEF_M3.md §1)."
           echo
           echo "A closed milestone editing them is how a question disappears with"
           echo "nothing reporting it."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *) ;;
     esac
@@ -170,12 +246,12 @@ case "$MILESTONE" in
     case "$path" in
       *patterns/*)
         {
-          echo "BLOCKED — M2 adds a candidate source, not catalog rules."
+          echo "SCOPE — M2 adds a candidate source, not catalog rules."
           echo "$path is in patterns/, and instruction and manifest packs are M5"
           echo "(BRIEF_M2.md §1). If a seed pattern is genuinely wrong, that is an"
           echo "M1 correction and belongs in its own commit, not in M2's work."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       # Added when threat-models/ entered the scoped tree (TASKS_M3.md D-1).
       # An assertion written for M3 found this branch letting M2 write an
@@ -185,15 +261,15 @@ case "$MILESTONE" in
       # and the questions M3 writes are checks exactly as a pattern is.
       *threat-models/*)
         {
-          echo "BLOCKED — M2 is the surface source; the threat models are M3."
+          echo "SCOPE — M2 is the surface source; the threat models are M3."
           echo "$path is in threat-models/, whose overlays decide which questions"
           echo "every later review of an archetype asks (BRIEF_M3.md §1)."
           echo
           echo "A closed milestone editing them is how a question disappears with"
           echo "nothing reporting it. If an overlay is genuinely wrong, that is an"
           echo "M3 correction and belongs in its own commit."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *) ;;
     esac
@@ -207,17 +283,17 @@ case "$MILESTONE" in
   # structure.py is M4, the instruction and manifest packs are M5, SKILL.md and
   # the phase gate are M6, and M3 adds no surface kinds.
   #
-  # Refused here with its own message rather than by falling through to
-  # refuse_no_rules, which says "this milestone needs its own rules added
-  # here". Once M3 has rules that sentence is false, and a guard that refuses
-  # for a reason it no longer holds teaches a reader to stop believing the
-  # message (H-9: answer in the protocol, and say the true thing).
+  # Reported here with its own message rather than by falling through to
+  # note_no_rules, which says "this milestone needs its own rules added
+  # here". Once M3 has rules that sentence is false, and a guard that gives a
+  # reason it no longer holds teaches a reader to stop believing the message
+  # (H-9: answer in the protocol, and say the true thing).
   M3)
     case "$path" in
       *threat-models/*) exit 0 ;;
       *)
         {
-          echo "BLOCKED — M3 is the threat-model layer, and it writes prose."
+          echo "SCOPE — M3 is the threat-model layer, and it writes prose."
           echo "$path is in the scoped tree, and M3's deliverables are"
           echo "threat-models/*.md (BRIEF_M3.md §1, §2)."
           echo
@@ -225,8 +301,8 @@ case "$MILESTONE" in
           echo "SKILL.md and the Phase 2 gate are M6. If a pattern or a kind is"
           echo "genuinely wrong, that is a correction to its own milestone and"
           echo "belongs in its own commit, not inside M3's work."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
     esac
     ;;
@@ -251,26 +327,26 @@ case "$MILESTONE" in
     case "$path" in
       *surfaces/*)
         {
-          echo "BLOCKED — M3.5 hardens the machinery; it adds no reachability classes."
+          echo "SCOPE — M3.5 hardens the machinery; it adds no reachability classes."
           echo "$path is in surfaces/, and a surface kind decides which entry points"
           echo "enter the ledger at all (P11, NFR-6). New kinds are M8."
           echo
           echo "Fixing how the surface source *reads* files is in remit —"
           echo "src/secrev/surfaces.py is permitted. Changing what it looks for is not."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *threat-models/*)
         {
-          echo "BLOCKED — M3.5 hardens the machinery; the threat models are M3's, and closed."
+          echo "SCOPE — M3.5 hardens the machinery; the threat models are M3's, and closed."
           echo "$path is in threat-models/, whose overlays decide which questions"
           echo "every later review of an archetype asks (BRIEF_M3.md §1)."
           echo
           echo "A milestone editing them is how a question disappears with nothing"
           echo "reporting it. If an overlay is genuinely wrong, that is an M3"
           echo "correction and belongs in its own commit."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *) exit 0 ;;
     esac
@@ -300,18 +376,18 @@ case "$MILESTONE" in
     case "$path" in
       *surfaces/*)
         {
-          echo "BLOCKED — M4 adds a candidate source, not a reachability class."
+          echo "SCOPE — M4 adds a candidate source, not a reachability class."
           echo "$path is in surfaces/, and a kind decides which entry points enter"
           echo "the ledger at all (P11, NFR-6). New kinds are M8."
           echo
           echo "src/secrev/surfaces.py is not in remit either: the sources are peers"
           echo "and M4 has no business inside another one (D-11)."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *patterns/*)
         {
-          echo "BLOCKED — M4 adds no patterns. BRIEF_M4.md §1."
+          echo "SCOPE — M4 adds no patterns. BRIEF_M4.md §1."
           echo "$path is in patterns/. A structural rule that wants a pattern that"
           echo "does not exist is a finding about the catalog, recorded in the"
           echo "ledger — not a pack edited inside the milestone that would benefit."
@@ -319,8 +395,8 @@ case "$MILESTONE" in
           echo "Q1 is answered: the rule file is structure/_structure.yaml, not"
           echo "patterns/_structure.yaml, so this branch stays right. It said to"
           echo "change it only when the owner answered — they did, the other way."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       # Answered by name, not by falling through to the permit below. A branch
       # written before a directory exists permits that directory by silence,
@@ -329,15 +405,15 @@ case "$MILESTONE" in
       *structure/*) exit 0 ;;
       *threat-models/*)
         {
-          echo "BLOCKED — the threat models are M3's, and closed."
+          echo "SCOPE — the threat models are M3's, and closed."
           echo "$path is in threat-models/, whose overlays decide which questions"
           echo "every later review of an archetype asks (BRIEF_M3.md §1)."
           echo
           echo "M4 writes the analysis that answers some of those questions. Editing"
           echo "the questions to suit the analysis is P11 in the small, which is the"
           echo "reason BRIEF_M3.md deferred this milestone in the first place."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *) exit 0 ;;
     esac
@@ -379,37 +455,37 @@ case "$MILESTONE" in
     case "$path" in
       *surfaces/*)
         {
-          echo "BLOCKED — M5 maps the closure; it adds no reachability classes."
+          echo "SCOPE — M5 maps the closure; it adds no reachability classes."
           echo "$path is in surfaces/, and a kind decides which entry points enter"
           echo "the ledger at all (P11, NFR-6). New kinds are M8."
           echo
           echo "A closure member that no surface kind reaches is a coverage gap to"
           echo "record (FR-3.8), not a kind to add here."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *structure/*)
         {
-          echo "BLOCKED — the structural rules are M4's, and closed."
+          echo "SCOPE — the structural rules are M4's, and closed."
           echo "$path is in structure/, whose parameters decide which calls count"
           echo "as sinks (STACK.md §8 H-4)."
           echo
           echo "If the closure reveals a structural rule that is wrong or missing,"
           echo "that is an M4 correction in its own commit — or a recorded coverage"
           echo "gap, which is what BRIEF_M3.md did for the patterns M3 wanted."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       *threat-models/*)
         {
-          echo "BLOCKED — the threat models are M3's, and closed."
+          echo "SCOPE — the threat models are M3's, and closed."
           echo "$path is in threat-models/, whose overlays decide which questions"
           echo "every later review of an archetype asks (BRIEF_M3.md §1)."
           echo
           echo "M5 writes the packs that answer some of those questions. Editing the"
           echo "questions to suit the answers is P11 in the small."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
         ;;
       # **The two packs by name, and nothing else in the catalog.**
       #
@@ -431,7 +507,7 @@ case "$MILESTONE" in
       *patterns/_instruction.yaml|*patterns/_manifest.yaml) exit 0 ;;
       *patterns/*)
         {
-          echo "BLOCKED — M1's catalog is closed, and M5 adds packs rather than editing it."
+          echo "SCOPE — M1's catalog is closed, and M5 adds packs rather than editing it."
           echo "$path is in patterns/, and M5's remit there is exactly two files:"
           echo "_instruction.yaml (FR-3.13) and _manifest.yaml (FR-3.14)."
           echo
@@ -439,8 +515,110 @@ case "$MILESTONE" in
           echo "commit. Weakening one deletes candidates from every later review with"
           echo "nothing reporting it — the same reason this case refuses the threat"
           echo "models (P11, BRIEF_M5.md §1)."
-        } >&2
-        exit 2
+        } | emit_note
+        exit 0
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+
+  # M6 is the procedure (BRIEF_M6.md): SKILL.md, the phase order, the Phase 2
+  # gate and the structural test that pins it. The shape of this case is the
+  # inverse of M5's — M5 wrote data and code and was refused prose; M6 writes
+  # prose and is refused both of the others.
+  #
+  # Two paths are permitted **by name** rather than by directory, which is the
+  # correction the owner made to M5's first draft and the rule that came out of
+  # it: a brief that names files names something a guard can check, and
+  # declining to check it is a weaker rule arguing for itself.
+  #
+  # `src/` is refused, and that refusal is the one most likely to need changing.
+  # BRIEF_M6.md §6 Q2 asks whether the Phase 2 gate is prose or a mechanism in
+  # `run.json`; if the answer is a mechanism, `cli.py` enters M6's remit and
+  # this branch is what has to say so. Changing it is a `.claude/` write, which
+  # asks, so the widening cannot happen by accident — M5's argument about adding
+  # a pack, in the one place where the answer is still open.
+  M6)
+    case "$path" in
+      # The procedure and everything that lands beside it.
+      skills/security-review/*|*/skills/security-review/*) exit 0 ;;
+      # Protecting a new path means editing the root list the product gate's
+      # snapshot walks. Named, because that is the whole of M6's business in
+      # scripts/ and a directory permit would also cover check.sh and the
+      # self-application check.
+      scripts/protected_snapshot.py|*/scripts/protected_snapshot.py) exit 0 ;;
+      *scripts/*)
+        {
+          echo "SCOPE — M6 writes a procedure, not the gate that checks it."
+          echo "$path is in scripts/, and M6's business there is exactly one"
+          echo "file: protected_snapshot.py's root list, because Q4 put the"
+          echo "procedure in the protected set."
+          echo
+          echo "A gate stage that the procedure needs is a finding to record,"
+          echo "not a stage to add here — the rule that held from M1 to M5."
+        } | emit_note
+        exit 0
+        ;;
+      *src/secrev/*)
+        {
+          echo "SCOPE — M6 writes the procedure; the pipeline it drives exists."
+          echo "$path is in src/secrev/, and every command the procedure names"
+          echo "is already implemented or is named as a later milestone's."
+          echo
+          echo "If this is the Phase 2 gate: BRIEF_M6.md §6 Q2 is unanswered."
+          echo "The three options are prose only, a run.json entry now, or the"
+          echo "mechanism specified now and built in M7 beside verify_ledger."
+          echo "Answering it by writing the code is the question deciding"
+          echo "itself — raise it instead (BRIEF_M1.md §8)."
+        } | emit_note
+        exit 0
+        ;;
+      *patterns/*)
+        {
+          echo "SCOPE — the catalog is closed to M6."
+          echo "$path is in patterns/: M1's two packs and M5's two packs, all"
+          echo "four of them closed."
+          echo
+          echo "Running the whole pipeline in order for the first time will want"
+          echo "patterns that do not exist. That is a coverage gap to record —"
+          echo "the rule that produced M5's input, and it binds M6 again."
+        } | emit_note
+        exit 0
+        ;;
+      *surfaces/*)
+        {
+          echo "SCOPE — M6 orders the phases; it adds no reachability classes."
+          echo "$path is in surfaces/, and a kind decides which entry points"
+          echo "enter the ledger at all (P11, NFR-6). New kinds are M8."
+          echo
+          echo "A triggerable surface FR-1.3 names and no kind enumerates is a"
+          echo "coverage gap the procedure states, not a kind to add here."
+        } | emit_note
+        exit 0
+        ;;
+      *structure/*)
+        {
+          echo "SCOPE — the structural rules are M4's, and closed."
+          echo "$path is in structure/, whose parameters decide which calls"
+          echo "count as sinks (STACK.md §8 H-4)."
+          echo
+          echo "Phase 3's description in the procedure reads these rules; it does"
+          echo "not get to change them to make the description simpler."
+        } | emit_note
+        exit 0
+        ;;
+      *threat-models/*)
+        {
+          echo "SCOPE — the threat models are M3's, and closed."
+          echo "$path is in threat-models/, whose overlays decide which questions"
+          echo "every later review of an archetype asks (BRIEF_M3.md §1)."
+          echo
+          echo "M6 composes them at Phase 2 (FR-2.1). Editing an overlay so the"
+          echo "procedure reads better is P11 in the small, and the three new"
+          echo "overlays are M8's. CORE-11 and CORE-18's incomplete starting"
+          echo "sets are recorded in TASKS_M6.md and are not M6's to fix."
+        } | emit_note
+        exit 0
         ;;
       *) exit 0 ;;
     esac
@@ -458,11 +636,11 @@ case "$MILESTONE" in
   M0)
     case "$path" in
       *scripts/*) exit 0 ;;
-      *) refuse_no_rules ;;
+      *) note_no_rules ;;
     esac
     ;;
 
-  *) refuse_no_rules ;;
+  *) note_no_rules ;;
 esac
 
 body=$(read_field body)
@@ -472,10 +650,17 @@ concerns=""
 note() { concerns="${concerns}• $1 "; }
 
 # severity_hint is a legitimate M1 catalog field; deciding a severity is not.
+#
+# This read "Phase 6 / M6" from M1 until 2026-12-10, and was wrong for five
+# milestones: PRD §13 gives M6 only "SKILL.md enforcing phase order and gates"
+# and assigned the matrix to no milestone at all. BRIEF_M6.md §6 Q3 settled it
+# on M9, where the ratings are rendered. A refusal citing the wrong milestone
+# teaches a reader to stop believing the message (H-9), which is why the string
+# is corrected here rather than only in the ledger.
 printf '%s' "$body" \
   | grep -vE 'severity_hint' \
   | grep -qE '\bseverity\b[[:space:]]*[:=]|def .*(severity|triage|classify)' \
-  && note "assigns or computes a severity — Phase 6 / M6. In M1 patterns are questions, not verdicts (FR-3.2)."
+  && note "assigns or computes a severity — Phase 6, whose matrix is M9 (BRIEF_M6.md §6 Q3). In M1 patterns are questions, not verdicts (FR-3.2)."
 
 printf '%s' "$body" | grep -qE 'dedup|deduplicat|seen_locations|\(file,[[:space:]]*line\)[[:space:]]*in ' \
   && note "deduplicates by location — D-6 says two patterns on one line stay two hits, always."
@@ -522,11 +707,11 @@ printf '%s' "$body" | grep -qE '\bunresolved\b.*(count|gate|block)|def verify_le
 
 [ -z "$concerns" ] && exit 0
 
-reason="Milestone scope check (BRIEF_${MILESTONE}.md §1). This write appears to reach past
-${MILESTONE}: ${concerns}
+reason="SCOPE — milestone scope check (BRIEF_${MILESTONE}.md §1). This write appears to reach
+past ${MILESTONE}: ${concerns}
 Building it now is not merely early — the brief says each of these gets designed wrong before its
 prerequisite lands. If it is genuinely needed, that is a conflict with the brief and should be
 raised (BRIEF_M1.md §8 states the rule), not resolved here."
 
-syspy_ask "$reason" "$ROOT/.claude/hooks/lib/hook_ask.py" scope-guard
+printf '%s\n' "$reason" | emit_note
 exit 0

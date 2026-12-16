@@ -32,6 +32,20 @@
 # that the pin is the one a clean install produces. Take the PR as notice that
 # the block has drifted, do the regeneration above, and close it.
 #
+# The two files are installed TOGETHER, and a package pinned in both must
+# agree. `deps_audit.py` audits the pinned toolchains by passing `-r dev.txt
+# -r audit.txt` in one invocation, so a disagreement is not a stale pin but a
+# `ResolutionImpossible`, and the stage exits 2 — "could not check", never
+# "nothing found" (H-1). Regenerating this block alone is therefore not always
+# enough: on 2026-12-10 a clean resolution here produced `packaging==26.4`
+# against `dev.txt`'s `26.3` and the audit could not run at all. The overlap is
+# small and worth knowing rather than rediscovering — `packaging`, `Pygments`
+# and `typing_extensions` — so when a regeneration moves one of those three,
+# regenerate the other file from ITS direct pins too and take the version a
+# clean install produces, rather than holding one file back to match the other.
+# Holding it back is the cheaper edit and it makes both files lie about being a
+# clean resolution, which is the one property pinning them buys.
+#
 # `pip freeze` is the source of the versions, not of the text. This block is
 # sorted case-insensitively ignoring `-` and `_`, and spells each name as PyPI
 # does; `pip freeze` prints the dist-info spelling (`pip_api`) and sorts its own
@@ -46,26 +60,26 @@ pip-licenses==5.5.5
 # Transitive, pinned so the resolution is reproducible rather than merely
 # constrained. Generated from a working environment with `pip freeze`.
 boolean.py==5.0
-CacheControl==0.14.4
-certifi==2026.10.19
-charset-normalizer==3.5.2
-cyclonedx-python-lib==11.12.0
+CacheControl==0.15.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+cyclonedx-python-lib==11.14.0
 defusedxml==0.7.1
-filelock==4.2.4
-idna==3.20
+filelock==4.4.2
+idna==3.21
 license-expression==30.4.4
-markdown-it-py==4.2.0
+markdown-it-py==4.3.0
 mdurl==0.1.2
-msgpack==1.2.3
+msgpack==1.2.4
 packageurl-python==0.17.6
-packaging==26.3
+packaging==26.4
 pip-api==0.0.35
 pip-requirements-parser==32.0.1
-platformdirs==4.13.5
-prettytable==3.18.0
+platformdirs==4.14.10
+prettytable==3.19.0
 Pygments==2.21.0
 pyparsing==3.3.3
-py-serializable==2.1.0
+py-serializable==2.2.0
 requests==2.34.2
 rich==15.0.0
 sortedcontainers==2.4.0
@@ -73,4 +87,4 @@ tomli==2.5.0
 tomli_w==1.2.0
 typing_extensions==4.16.0
 urllib3==2.8.0
-wcwidth==0.9.3
+wcwidth==0.9.6

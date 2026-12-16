@@ -112,6 +112,15 @@ REFUSE = 2
 # stops firing while every run still reports success. The owner placed the file
 # in a directory of its own (BRIEF_M4.md §6 Q1) rather than under patterns/,
 # which is what makes a separate entry here necessary at all.
+# `skills/security-review` joined in M6, in the change that created the
+# directory, and is the second two-segment entry. The procedure is tool input in
+# the sense that matters most: `SKILL.md` carries the phase order and the Phase 2
+# gate, so an unreviewed edit removes a check from every later review while every
+# run still reports success — H-4's argument one level above the data it already
+# makes it about. Two segments because a bare `skills` would match
+# `tests/fixtures/skills/quiet/SKILL.md`, and the real path is known; this is
+# `tests/golden`'s reasoning, not a new one. The directory rather than the file,
+# so M9's templates and references land inside something already protected.
 PROTECTED = (
     "src",
     "patterns",
@@ -120,6 +129,7 @@ PROTECTED = (
     "scripts",
     "threat-models",
     "tests/golden",
+    "skills/security-review",
     r"\.claude",
 )
 
@@ -135,13 +145,265 @@ PROTECTED_DISPLAY = ", ".join(name.replace("\\", "") + "/" for name in PROTECTED
 # does not close it. See the KNOWN LIMIT above.
 PROTECTED_RE = re.compile(r"(?:^|[^\w.-])(" + "|".join(PROTECTED) + r")(?:/|$)")
 
-# Read-only commands. `find` is deliberately absent: it carries -delete and
-# -exec, so admitting it re-creates the shape H-2 forbids, and permitting it
-# "minus those flags" would be a denylist over flags. Open question 3.
+# Read-only commands. `find` is deliberately absent, and **the reason it is
+# absent changed on 2026-12-15**: it used to be that admitting it "minus -delete
+# and -exec" would be a denylist over flags, and READ_FLAGS below is the
+# allowlist that objection asked for, so that argument no longer keeps it out
+# (H-9). What keeps it out now is narrower and still true — `-exec` runs a
+# program, so `find` is read-only only in the sense `rg --pre` turned out to be,
+# and nothing in this project's workflow needs it. Open question 3.
 READ_ONLY = frozenset({"cat", "grep", "egrep", "fgrep", "head", "tail", "wc", "ls", "rg"})
 
-# `git` is not the unit of trust; these two subcommands are.
+# `git` is not the unit of trust; these five subcommands are.
 READ_ONLY_GIT = frozenset({"diff", "log", "show", "status", "blame"})
+
+# **Every command in READ_ONLY is read-only because of what it *is* — and that
+# was false of four of them.** An external review of PR #39 found it, and it was
+# measured against the live `evaluate` on 2026-12-15: six spellings permitted,
+# `git diff --output=src/secrev/x.py` and `rg --pre ./evil.sh x
+# src/secrev/cli.py` among them. `git diff`, `git log` and `git show` all take
+# `--output=<path>` and write it — truncating whatever was there, verified in a
+# throwaway repository — and `rg` takes `--pre <cmd>` and `--pre-glob`, which run
+# the program named, on every file matched.
+#
+# The sharpest spelling needs no operator and raises no dialog:
+# `git log --output=.claude/hooks/bash_guard.py` overwrites this file, because
+# `Bash(git log:*)` is in settings.json's `allow` and the `ask` rules on
+# `.claude/hooks/**` name Write, Edit and MultiEdit and never Bash. One command,
+# H-2, H-3 and H-4 defeated together. It is worse than the KNOWN LIMIT above,
+# which is about a glob or a variable defeating a test over spellings: here the
+# spelling is in plain sight and the category is simply wrong.
+#
+# So the flags are enumerated, exactly as STAGE_FLAGS enumerates staging's.
+# Refusing `--output` and `--pre` by name was the cheaper repair and is the
+# polarity this file exists to refuse (P3) — `find` sits outside READ_ONLY on
+# that same argument. A command with no entry in this table is refused rather
+# than trusted (H-1): a name added to READ_ONLY arrives with its flags, or it
+# does not arrive.
+#
+# **Checked on every read-only command, whether or not a protected path is
+# named** — STAGE_FLAGS' own argument arriving a second time. `git log
+# --output=$HOME/.ssh/authorized_keys` mentions nothing protected, so a check
+# confined to the protected branch would have closed the demonstrated spelling
+# and left the class open.
+_CAT_FLAGS = frozenset(
+    {
+        "-n", "-b", "-s", "-E", "-T", "-v", "-A", "-e", "-t",
+        "--number", "--number-nonblank", "--squeeze-blank", "--show-all",
+        "--show-ends", "--show-tabs", "--show-nonprinting",
+    }
+)  # fmt: skip
+
+_GREP_FLAGS = frozenset(
+    {
+        "-n", "-H", "-h", "-i", "-v", "-c", "-l", "-L", "-o", "-q", "-r", "-R",
+        "-E", "-F", "-G", "-P", "-w", "-x", "-s", "-a", "-z", "-Z", "-e", "-f",
+        "-m", "-A", "-B", "-C", "-b", "-d", "-D", "-I", "-U", "-y",
+        "--line-number", "--no-filename", "--with-filename", "--ignore-case",
+        "--invert-match", "--count", "--files-with-matches",
+        "--files-without-match", "--only-matching", "--quiet", "--silent",
+        "--recursive", "--dereference-recursive", "--extended-regexp",
+        "--fixed-strings", "--basic-regexp", "--perl-regexp", "--word-regexp",
+        "--line-regexp", "--no-messages", "--text", "--null", "--null-data",
+        "--regexp", "--file", "--max-count", "--after-context",
+        "--before-context", "--context", "--byte-offset", "--binary-files",
+        "--color", "--colour", "--include", "--exclude", "--exclude-dir",
+        "--exclude-from", "--group-separator", "--no-group-separator",
+        "--label", "--initial-tab", "--devices", "--directories", "--binary",
+    }
+)  # fmt: skip
+
+_HEAD_TAIL_FLAGS = frozenset(
+    {
+        "-n", "-c", "-q", "-v", "-z",
+        "--lines", "--bytes", "--quiet", "--silent", "--verbose",
+        "--zero-terminated",
+    }
+)  # fmt: skip
+
+_WC_FLAGS = frozenset(
+    {
+        "-l", "-w", "-c", "-m", "-L",
+        "--lines", "--words", "--bytes", "--chars", "--max-line-length",
+        "--files0-from",
+    }
+)  # fmt: skip
+
+_LS_FLAGS = frozenset(
+    {
+        "-l", "-a", "-A", "-h", "-R", "-t", "-r", "-S", "-1", "-d", "-F", "-i",
+        "-n", "-p", "-c", "-u", "-U", "-X", "-G", "-o", "-g", "-s", "-k", "-m",
+        "-x", "-C", "-b", "-q", "-Q", "-N", "-v", "-Z", "-f",
+        "--all", "--almost-all", "--human-readable", "--recursive",
+        "--reverse", "--sort", "--time", "--time-style", "--color", "--colour",
+        "--classify", "--directory", "--format", "--inode",
+        "--numeric-uid-gid", "--indicator-style", "--literal", "--quote-name",
+        "--size", "--group-directories-first", "--full-time", "--si",
+        "--dereference", "--hide", "--ignore", "--width",
+    }
+)  # fmt: skip
+
+# `--pre` and `--pre-glob` are the two absences this table exists for. So is
+# `--hostname-bin`, which names a program `rg` runs for `--hyperlink-format`.
+_RG_FLAGS = frozenset(
+    {
+        "-n", "-N", "-i", "-s", "-S", "-w", "-x", "-v", "-c", "-l", "-L", "-F",
+        "-e", "-g", "-t", "-T", "-A", "-B", "-C", "-u", "-U", "-o", "-p", "-q",
+        "-z", "-a", "-H", "-I", "-h", "-m", "-M", "-r", "-f", "-j", "-0", "-b",
+        "-E", "-d",
+        "--line-number", "--no-line-number", "--column", "--no-column",
+        "--ignore-case", "--case-sensitive", "--smart-case", "--word-regexp",
+        "--line-regexp", "--invert-match", "--count", "--count-matches",
+        "--files-with-matches", "--files-without-match", "--files",
+        "--fixed-strings", "--regexp", "--glob", "--iglob",
+        "--glob-case-insensitive", "--type", "--type-not", "--type-add",
+        "--type-list", "--after-context", "--before-context", "--context",
+        "--context-separator", "--unrestricted", "--follow", "--only-matching",
+        "--pretty", "--quiet", "--search-zip", "--text", "--with-filename",
+        "--no-filename", "--no-ignore", "--no-ignore-vcs", "--no-ignore-dot",
+        "--no-ignore-parent", "--no-ignore-global", "--hidden", "--max-count",
+        "--max-filesize", "--max-depth", "--maxdepth", "--replace", "--color",
+        "--colors", "--heading", "--no-heading", "--sort", "--sortr",
+        "--stats", "--vimgrep", "--json", "--null", "--null-data",
+        "--multiline", "--multiline-dotall", "--pcre2", "--engine",
+        "--encoding", "--binary", "--byte-offset", "--crlf", "--mmap",
+        "--no-mmap", "--one-file-system", "--path-separator", "--trim",
+        "--ignore-file", "--ignore-file-case-insensitive",
+        "--field-context-separator", "--field-match-separator",
+        "--include-zero", "--no-require-git", "--no-unicode", "--passthru",
+        "--block-buffered", "--line-buffered", "--no-messages", "--no-config",
+        "--threads", "--dfa-size-limit", "--regex-size-limit",
+        "--auto-hybrid-regex", "--line-terminator", "--no-context-separator",
+    }
+)  # fmt: skip
+
+# One table for all five read-only subcommands rather than five: the union is
+# what a reader has to check against anyway, and a flag `git log` does not know
+# is git's own usage error rather than a write. `--output` is the absence this
+# exists for; `--ext-diff` is a second, because it turns on an external diff
+# driver, so `--no-ext-diff` is here and its opposite is not.
+_GIT_READ_FLAGS = frozenset(
+    {
+        "-p", "-s", "-u", "-n", "-M", "-C", "-B", "-D", "-R", "-w", "-b", "-W",
+        "-z", "-L", "-S", "-G", "-O", "-U", "-l", "-g", "-i", "-E", "-F", "-P",
+        "-c", "-m", "-r", "-t", "-1", "-2", "-3", "-a", "-v",
+        "--patch", "--no-patch", "--stat", "--numstat", "--shortstat",
+        "--dirstat", "--summary", "--compact-summary", "--name-only",
+        "--name-status", "--raw", "--oneline", "--graph", "--decorate",
+        "--no-decorate", "--pretty", "--format", "--abbrev-commit",
+        "--no-abbrev-commit", "--abbrev", "--color", "--no-color",
+        "--color-words", "--word-diff", "--word-diff-regex", "--unified",
+        "--function-context", "--src-prefix", "--dst-prefix", "--no-prefix",
+        "--cached", "--staged", "--merge-base", "--no-index", "--reverse",
+        "--follow", "--all", "--branches", "--tags", "--remotes",
+        "--first-parent", "--merges", "--no-merges", "--min-parents",
+        "--max-parents", "--since", "--until", "--after", "--before",
+        "--author", "--committer", "--grep", "--grep-reflog", "--all-match",
+        "--invert-grep", "--regexp-ignore-case", "--basic-regexp",
+        "--extended-regexp", "--fixed-strings", "--perl-regexp",
+        "--max-count", "--skip", "--date", "--date-order",
+        "--author-date-order", "--topo-order", "--no-walk", "--do-walk",
+        "--relative", "--no-relative", "--text", "--ignore-all-space",
+        "--ignore-space-change", "--ignore-space-at-eol",
+        "--ignore-blank-lines", "--ignore-cr-at-eol", "--find-renames",
+        "--find-copies", "--find-copies-harder", "--no-renames",
+        "--rename-empty", "--diff-filter", "--pickaxe-all", "--pickaxe-regex",
+        "--diff-algorithm", "--anchored", "--exit-code", "--quiet",
+        "--binary", "--full-index", "--histogram", "--patience", "--minimal",
+        "--indent-heuristic", "--inter-hunk-context", "--line-prefix",
+        "--output-indicator-new", "--output-indicator-old",
+        "--output-indicator-context", "--porcelain", "--short", "--long",
+        "--branch", "--show-stash", "--ahead-behind", "--untracked-files",
+        "--ignored", "--ignore-submodules", "--submodule", "--stat-width",
+        "--stat-name-width", "--stat-count", "--left-right", "--cherry-pick",
+        "--cherry-mark", "--boundary", "--simplify-by-decoration",
+        "--full-history", "--ancestry-path", "--children", "--parents",
+        "--remove-empty", "--sparse", "--dense", "--walk-reflogs", "--reflog",
+        "--single-worktree", "--show-signature", "--notes", "--no-notes",
+        "--root", "--encoding", "--no-ext-diff", "--no-textconv",
+        "--numbered", "--line-porcelain", "--incremental",
+    }
+)  # fmt: skip
+
+READ_FLAGS: dict[str, frozenset[str]] = {
+    "cat": _CAT_FLAGS,
+    "grep": _GREP_FLAGS,
+    "egrep": _GREP_FLAGS,
+    "fgrep": _GREP_FLAGS,
+    "head": _HEAD_TAIL_FLAGS,
+    "tail": _HEAD_TAIL_FLAGS,
+    "wc": _WC_FLAGS,
+    "ls": _LS_FLAGS,
+    "rg": _RG_FLAGS,
+    "git diff": _GIT_READ_FLAGS,
+    "git log": _GIT_READ_FLAGS,
+    "git show": _GIT_READ_FLAGS,
+    "git status": _GIT_READ_FLAGS,
+    "git blame": _GIT_READ_FLAGS,
+}
+
+# **A short flag that takes a value may carry it attached, and then the rest of
+# the token is the value and not more flags.** Round 2 of the review of PR #39
+# found it on 2026-12-16: `flag_names` read every short token as a cluster, so
+# `rg -g'*.py'` was parsed as `-g -* -. -p -y` and refused as `rg -*` — a flag
+# that does not exist, which is H-9 in the message itself. Measured against the
+# live `evaluate`, all five spellings the review listed were refused
+# (`rg -g'*.py'`, `rg -tpy`, `git log -Sfoo`, `git log -G're'`,
+# `git diff -O<file>`), and the probe found two more of the same class the review
+# did not list: `tail -n+5` as `tail -+`, and `grep -f<file>` as `grep -p`.
+# Repo-wide, since the check runs with or without a protected path.
+#
+# So this table names, per command, the short flags whose value may be attached.
+# The scan stops at the first one it reaches — **after** testing it against the
+# allowlist, so a value-taking flag that is not allowlisted is still refused and
+# still named accurately. It cannot widen what writes: for a flag that genuinely
+# takes a value, the characters after it are that value, and `rg -g--pre=x` asks
+# for a glob named `--pre=x` rather than running anything. The risk runs the
+# other way — declaring a flag value-taking when it is not would stop the scan
+# early and skip the rest of a real cluster — so these are the flags each command
+# documents as value-taking, and no more.
+#
+# `ls`'s three are value-taking and are deliberately **not** in `_LS_FLAGS`, so
+# `ls -Ifoo` refuses naming `-I`: a read-only flag missing from an allowlist is
+# the reviewer's own non-blocking class (git's `--check`, `--color-moved` and
+# `--show-pulls` are the same), since the refusal names a flag that exists and
+# the message stays true.
+_GREP_VALUE_FLAGS = frozenset({"-e", "-f", "-m", "-A", "-B", "-C", "-d", "-D"})  # fmt: skip
+_HEAD_TAIL_VALUE_FLAGS = frozenset({"-n", "-c"})
+_LS_VALUE_FLAGS = frozenset({"-I", "-T", "-w"})
+_RG_VALUE_FLAGS = frozenset(
+    {
+        "-A", "-B", "-C", "-E", "-M", "-T", "-e", "-f", "-g", "-j", "-m", "-r",
+        "-t",
+    }
+)  # fmt: skip
+_GIT_READ_VALUE_FLAGS = frozenset(
+    {
+        "-B", "-C", "-G", "-L", "-M", "-O", "-S", "-U", "-l", "-n",
+    }
+)  # fmt: skip
+
+# Every key of READ_FLAGS appears here, `cat` and `wc` with an empty set because
+# neither has a short flag that takes a value at all. An empty set and a missing
+# key are different answers and the guard treats them as such: the first says
+# nobody can attach a value, the second says nobody has looked, and a missing key
+# reinstates the cluster bug for that one command in silence (H-1).
+READ_VALUE_FLAGS: dict[str, frozenset[str]] = {
+    "cat": frozenset(),
+    "grep": _GREP_VALUE_FLAGS,
+    "egrep": _GREP_VALUE_FLAGS,
+    "fgrep": _GREP_VALUE_FLAGS,
+    "head": _HEAD_TAIL_VALUE_FLAGS,
+    "tail": _HEAD_TAIL_VALUE_FLAGS,
+    "wc": frozenset(),
+    "ls": _LS_VALUE_FLAGS,
+    "rg": _RG_VALUE_FLAGS,
+    "git diff": _GIT_READ_VALUE_FLAGS,
+    "git log": _GIT_READ_VALUE_FLAGS,
+    "git show": _GIT_READ_VALUE_FLAGS,
+    "git status": _GIT_READ_VALUE_FLAGS,
+    "git blame": _GIT_READ_VALUE_FLAGS,
+}
 
 # Staging, admitted by owner decision on 2026-09-22 — its own category, not an
 # entry in READ_ONLY_GIT, because it is not read-only and a list whose name is
@@ -218,9 +480,29 @@ COMMAND_AND_SUBCOMMAND = 2
 # punctuation at all. Banning the operators refuses both without depending on
 # which of them happens to look dangerous.
 #
-# The cost is real and is asserted, not hidden: `cat src/x.py | grep foo` is a
-# read-only pipeline and is now refused. Reading a protected file takes one
-# command, or the Read tool.
+# **One exception, added 2026-11-29: a pipeline whose every segment reads.**
+# `cat src/x.py | grep foo` was refused until then, and the cost was not
+# theoretical — reading protected files through pipelines is most of what a
+# session does against this tree, and the refusal arrived several times an hour
+# while nothing it prevented was ever attempted.
+#
+# It is sound for the reason the general ban is not. The argument above is that
+# segment-checking holds "only while every command is classified by what it
+# *is*; the execute category classifies by what it *runs*". So the exception
+# admits exactly the category classified by what it is: every segment must be
+# `is_read_only`, and `is_execute` and `is_stage` segments are not admitted at
+# any position. A redirect, a `;`, an `&&`, a subshell or a substitution
+# anywhere in the line disqualifies it — the only operator token permitted is a
+# bare `|`, so `||` and `>` and `2>` each fall straight through to the ban.
+# `tee` is not read-only, so `ls | tee src/x.py` is still refused.
+#
+# **This paragraph ended "and nothing in READ_ONLY can write without an operator
+# this rule already rejects" until 2026-12-15, and that sentence was false the
+# day it was written.** `git --output=` and `rg --pre` both do exactly that, with
+# no operator at all — READ_FLAGS above carries the measurements. The claim is
+# true again now, and only because of that table, so it is stated as a
+# dependency rather than as a property of the set: a read-only command can write
+# past this rule the moment one of them carries an unenumerated flag.
 SUBSTITUTION = ("$(", "`", "${")
 
 # shlex's default punctuation set. Any token made only of these is an operator.
@@ -263,6 +545,28 @@ def is_read_only(tokens: list[str]) -> bool:
     if command == "git":
         return len(tokens) > 1 and tokens[1] in READ_ONLY_GIT
     return command in READ_ONLY
+
+
+def _operator_tokens(tokens: list[str]) -> list[str]:
+    return [t for t in tokens if t.strip() and all(c in OPERATOR_CHARS for c in t)]
+
+
+def is_read_only_pipeline(tokens: list[str]) -> bool:
+    """A `|` chain in which every segment is itself an allowlisted read.
+
+    Classified by what each command *is*, never by what it runs, which is the
+    property the general operator ban exists to protect and the reason this
+    narrow exception does not reopen it. `||`, `&`, `;` and every redirect
+    arrive as their own operator token and are not a bare `|`, so one test
+    rejects all of them without enumerating any.
+    """
+    ops = _operator_tokens(tokens)
+    if not ops or any(op != "|" for op in ops):
+        return False
+    parts = segments(tokens)
+    if len(parts) < 2:
+        return False
+    return all(part and is_read_only(part) for part in parts)
 
 
 def is_stage(tokens: list[str]) -> bool:
@@ -330,6 +634,103 @@ def _staging_refusal(tokens: list[str]) -> str | None:
     return None
 
 
+def read_only_key(segment: list[str]) -> tuple[str, list[str]]:
+    """A read-only segment's key in READ_FLAGS, and its arguments.
+
+    `git` is two words because `git` is not the unit of trust — READ_ONLY_GIT
+    already says the subcommand is — and because `git add`'s flags are
+    STAGE_FLAGS' business rather than this table's. The arguments come back
+    with it so that no caller has to remember which of the two was skipped.
+    """
+    command = segment[0].rsplit("/", 1)[-1]
+    if command == "git":
+        return f"git {segment[1]}", segment[2:]
+    return command, segment[1:]
+
+
+def flag_names(word: str, allowed: frozenset[str], attached: frozenset[str]) -> list[str]:
+    """Every flag one token spells. Empty when the token is not a flag.
+
+    `word` rather than `token`: ruff's S105 reads `token == "-"` as a hardcoded
+    credential comparison, and `_syntax_refusal` already renamed a variable for
+    the same reason rather than silencing the rule with a `noqa`.
+
+    Four spellings, because a flag allowlist that only understands one of them
+    is defeated by typing another:
+
+    - `--name=value` is one long flag; the value never reaches the test.
+    - `-rn` and `-la` cluster several short flags in one token, so each
+      character is a flag in its own right. A character that is *not* in
+      `allowed` is still returned, which is what makes the cluster refusable.
+    - `-n5`, `-m3`, `-U2` attach a numeric value to the flag before it, and a
+      bare `-20` is `head`'s and `git log`'s count rather than a flag at all.
+      The digits stop the scan only when what precedes them is allowed, so
+      `-X9` is still read as `-X` and `-9` and refused on the `-X`.
+    - `-g'*.py'`, `-Sfoo`, `-n+5` attach a value that is **not** digits, and
+      reading those as a cluster is what produced `-*`, `-f` and `-+` — flags
+      nobody passed, in a refusal message (H-9). `attached` names the flags
+      whose value may be attached, and the scan stops at the first of them.
+
+    The stop comes **after** the flag is recorded, so a value-taking flag
+    outside `allowed` is still returned and still refused by its real name;
+    only what follows it is treated as a value.
+    """
+    if not word.startswith("-") or word == "-":
+        return []
+    if word.startswith("--"):
+        return [word.split("=", 1)[0]]
+    body = word[1:]
+    if body.isdigit():
+        return []
+    names: list[str] = []
+    for char in body:
+        if char.isdigit() and names and names[-1] in allowed:
+            break
+        name = "-" + char
+        names.append(name)
+        if name in attached:
+            break
+    return names
+
+
+def _read_flag_refusal(tokens: list[str]) -> str | None:
+    """A read-only command carrying a flag outside its allowlist.
+
+    Every segment is examined, not only the first, for the reason
+    `_staging_refusal` examines every segment: `true && git log --output=x`
+    names no protected path and reaches no other check.
+    """
+    for segment in segments(tokens):
+        if not segment or not is_read_only(segment):
+            continue
+        key, arguments = read_only_key(segment)
+        allowed = READ_FLAGS.get(key)
+        if allowed is None:
+            # A name in READ_ONLY with no flags enumerated. Refusing is the
+            # only honest answer: the category claims the command cannot write,
+            # and this table is the whole of what establishes that (H-1).
+            return f"`{key}` is read-only by name but has no flag allowlist, so it is unchecked"
+        attached = READ_VALUE_FLAGS.get(key)
+        if attached is None:
+            # Same answer for the same reason: with no attached-value set this
+            # command's clusters are parsed character by character again, which
+            # is the round-2 finding, and the refusal would name a flag nobody
+            # passed. A static assertion in attack.py holds the two tables to
+            # one key set, so this path is unreachable in a checked tree.
+            return f"`{key}` has no attached-value set, so its flag clusters cannot be read"
+        for argument in arguments:
+            if argument == "--":
+                break
+            for name in flag_names(argument, allowed, attached):
+                if name not in allowed:
+                    return (
+                        f"`{key} {name}` — a read-only command carries only allowlisted "
+                        "flags, because several of them write or execute with the right "
+                        "one (`git --output=` writes a file, `rg --pre` runs one)"
+                    )
+    return None
+
+
 def is_execute(tokens: list[str]) -> bool:
     """Running an existing script, as opposed to writing one.
 
@@ -365,14 +766,39 @@ def _syntax_refusal(command: str, tokens: list[str]) -> str | None:
         return "a newline separates commands — this guard answers about one command"
     if any(marker in command for marker in SUBSTITUTION):
         return "command substitution — the guard cannot establish what runs"
-    for token in tokens:
-        if not token.strip():
-            continue
-        if all(char in OPERATOR_CHARS for char in token):
-            return (
-                f"shell operator {token!r} — chaining, grouping and redirection "
-                "all carry a write past the command the guard checked"
-            )
+    # Checked after the newline and substitution tests, never before them: a
+    # pipeline is only a pipeline once the line is known to hold one command
+    # list with nothing interpolated into it.
+    #
+    # A `|`-only chain that is *not* all reads gets its own refusal rather than
+    # falling through to the operator ban below, which would name `'|'` as the
+    # problem when the problem is `tee`. A guard that gives a reason it does not
+    # hold teaches a reader to stop believing the message (H-9).
+    ops = _operator_tokens(tokens)
+    if ops and all(op == "|" for op in ops):
+        if is_read_only_pipeline(tokens):
+            return None
+        offender = next(
+            (part for part in segments(tokens) if not part or not is_read_only(part)), None
+        )
+        name = offender[0] if offender else "an empty segment"
+        return (
+            f"a pipeline is permitted only when every segment reads, and {name!r} does not "
+            "— a segment is judged by what the command is, never by what it runs"
+        )
+    # A redirect or a separator is named ahead of a `|` that happens to come
+    # first in the line: in `cat x | grep y > out` the `|` is admissible on its
+    # own and the `>` is what disqualifies the line, so naming the `|` would
+    # send a reader to rewrite the half that was fine (H-9).
+    # `op` rather than `token`: ruff's S105 reads `token != "…"` as a hardcoded
+    # credential comparison, and silencing a lint with a noqa here would be the
+    # one place in this file where a rule is turned off rather than satisfied.
+    offenders = [op for op in ops if op != "|"] or ops
+    if offenders:
+        return (
+            f"shell operator {offenders[0]!r} — chaining, grouping and redirection "
+            "all carry a write past the command the guard checked"
+        )
     return None
 
 
@@ -394,10 +820,15 @@ def evaluate(command: str) -> tuple[int, str]:
         # back to substring matching when its parser fails is guessing.
         return REFUSE, "the command could not be parsed, so it could not be checked"
 
-    # Before the protected-path test, not after it: see STAGE_FLAGS.
+    # Before the protected-path test, not after it: see STAGE_FLAGS, and
+    # READ_FLAGS, which inherits the argument.
     staging = _staging_refusal(tokens)
     if staging:
         return REFUSE, staging
+
+    flags = _read_flag_refusal(tokens)
+    if flags:
+        return REFUSE, flags
 
     if not any(mentions_protected(token) for token in tokens):
         return PERMIT, ""
@@ -425,9 +856,13 @@ def main() -> int:
         "to them (BRIEF_M0.md §1). Use the Write or Edit tool for this change so "
         "the self-application and scope guards can see it.\n"
         "Reading one of these paths is unaffected — cat, grep, head, tail, wc, ls, "
-        "rg, git diff, git log — and so is staging it with git add, and running an "
-        "existing script: sh <x.sh>, python3 <x.py>. One command at a time: no `;`, "
-        "`&&`, `|`, redirect or "
+        "rg, git diff, git log — with allowlisted flags, since several of those "
+        "write or execute when given the wrong one (git --output= writes a file, "
+        "rg --pre runs one), so a refused flag is this and not the command. "
+        "Staging with git add is unaffected too, and so is running an "
+        "existing script: sh <x.sh>, python3 <x.py>. A `|` pipeline is fine while "
+        "every segment is one of those reads, so `cat <f> | grep x | head` works; "
+        "everything else is one command at a time — no `;`, `&&`, `||`, redirect or "
         "substitution beside a protected path, because each of those carries a "
         "write past the command that was checked.\n"
     )

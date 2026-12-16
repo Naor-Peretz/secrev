@@ -4,13 +4,33 @@
 # Precedence is PRD > STACK.md > brief, and a conflict between a brief and the
 # PRD usually means the PRD needs a correction — resolving it quietly destroys
 # that signal (BRIEF_M1.md §8). An edit to any of the three is therefore a
-# decision, and decisions go to the human.
+# decision.
+#
+# **It reports; it does not ask** (owner decision, 2026-11-29; STACK.md §8
+# H-10). This returned `ask` on every Write and every Edit, and working through
+# a brief is thirty edits to one document. Thirty dialogs do not make a decision
+# thirty times more considered — they make the dialog something to dismiss, and
+# then the one question that mattered arrives looking like the twenty-ninth.
+#
+# Nothing here is a question the *tool* can answer anyway. Precedence between
+# the three documents is a judgment about the content of an edit, which a reader
+# makes from the diff — and the diff is what `commit-review.sh` puts in front of
+# them at every commit, with the whole staged set at once. One look at thirty
+# hunks rather than thirty looks at one hunk each.
+#
+# **What this is not is silent.** The note goes out as a `systemMessage`, the
+# one field the protocol shows a user on a permitted call; a PreToolUse hook
+# that exits 0 has its stderr discarded, so `echo … >&2` here would reach
+# nobody. A note that cannot be emitted exits 2 — that is "the harness is
+# broken" rather than a judgment about the write, and it is the only refusal
+# left in this file.
 
 set -eu
 INPUT=$(cat)
 
 ROOT="${CLAUDE_PROJECT_DIR:-.}"
 READER="$ROOT/.claude/hooks/lib/hook_input.py"
+NOTE="$ROOT/.claude/hooks/lib/hook_note.py"
 
 # JSON is read by lib/hook_input.py, not jq (STACK.md §2). Every path that
 # cannot complete the check exits 2, never 0 (H-1).
@@ -23,6 +43,10 @@ SYSPY_LIB="$ROOT/.claude/hooks/lib/syspy.sh"
 resolve_syspy spec-guard
 [ -f "$READER" ] || {
     echo "spec-guard: $READER is missing — cannot check (H-1)." >&2
+    exit 2
+}
+[ -f "$NOTE" ] || {
+    echo "spec-guard: $NOTE is missing — cannot report (H-1)." >&2
     exit 2
 }
 
@@ -41,16 +65,23 @@ case "$path" in
   *) exit 0 ;;
 esac
 
-reason="About to edit ${doc}.
+note="SPEC — ${path##*/}: ${doc}.
 
 Precedence: a brief loses to STACK.md; STACK.md loses to the PRD on intent and wins on mechanism.
-Before writing, confirm which of these this is:
+Which of these is this edit?
   · recording a decision already taken elsewhere  → fine
   · resolving a conflict between two documents    → raise it instead; the conflict is the signal
   · relaxing an invariant to make code compile    → the code is wrong, not the document
 
 Adding a runtime dependency, changing an exit code, or weakening a determinism rule are all
-STACK.md amendments with a written reason, never local exceptions."
+STACK.md amendments with a written reason, never local exceptions.
 
-syspy_ask "$reason" "$ROOT/.claude/hooks/lib/hook_ask.py" spec-guard
+Nothing is blocked. The whole staged diff is reviewed in one look at commit."
+
+printf '%s\n' "$note" | "$SYSPY" -I -S "$NOTE" || {
+    echo "spec-guard: could not emit the note — the harness is broken, and an" >&2
+    echo "edit to a binding document that is neither reported nor questioned" >&2
+    echo "is worse than a refusal (H-1)." >&2
+    exit 2
+}
 exit 0
