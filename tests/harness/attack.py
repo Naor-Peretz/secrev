@@ -797,6 +797,94 @@ def test_the_flag_allowlist_still_permits_what_a_session_reads_with() -> None:
         assert bash(command) == PASS_THROUGH, command
 
 
+def test_a_read_only_flag_may_carry_its_value_attached() -> None:
+    """Round 2 of the review of PR #39, 2026-12-16. `flag_names` read every
+    short token as a cluster, so a flag carrying an attached value was parsed
+    character by character and refused — repo-wide, since the check runs with or
+    without a protected path, and naming a flag nobody passed (H-9):
+
+        rg -g'*.py'        ->  `rg -*`
+        rg -tpy            ->  `rg -y`
+        git log -Sfoo      ->  `git log -f`
+        git log -G're'     ->  `git log -e`
+        git diff -O<file>  ->  `git diff -/`
+
+    The last two below are the same class and were not in the review: the probe
+    that confirmed its five found them, which is the only reason they are here.
+    """
+    for command in (
+        "rg -g'*.py' foo",
+        "rg -tpy foo",
+        "git log -Sfoo",
+        "git log -G're'",
+        "git diff -O/tmp/orderfile",
+        "tail -n+5 src/secrev/cli.py",
+        "grep -fpatterns.txt src/secrev/cli.py",
+    ):
+        assert bash(command) == PASS_THROUGH, command
+
+
+def test_an_attached_value_carries_nothing_past_the_allowlist() -> None:
+    """The stop ends the token, not the command, and what it skips is a value.
+
+    `-Z` is no `rg` flag at all and is refused by its own name even in the
+    attached-value shape; `--pre` in a later token is still reached, so reading
+    `-gfoo` as a glob does not buy the segment an exemption.
+    """
+    rc, _, err = run_hook(
+        "bash-guard.sh", {"tool_name": "Bash", "tool_input": {"command": "rg -Zfoo bar"}}
+    )
+    assert rc == BLOCK
+    assert "-Z" in err
+    assert bash("rg -gfoo --pre ./evil.sh x src/secrev/cli.py") == BLOCK
+
+
+def test_a_value_taking_flag_outside_the_allowlist_is_refused_by_its_own_name() -> None:
+    """The ordering control, and the only assertion that distinguishes the fix
+    from a weakening of it. `-I` takes a value (`ls -Ipattern`) and is
+    deliberately absent from `_LS_FLAGS`, so it exercises the one sequence that
+    matters: the flag is tested against the allowlist and *then* stops the scan.
+    Were the stop first, every value-taking flag would be exempt from the table
+    it exists to pass.
+
+    Allowlisting `-I` is a fine change to make — it is read-only, and it is the
+    reviewer's own non-blocking class, alongside git's `--check`, `--color-moved`
+    and `--show-pulls` — and it must change this test with it.
+    """
+    rc, _, err = run_hook(
+        "bash-guard.sh", {"tool_name": "Bash", "tool_input": {"command": "ls -Ifoo src/secrev"}}
+    )
+    assert rc == BLOCK
+    assert "-I" in err
+
+
+def test_every_read_only_command_has_its_attached_values_enumerated() -> None:
+    """READ_VALUE_FLAGS carries a key for every key of READ_FLAGS. A missing one
+    parses that command's clusters character by character again and refuses
+    naming a flag nobody passed — the round-2 finding, for one command, in
+    silence. The guard refuses such a command at runtime; this fails the suite
+    instead, at the commit that dropped the entry.
+    """
+    source = (HOOKS / "bash_guard.py").read_text(encoding="utf-8")
+
+    def table_keys(name: str) -> set[str]:
+        match = re.search(
+            rf"^{name}: dict\[str, frozenset\[str\]\] = \{{(.*?)^\}}",
+            source,
+            re.DOTALL | re.MULTILINE,
+        )
+        assert match, f"bash_guard.py no longer declares {name}"
+        return set(re.findall(r'"([^"]+)":', match.group(1)))
+
+    allowed = table_keys("READ_FLAGS")
+    attached = table_keys("READ_VALUE_FLAGS")
+    assert allowed, "READ_FLAGS parsed as empty — that is the regex, not the table"
+    assert allowed == attached, (
+        f"only in READ_FLAGS: {sorted(allowed - attached)}; "
+        f"only in READ_VALUE_FLAGS: {sorted(attached - allowed)}"
+    )
+
+
 def test_every_read_only_command_has_its_flags_enumerated() -> None:
     """H-1 in the table's own terms: a name in READ_ONLY with no entry in
     READ_FLAGS is a command claimed to be read-only with nothing establishing

@@ -995,9 +995,13 @@ to M5, is item 27.
         adds one rather than waiting for the refusal at runtime. `rg` stayed: with an allowlist in
         place, dropping it would have been removing a tool to avoid enumerating its flags, and the
         enumeration is the thing that generalises.
-        Three spellings of a flag are understood, because an allowlist that reads only one of them
-        is defeated by typing another: `--name=value`, the clustered short form (`-rn`, `-la`), and
-        an attached numeric value (`-n5`, and a bare `-20`, which is `head`'s count and not a flag).
+        Three spellings of a flag were understood as of this fix, because an allowlist that reads
+        only one of them is defeated by typing another: `--name=value`, the clustered short form
+        (`-rn`, `-la`), and an attached numeric value (`-n5`, and a bare `-20`, which is `head`'s
+        count and not a flag). **Three was one short, and the next review round found which**: a
+        non-numeric attached value (`-g'*.py'`, `-Sfoo`, `-n+5`) was read as a cluster and refused.
+        Item 35 carries it; the sentence is left in the past tense rather than corrected in place,
+        because what this fix understood on the day is the record.
 
         **Checked on every read-only command, protected path named or not** — `STAGE_FLAGS`' own
         argument arriving a second time, and the reason the demonstrated spellings are not the whole
@@ -1101,3 +1105,78 @@ to M5, is item 27.
         what to do if it stops matching: if the guard no longer accumulates into `violation`,
         defeat whatever replaced it. That sentence is the whole reason item 29 existed — the first
         expression matched nothing for two weeks and nothing said so until a push.
+
+35. - [x] **The flag allowlist read every short token as a cluster, so a flag carrying an attached
+        value was refused — repo-wide, naming a flag nobody passed** (external review of PR #39,
+        round 2, 2026-12-16). `flag_names` understood three spellings and not the fourth: `-g'*.py'`
+        was parsed as `-g -* -. -p -y`, so an ordinary `rg -g'*.py' foo` was refused as **`rg -*`**.
+        Confirmed against the live `evaluate` before anything was changed, all five of the review's
+        spellings reproducing exactly the messages it predicted:
+
+        | spelling | refused as |
+        |---|---|
+        | `rg -g'*.py' foo` | `rg -*` |
+        | `rg -tpy foo` | `rg -y` |
+        | `git log -Sfoo` | `git log -f` |
+        | `git log -G're'` | `git log -e` |
+        | `git diff -O<file>` | `git diff -/` |
+
+        **The probe that confirmed the five found two more of the same class, and that is the part
+        worth keeping.** `tail -n+5 <f>` — `tail`'s own documented "from line 5" form — was refused
+        as `tail -+`, and `grep -f<patterns> <f>` as `grep -p`. Neither is in the review. This is the
+        shape M3.5 recorded six times and M6 has now recorded again: *the reporter's list is
+        instances, and the fix belongs to the class behind them.* The only reason these two were
+        found is that the confirmation ran ordinary reads beside the reported ones rather than only
+        the reported ones.
+
+        **Two reasons this is worse than a nuisance.** The message names a flag that does not exist,
+        which is H-9 inside the refusal itself — the reader is told their command carried `-*`. And
+        the check runs on every read-only command whether or not a protected path is named (item 32's
+        own correction), so the false refusals were **repo-wide**: `rg -g` and `git log -S` are
+        ordinary session spellings, and a guard that refuses ordinary reads is how the work moves to
+        a shell the guard never sees, which is the argument
+        `test_the_flag_allowlist_still_permits_what_a_session_reads_with` exists to carry.
+
+        **Fixed 2026-12-16 as the review asked, with `READ_VALUE_FLAGS` beside `READ_FLAGS`** — one
+        entry per key, naming the short flags whose value may be attached, and the cluster scan stops
+        at the first of them. `cat` and `wc` get an explicit empty set rather than no entry: an empty
+        set says nobody can attach a value, a missing key says nobody looked, and a missing key
+        reinstates the bug for that one command in silence, so the guard refuses on it (H-1) and
+        `test_every_read_only_command_has_its_attached_values_enumerated` fails the suite at the
+        commit that drops one instead.
+
+        **It cannot widen what writes, and the risk runs the other way.** For a flag that genuinely
+        takes a value the characters after it *are* that value — `rg -g--pre=x` asks for a glob named
+        `--pre=x` and runs nothing — and `rg -gfoo --pre ./evil.sh x` is still refused on `--pre`,
+        because the stop ends the token and not the segment. What would be dangerous is declaring a
+        flag value-taking when it is not: the scan would stop early and skip the rest of a real
+        cluster. So the sets hold only flags each command documents as value-taking, and that
+        constraint is in the table's comment rather than in this ledger alone.
+
+        **The one assertion that separates the fix from a weakening of it** is the ordering: the flag
+        is tested against the allowlist and *then* stops the scan. Reversed, every value-taking flag
+        would be exempt from the table it exists to pass, and nothing else here would notice. The
+        control is `ls -Ifoo`, which must still refuse naming `-I` — chosen because `-I` genuinely
+        takes a value and is genuinely absent from `_LS_FLAGS`, so the assertion needs no contrived
+        fixture; the test says in its own text that allowlisting `-I` is a fine change to make and
+        must change the test with it.
+
+        Measured over 31 commands through the live `evaluate`: before, ten refusals across the five
+        reported spellings, the two found, and three correct-but-incomplete git flags; after, only
+        those three. All seven controls still refuse — both `--output=` spellings, `rg --pre` in two
+        positions, `rg -Zfoo`, `git log --ext-diff`, and `cat … | tee …`. Guard assertions 191 → 195.
+
+36. - [ ] **Read-only flags missing from the allowlists, refused with accurate messages.** The
+        non-blocking half of the same review round, plus the three `ls` flags the fix above named:
+        `git diff --check`, `git diff --color-moved`, `git log --show-pulls`, and `ls -I`, `-T`,
+        `-w`. Each is read-only, each is refused today, and each refusal **names a flag that exists**
+        — which is why this is a different finding from item 35 and not a smaller copy of it:
+        incomplete and false are different states (item 3 carries that distinction, item 16 applies
+        it to prose). Deferred deliberately rather than folded in, because `ls -I` is the ordering
+        control above and allowlisting it is a change to a test as well as to a table, and because
+        the reviewer scoped it as follow-on work.
+
+        The shape of a real answer is not six more entries. It is the question item 9 keeps asking
+        in other places: nothing derives these tables from anything, so completeness is a person
+        reading `git diff --help`, and the next gap is found the same way this one was — by someone
+        typing an ordinary command and being told it carries `-*`.

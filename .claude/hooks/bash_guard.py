@@ -342,6 +342,69 @@ READ_FLAGS: dict[str, frozenset[str]] = {
     "git blame": _GIT_READ_FLAGS,
 }
 
+# **A short flag that takes a value may carry it attached, and then the rest of
+# the token is the value and not more flags.** Round 2 of the review of PR #39
+# found it on 2026-12-16: `flag_names` read every short token as a cluster, so
+# `rg -g'*.py'` was parsed as `-g -* -. -p -y` and refused as `rg -*` — a flag
+# that does not exist, which is H-9 in the message itself. Measured against the
+# live `evaluate`, all five spellings the review listed were refused
+# (`rg -g'*.py'`, `rg -tpy`, `git log -Sfoo`, `git log -G're'`,
+# `git diff -O<file>`), and the probe found two more of the same class the review
+# did not list: `tail -n+5` as `tail -+`, and `grep -f<file>` as `grep -p`.
+# Repo-wide, since the check runs with or without a protected path.
+#
+# So this table names, per command, the short flags whose value may be attached.
+# The scan stops at the first one it reaches — **after** testing it against the
+# allowlist, so a value-taking flag that is not allowlisted is still refused and
+# still named accurately. It cannot widen what writes: for a flag that genuinely
+# takes a value, the characters after it are that value, and `rg -g--pre=x` asks
+# for a glob named `--pre=x` rather than running anything. The risk runs the
+# other way — declaring a flag value-taking when it is not would stop the scan
+# early and skip the rest of a real cluster — so these are the flags each command
+# documents as value-taking, and no more.
+#
+# `ls`'s three are value-taking and are deliberately **not** in `_LS_FLAGS`, so
+# `ls -Ifoo` refuses naming `-I`: a read-only flag missing from an allowlist is
+# the reviewer's own non-blocking class (git's `--check`, `--color-moved` and
+# `--show-pulls` are the same), since the refusal names a flag that exists and
+# the message stays true.
+_GREP_VALUE_FLAGS = frozenset({"-e", "-f", "-m", "-A", "-B", "-C", "-d", "-D"})  # fmt: skip
+_HEAD_TAIL_VALUE_FLAGS = frozenset({"-n", "-c"})
+_LS_VALUE_FLAGS = frozenset({"-I", "-T", "-w"})
+_RG_VALUE_FLAGS = frozenset(
+    {
+        "-A", "-B", "-C", "-E", "-M", "-T", "-e", "-f", "-g", "-j", "-m", "-r",
+        "-t",
+    }
+)  # fmt: skip
+_GIT_READ_VALUE_FLAGS = frozenset(
+    {
+        "-B", "-C", "-G", "-L", "-M", "-O", "-S", "-U", "-l", "-n",
+    }
+)  # fmt: skip
+
+# Every key of READ_FLAGS appears here, `cat` and `wc` with an empty set because
+# neither has a short flag that takes a value at all. An empty set and a missing
+# key are different answers and the guard treats them as such: the first says
+# nobody can attach a value, the second says nobody has looked, and a missing key
+# reinstates the cluster bug for that one command in silence (H-1).
+READ_VALUE_FLAGS: dict[str, frozenset[str]] = {
+    "cat": frozenset(),
+    "grep": _GREP_VALUE_FLAGS,
+    "egrep": _GREP_VALUE_FLAGS,
+    "fgrep": _GREP_VALUE_FLAGS,
+    "head": _HEAD_TAIL_VALUE_FLAGS,
+    "tail": _HEAD_TAIL_VALUE_FLAGS,
+    "wc": frozenset(),
+    "ls": _LS_VALUE_FLAGS,
+    "rg": _RG_VALUE_FLAGS,
+    "git diff": _GIT_READ_VALUE_FLAGS,
+    "git log": _GIT_READ_VALUE_FLAGS,
+    "git show": _GIT_READ_VALUE_FLAGS,
+    "git status": _GIT_READ_VALUE_FLAGS,
+    "git blame": _GIT_READ_VALUE_FLAGS,
+}
+
 # Staging, admitted by owner decision on 2026-09-22 — its own category, not an
 # entry in READ_ONLY_GIT, because it is not read-only and a list whose name is
 # false is how a later reader widens it by analogy.
@@ -585,14 +648,14 @@ def read_only_key(segment: list[str]) -> tuple[str, list[str]]:
     return command, segment[1:]
 
 
-def flag_names(word: str, allowed: frozenset[str]) -> list[str]:
+def flag_names(word: str, allowed: frozenset[str], attached: frozenset[str]) -> list[str]:
     """Every flag one token spells. Empty when the token is not a flag.
 
     `word` rather than `token`: ruff's S105 reads `token == "-"` as a hardcoded
     credential comparison, and `_syntax_refusal` already renamed a variable for
     the same reason rather than silencing the rule with a `noqa`.
 
-    Three spellings, because a flag allowlist that only understands one of them
+    Four spellings, because a flag allowlist that only understands one of them
     is defeated by typing another:
 
     - `--name=value` is one long flag; the value never reaches the test.
@@ -603,6 +666,14 @@ def flag_names(word: str, allowed: frozenset[str]) -> list[str]:
       bare `-20` is `head`'s and `git log`'s count rather than a flag at all.
       The digits stop the scan only when what precedes them is allowed, so
       `-X9` is still read as `-X` and `-9` and refused on the `-X`.
+    - `-g'*.py'`, `-Sfoo`, `-n+5` attach a value that is **not** digits, and
+      reading those as a cluster is what produced `-*`, `-f` and `-+` — flags
+      nobody passed, in a refusal message (H-9). `attached` names the flags
+      whose value may be attached, and the scan stops at the first of them.
+
+    The stop comes **after** the flag is recorded, so a value-taking flag
+    outside `allowed` is still returned and still refused by its real name;
+    only what follows it is treated as a value.
     """
     if not word.startswith("-") or word == "-":
         return []
@@ -615,7 +686,10 @@ def flag_names(word: str, allowed: frozenset[str]) -> list[str]:
     for char in body:
         if char.isdigit() and names and names[-1] in allowed:
             break
-        names.append("-" + char)
+        name = "-" + char
+        names.append(name)
+        if name in attached:
+            break
     return names
 
 
@@ -636,10 +710,18 @@ def _read_flag_refusal(tokens: list[str]) -> str | None:
             # only honest answer: the category claims the command cannot write,
             # and this table is the whole of what establishes that (H-1).
             return f"`{key}` is read-only by name but has no flag allowlist, so it is unchecked"
+        attached = READ_VALUE_FLAGS.get(key)
+        if attached is None:
+            # Same answer for the same reason: with no attached-value set this
+            # command's clusters are parsed character by character again, which
+            # is the round-2 finding, and the refusal would name a flag nobody
+            # passed. A static assertion in attack.py holds the two tables to
+            # one key set, so this path is unreachable in a checked tree.
+            return f"`{key}` has no attached-value set, so its flag clusters cannot be read"
         for argument in arguments:
             if argument == "--":
                 break
-            for name in flag_names(argument, allowed):
+            for name in flag_names(argument, allowed, attached):
                 if name not in allowed:
                     return (
                         f"`{key} {name}` — a read-only command carries only allowlisted "

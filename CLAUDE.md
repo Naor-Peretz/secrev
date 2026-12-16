@@ -443,6 +443,17 @@ overwrote the decider itself. `READ_FLAGS` now maps each command to the flags it
 a name added to the read-only set arrives with its flags or it does not arrive (H-1). It is checked
 on every read-only command, protected path named or not, for `STAGE_FLAGS`' own reason: `git log
 --output=$HOME/.ssh/authorized_keys` names nothing protected.
+
+**A second table, `READ_VALUE_FLAGS`, says which short flags may carry their value attached, and it
+exists because the first table alone refused ordinary reads.** A review round found it on
+2026-12-16: every short token was read as a cluster, so `rg -g'*.py'` was parsed as `-g -* -. -p -y`
+and refused as **`rg -*`** — a flag nobody passed, in the refusal message, which is H-9 inside the
+answer. `rg -tpy`, `git log -Sfoo`, `git log -G're'`, `git diff -O<file>`, `tail -n+5` and
+`grep -f<file>` were all refused the same way, repo-wide. The scan now stops at the first
+value-taking flag, **after** testing it against the allowlist, so a value-taking flag outside the
+allowlist is still refused by its own name and only what follows it is treated as a value. Every key
+of `READ_FLAGS` has an entry here, `cat` and `wc` with an explicit empty set: a missing key would
+reinstate the cluster reading for that one command in silence, so it is refused (H-1).
 No `;`, `&&`, `||`, newline, redirect, subshell or substitution, because each of those carries
 a write past the command that was actually checked.
 
