@@ -303,6 +303,13 @@ what was convenient to finish, which is the shape item 23 named.
 
 ### Q1 — FR-4.5 puts a timestamp inside `hits.jsonl`, and NFR-3 forbids one. (The conflict this brief raises.)
 
+> **Resolved: reading 2, owner decision of 2026-12-17, and the PRD now says so** — FR-4.5 and §7 were
+> corrected through spec-guard, `verifications.jsonl` is a sibling artifact keyed by candidate `id`,
+> and the correction landed before any line of `verify.py`. The statement of the conflict below is
+> kept **as it was written**, describing §7 as it stood before that edit, because a raised conflict
+> that gets overwritten by its own resolution leaves no record that the PRD needed correcting — which
+> is the signal `BRIEF_M1.md` §8 exists to preserve, and M6's Q2 is the precedent for keeping it.
+
 §7's verification record carries `verified_at`, and `target_version` beside it. `hits.jsonl` is
 compared **byte-identically across runs and machines** by the determinism stage, which reads the
 blocks from `cli.SOURCES`, and `STACK.md` §5 says *"no timestamps or absolute paths in deterministic
