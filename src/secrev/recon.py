@@ -11,11 +11,20 @@ Like `sweep.py` this returns data and writes nothing. `cli.py` owns output.
 **No subprocess, anywhere.** `STACK.md` §1 permits shelling out to `git`, and
 this module does not take that permission. The version and SHA are read
 straight out of `.git/` with `pathlib`, which costs about fifteen lines and
-buys three things: the codebase keeps the property that it contains no
+buys three things: this *package* keeps the property that it contains no
 subprocess call at all, which is the cleanest possible answer when the tool
 reviews itself under AC-10; there is no `PATH` lookup, so the result cannot
 depend on which `git` is installed; and it cannot block, which matters because
 NFR-4 forbids network egress and a misconfigured `git` can reach for one.
+
+Two corrections to that paragraph, both landed with the per-tree allowlist in
+M7 (`BRIEF_M7.md` box E3). It said "the codebase", which was never true:
+`scripts/` has shelled out to `git` and to `pip-audit` since M1, and §2.1
+permits an argument list there. And the property was **asserted here and
+enforced nowhere** — one flat import allowlist covered both trees, so the
+package inherited `scripts/`'s permission and an `import subprocess` added to
+`src/secrev/` passed the gate in silence. `self_check.TREE_IMPORTS` now refuses
+it, so this docstring describes a check rather than a habit.
 
 It degrades honestly rather than guessing. A tree that is not a checkout, a
 worktree file, an unreadable ref: each yields `source: "directory"` and a null

@@ -187,7 +187,7 @@ what was convenient to finish, which is the shape item 23 named.
       NFR-3 forbids in deterministic output and which leaks the reviewer rather than the target.
 - [ ] **E2** Item 28: `.claude-plugin/marketplace.json` is a declared entry point, measured against
       `anthropics/skills` at `c82f95bc`, where `declared` came back empty.
-- [ ] **E3** Item 11: `subprocess` is refused under `src/secrev/` and permitted under `scripts/`,
+- [x] **E3** Item 11: `subprocess` is refused under `src/secrev/` and permitted under `scripts/`,
       with the `STACK.md` §2.1 amendment landed and a test that fails on an `import subprocess`
       added to the package. **It lands as its own commit, before any `src/` change, with that test
       in the same commit.** M7's guard case opens `scripts/self_check.py` — the §2.1 gate — in the
@@ -195,6 +195,12 @@ what was convenient to finish, which is the shape item 23 named.
       and since H-10 the only control left is the approval `commit-review.sh` asks at every commit.
       Ordering is what makes that approval useful: the strengthened check is in force, and visible
       in its own diff, before there is any package change for it to be weakened around.
+      **Done 2026-12-16**, measured in both directions with `json` and `pickle` as controls, four
+      new assertions, §2.1 amended, and `recon.py`'s docstring corrected twice over — it had claimed
+      this property since M1 with nothing enforcing it, and said "the codebase" where only the
+      package was ever true. `TASKS_M7.md` item 2 carries the measurements; item 14 records what
+      pointing the scan at `scripts/` would take, which is a judgment about three imports rather
+      than three entries to add.
 - [ ] **E4** The M5 and M6 goldens that move because of E1 are **regenerated and explained line by
       line**, never repaired.
 

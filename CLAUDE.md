@@ -107,6 +107,17 @@ changed, because most of it is behaviour the rest of this file describes:
   `ALLOWED_OS_ATTRS` — the last inverted by a third review, after four more spellings walked past
   the table whose own comment had said for two milestones that it could not be enumerated with
   confidence.
+  **The import allowlist is per tree since M7** (`STACK.md` §2.1, `TREE_IMPORTS`): `ALLOWED_IMPORTS`
+  is the shared base and each tree names what it may add, which today is `subprocess` for `scripts/`
+  and nothing for the package. One flat list over both trees meant `src/secrev/` *inherited* a
+  permission it has never used — `recon.py`'s docstring had advertised "no subprocess, anywhere"
+  since M1 while the gate would have accepted one — and the obligation was carried from
+  `TASKS_M5.md` through M6's ledger to M7's box E3. A tree with no entry gets the base set and never
+  the union, so an unlisted tree is refused its extras rather than granted them (H-1), and an
+  unknown `--tree` is exit 2 rather than a silent fallback. Pointing the scan at `scripts/` in the
+  gate is **not** done and is a recorded gap, not an oversight: it reports `shutil`, `site` and
+  `os.environ` today, and each of those is a judgment about that tree rather than three entries to
+  add so a scan goes quiet.
 
 Four things were raised during M3.5 and all four are settled in
 `.claude/TASKS_M3.5.md`, none of them by leaving them alone:

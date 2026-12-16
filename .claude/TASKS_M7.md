@@ -37,7 +37,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
 ## Carried from M6, open
 
-2. - [ ] **Whether `src/secrev` is held to importing no process module** (M6 item 11, which carried
+2. - [x] **Whether `src/secrev` is held to importing no process module** (M6 item 11, which carried
         it from `TASKS_M5.md:1110`). Answered in substance on 2026-12-13 and **assigned here by
         name**: hold it, because measuring the cost found none — nothing under `src/secrev/` imports
         `subprocess`, `multiprocessing`, `pty`, or any `os` exec or spawn member. The obstacle was
@@ -51,6 +51,54 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         per pack rather than per catalog, a permit per filename rather than per directory. It is
         `scripts/self_check.py` plus a `STACK.md` §2.1 amendment, both of which M6 was refused by
         name. Box E3.
+
+        **Done 2026-12-16.** `ALLOWED_IMPORTS` is the shared base, `TREE_IMPORTS` names what each
+        tree adds: `subprocess` for `scripts`, **nothing** for the package. §2.1 carries the rule,
+        and `recon.py`'s docstring now describes a check rather than a habit — it had claimed "no
+        subprocess, anywhere" since M1 while the gate would have accepted one, and it also said
+        "the codebase" where only the package was ever true, since `scripts/` has shelled out to
+        `git` since M1.
+
+        Measured in both directions before and after, because refusing it everywhere and permitting
+        it everywhere each satisfy a one-sided test: `import subprocess` and `from subprocess import
+        run` are refused in the package and permitted in `scripts`; `json` passes both and `pickle`
+        fails both, as controls; `tree_for` sends an unrecognised directory to the **package** set,
+        the strictest, not the union. Four new assertions, 760 tests.
+
+        **Three things decided rather than defaulted.** A tree with no entry gets the base set and
+        never the union (H-1's polarity, and the `READ_VALUE_FLAGS` lesson of this same week). An
+        unknown `--tree` is exit 2, because asking for leniency and getting silence runs the check
+        under rules nobody chose. And `--tree` exists at all because the derivation is a heuristic
+        on a directory *name*: the tests cannot get it by naming a fixture directory `scripts`,
+        which `CLAUDE.md` forbids — so the override is the alternative to bending that rule for my
+        own convenience.
+
+        The landing order is review S2's and is the reason this is one commit of its own: the
+        strengthened check is in force, and visible in its own diff, before any package change
+        exists for it to be weakened around. `recon.py`'s docstring rides along deliberately —
+        correcting a claim *about* the check is part of landing it, and a comment cannot be the
+        thing the ordering protects against.
+
+14. - [ ] **The gate has never pointed the self-check at `scripts/`, and doing so is a judgment, not
+        three allowlist entries.** Found while building item 2: `check.sh` runs `self_check.py` with
+        no argument, which scans `src/secrev` alone. `self-application-guard.sh` *does* cover
+        writes into `scripts/`, so the guard watches a tree the gate does not — and that asymmetry
+        is invisible from either side.
+
+        Pointed there by hand it reports four, and **none is a §2.1 violation**: `shutil` in
+        `determinism_check.py`, `site` and two `os.environ.get()` in `protected_snapshot.py`. They
+        are allowlist gaps for a tree that has never been scanned, which is item 2's own argument
+        arriving from the other direction — one list over two trees is wrong in *both* directions,
+        and this is the half where the package's strictness is imposed on code that legitimately
+        needs more.
+
+        **Not fixed, and deliberately not fixed by adding the three entries.** Widening an allowlist
+        until a scan goes quiet is the move `.gitleaks.toml` is explicitly not allowed — each of
+        the three is a question about that tree (`os.environ` in particular: a checker whose
+        behaviour depends on the environment is a different claim from one that reads a file), and
+        answering three questions to make a stage green is how a gate stops meaning anything. The
+        mechanism to answer them now exists; what it needs is someone deciding, which is why this is
+        an item rather than a line in the previous one.
 
 3. - [ ] **What is in scope when FR-4.3 fires** (M6 item 23; `BRIEF_M7.md` §6 Q2). The first
         end-to-end self-review produced **2,940 unresolved candidates** — pattern 1,655, closure

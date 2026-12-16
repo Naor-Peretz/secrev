@@ -88,19 +88,23 @@ _SHELL_BINARIES = ("sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish")
 # decision. So the set is small, and anything outside it is a question rather
 # than an assumption.
 #
-# **The process module is on this list, and an earlier draft left it off.** No
-# module under `src/secrev` imports it, so omitting it cost nothing there and
-# looked like free strictness — `recon.py`'s docstring has claimed that property
-# since M1. But `STACK.md` §2.1 forbids "subprocess with a shell string", not the
-# module: an argument list is the *correct* form, and `scan()` is pointed at
-# trees other than `src/secrev`. Refusing the import enforces something stricter
-# than the binding document, decided here rather than there.
+# **The process module is no longer on this list, and taking it off took a
+# `STACK.md` amendment rather than an edit here.** It was added in M3.5 after
+# `test_clean_source_still_passes` failed: no module under `src/secrev` imports
+# it, so omitting it had cost nothing there and looked like free strictness,
+# while `scan()` is pointed at trees other than `src/secrev` and all five
+# `subprocess` imports in this repository are in `scripts/` —
+# `codeql_check.py`, `deps_audit.py`, `determinism_check.py`,
+# `license_check.py`, `protected_snapshot.py` — each of which must invoke `git`,
+# `pip-audit` or the CodeQL CLI. §2.1 forbade "subprocess with a shell string",
+# not the module, so refusing the import enforced something stricter than the
+# binding document, decided in a gate script rather than in the document.
 #
-# `test_clean_source_still_passes` caught it, which is exactly the job it was
-# written for, and the trap is already described two paragraphs down in
-# `_check`: a rule that fails the gate on good code is a rule someone deletes.
-# Whether `src/secrev` should be *held* to importing no process module is a
-# `STACK.md` amendment and is raised rather than taken here.
+# The fix was not to re-tighten it here. One flat allowlist over two trees meant
+# the package **inherited a permission it has never used**, and an `import
+# subprocess` added to `src/secrev/` passed the gate in silence — measured, and
+# carried from `TASKS_M5.md` through two milestones' ledgers. §2.1 now states the
+# per-tree rule and `TREE_IMPORTS` below implements it.
 #
 # Written as full dotted paths, so `importlib.metadata` is permitted while bare
 # `importlib` is not: `importlib.import_module` is `__import__` with a nicer
@@ -131,7 +135,6 @@ ALLOWED_IMPORTS = frozenset(
         "os",
         "pathlib",
         "re",
-        "subprocess",
         "sys",
         "tempfile",
         "tomllib",
@@ -141,6 +144,28 @@ ALLOWED_IMPORTS = frozenset(
     }
 )
 
+# What each tree may import **beyond** the shared set, and the whole reason this
+# is a table rather than one flat allowlist (`STACK.md` §2.1, amended 2026-12-16;
+# `BRIEF_M7.md` box E3).
+#
+# `PACKAGE` is empty on purpose, and that is the point of the change rather than
+# an omission: `src/secrev/` gets the shared set and nothing more, so the
+# property `recon.py`'s docstring has claimed since M1 — "no subprocess,
+# anywhere" — is now enforced by the gate instead of asserted in prose.
+#
+# **A tree with no entry gets the shared set, never the union.** That polarity is
+# H-1's, and the harness learned it again on 2026-12-16 when `READ_VALUE_FLAGS`
+# had to refuse a command carrying no entry rather than trust it: a new tree
+# arriving unlisted is refused its extras, which shows up as a failing scan
+# someone reads, not as a permission nobody granted.
+PACKAGE = "package"
+SCRIPTS = "scripts"
+
+TREE_IMPORTS: dict[str, frozenset[str]] = {
+    PACKAGE: frozenset(),
+    SCRIPTS: frozenset({"subprocess"}),
+}
+
 # The only `yaml` members this codebase uses. An allowlist rather than the three
 # banned spellings it replaces, because `yaml.load`, `yaml.unsafe_load` and
 # `yaml.full_load` were named while the two `_all` variants were not — and those
@@ -149,14 +174,20 @@ ALLOWED_IMPORTS = frozenset(
 ALLOWED_YAML_ATTRS = frozenset({"safe_load", "YAMLError"})
 
 
-def _import_allowed(module: str) -> bool:
-    """Whether `src/secrev` may import this module.
+def _import_allowed(module: str, tree: str = PACKAGE) -> bool:
+    """Whether a file in `tree` may import this module.
 
     `secrev.*` by prefix: the package's own modules are the thing being checked,
     not a dependency, and enumerating them here would mean editing this file
     every time one is added.
+
+    `tree` defaults to the **strictest** set rather than to the caller's tree,
+    so a call site that forgets to pass one gets a refusal to read rather than a
+    permission to miss.
     """
-    return module in ALLOWED_IMPORTS or module.split(".", maxsplit=1)[0] == "secrev"
+    if module in ALLOWED_IMPORTS or module.split(".", maxsplit=1)[0] == "secrev":
+        return True
+    return module in TREE_IMPORTS.get(tree, frozenset())
 
 
 def _dotted(node: ast.AST) -> str:
@@ -199,8 +230,9 @@ class Visitor(ast.NodeVisitor):
     is written down.
     """
 
-    def __init__(self, rel: str) -> None:
+    def __init__(self, rel: str, tree: str = PACKAGE) -> None:
         self.rel = rel
+        self.tree = tree
         self.hits: list[tuple[int, str]] = []
         self.aliases: dict[str, str] = {}
 
@@ -210,21 +242,23 @@ class Visitor(ast.NodeVisitor):
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self.aliases[alias.asname or alias.name.split(".")[0]] = alias.name
-            if not _import_allowed(alias.name):
+            if not _import_allowed(alias.name, self.tree):
                 self._flag(
                     node,
-                    f"import {alias.name} — not in ALLOWED_IMPORTS (STACK.md §2.1). "
-                    "A new runtime dependency is a STACK.md decision; add it there first",
+                    f"import {alias.name} — not permitted in the {self.tree} tree "
+                    "(STACK.md §2.1). A new runtime dependency is a STACK.md decision; "
+                    "add it there first",
                 )
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         mod = node.module or ""
-        if not _import_allowed(mod):
+        if not _import_allowed(mod, self.tree):
             self._flag(
                 node,
-                f"from {mod} import ... — not in ALLOWED_IMPORTS (STACK.md §2.1). "
-                "A new runtime dependency is a STACK.md decision; add it there first",
+                f"from {mod} import ... — not permitted in the {self.tree} tree "
+                "(STACK.md §2.1). A new runtime dependency is a STACK.md decision; "
+                "add it there first",
             )
         for alias in node.names:
             # `from os import *` binds every public name with no statement
@@ -434,8 +468,29 @@ class Visitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def scan(root: Path) -> list[str]:
+def tree_for(root: Path) -> str:
+    """Which import permissions `root` is scanned under.
+
+    Derived from the directory rather than passed in by each caller, so
+    `check.sh` and the tests cannot disagree about which tree a path belongs to
+    — the derivation problem `TASKS_M6.md` item 9 keeps finding in other places.
+
+    Anything unrecognised is the **package** set, the strictest one. A directory
+    that is neither tree is most likely a fixture or a temporary copy, and
+    granting it the union of every tree's extras would make the permissive
+    answer the default for exactly the inputs nobody reviewed.
+    """
+    return SCRIPTS if root.name == SCRIPTS else PACKAGE
+
+
+def scan(root: Path, tree: str | None = None) -> list[str]:
     """Every violation under `root`, sorted by path.
+
+    `tree` overrides the derivation for a caller that knows better — the tests
+    scan a temporary directory *as* one tree or the other, and naming that
+    directory `scripts` to get the derivation is not available to them:
+    `CLAUDE.md` forbids a fixture directory named for a protected path, because
+    the guards would then treat it as one.
 
     Split out from `main` in M3.5 so this can be tested at all. Until then the
     scan root was hard-coded to `src/secrev`, which meant the stage enforcing
@@ -452,17 +507,18 @@ def scan(root: Path) -> list[str]:
     # `check.sh` output is unchanged; a scan outside the repo reports relative
     # to what it was given.
     base = ROOT if root.is_relative_to(ROOT) else root
+    which = tree_for(root) if tree is None else tree
 
     violations: list[str] = []
     for path in sorted(root.rglob("*.py"), key=lambda p: p.as_posix()):
         rel = path.relative_to(base).as_posix()
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=rel)
+            parsed = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=rel)
         except SyntaxError as exc:  # a file that will not parse is its own failure
             violations.append(f"{rel}:{exc.lineno}: does not parse — {exc.msg}")
             continue
-        visitor = Visitor(rel)
-        visitor.visit(tree)
+        visitor = Visitor(rel, which)
+        visitor.visit(parsed)
         violations.extend(f"{rel}:{line}: {why}" for line, why in visitor.hits)
 
     return violations
@@ -470,6 +526,30 @@ def scan(root: Path) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+
+    # `--tree NAME` overrides the directory-name derivation. It exists because
+    # the derivation is a heuristic on a *name*, and a caller pointed at a copy,
+    # a temporary directory or a renamed tree has to be able to correct it —
+    # `tests/test_self_check.py` is exactly that caller, and it cannot get the
+    # derivation by naming its directory `scripts`, which `CLAUDE.md` forbids
+    # for fixtures because the guards treat such a name as a protected path.
+    #
+    # An unknown name is a usage error rather than a silent fallback to the
+    # strict set: `--tree scripst` asking for leniency and receiving silence
+    # would be a check that ran under rules nobody chose (H-1, H-9).
+    tree: str | None = None
+    if "--tree" in args:
+        index = args.index("--tree")
+        if index + 1 >= len(args):
+            print("--tree needs a value", file=sys.stderr)
+            return 2
+        tree = args[index + 1]
+        if tree not in TREE_IMPORTS:
+            known = ", ".join(sorted(TREE_IMPORTS))
+            print(f"unknown tree: {tree} (known: {known})", file=sys.stderr)
+            return 2
+        args = args[:index] + args[index + 2 :]
+
     root = Path(args[0]).resolve() if args else SRC
 
     if not root.is_dir():
@@ -482,7 +562,7 @@ def main(argv: list[str] | None = None) -> int:
         print("no src/secrev — nothing to check")
         return 0
 
-    violations = scan(root)
+    violations = scan(root, tree)
     if violations:
         print("self-application violations (STACK.md §2.1 / NFR-4):", file=sys.stderr)
         for violation in violations:

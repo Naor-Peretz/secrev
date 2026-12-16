@@ -65,7 +65,16 @@ Per AC-10 the tool is reviewed by its own rules. Non-negotiable consequences:
   `.claude/skills/secrev-invariants` repeated them as though they were here. The rules are right
   and were never in dispute; what was wrong is that two places attributed them to a paragraph that
   did not say them, which is how a rule becomes unfalsifiable.
-- No `subprocess` with a shell string; argument lists only.
+- No `subprocess` with a shell string; argument lists only. **And no `subprocess` at all under
+  `src/secrev/` — the rule is per tree, amended 2026-12-16 (M7, box E3).** `scripts/` must invoke
+  `git`, `pip-audit` and the CodeQL CLI, and five of its modules do; the package has never imported
+  it and `recon.py`'s docstring has advertised that since M1. One flat allowlist over both trees
+  meant the package *inherited* a permission it does not use, so an `import subprocess` added to
+  `src/secrev/` passed the gate in silence — measured, carried from `TASKS_M5.md` through two
+  milestones' ledgers, and now enforced by `self_check.TREE_IMPORTS` rather than claimed in a
+  docstring. The earlier wording is kept above because it still binds `scripts/`: an argument list
+  there is correct, a shell string is not. A tree with no entry in that table gets the shared set
+  and never the union, so an unlisted tree is refused its extras rather than granted them (H-1).
 - No network calls at runtime (NFR-4). Tests included.
 - No writes outside the workspace directory (§6).
 
