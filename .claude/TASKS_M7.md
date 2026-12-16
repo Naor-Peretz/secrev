@@ -115,7 +115,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         thousand and then deciding what was in scope is deciding scope by what was convenient to
         finish.
 
-4. - [ ] **An escaping symlink enters no ledger** (M6 item 27, and M2's Q7 before it). `STACK.md` §5
+4. - [x] **An escaping symlink enters no ledger** (M6 item 27, and M2's Q7 before it). `STACK.md` §5
         says such a symlink "is itself a candidate (a closure question, per P9)", unconditionally;
         `CLAUDE.md` restates it; FR-1.2 agrees from the other side, calling an unresolvable closure
         member "a finding candidate, not an omission". **The documents agree and the code does not
@@ -131,6 +131,43 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         unexamined thing, and the check reports success. H-1's shape in the product rather than the
         harness, in the first place a hostile target would put something. Box E1; the false analogy
         in `closure.py`'s docstring goes with the fix.
+
+        **Done 2026-12-16.** `closure.escaping_symlink`, one record per escaping link, `precision:
+        high` because the filesystem answered it — `escapes_root` is not a guess about what a line
+        meant — with the judgment left to the reader, which is FR-3.2 rather than a hedge. Line 0
+        and a new window spec `link-target`, following `digest-pair`'s precedent: a symlink has no
+        lines at all, and C-2 keeps differently *shaped* spans from ever being compared.
+
+        **Three decisions, each of which could have gone the lazy way.**
+
+        *Every escaping link, member or not.* Scoping it to closure members would have left the gap
+        where it already was: a link nothing references sits in `unreachable`, which is a
+        coverage-gap line and not a candidate, so under P4 it would still have no exit. The first
+        place to hide something from a closure-based review is outside the closure, which M5 wrote
+        down about `unreachable` and which applies here with more force.
+
+        *The span is the link's own text.* That is review S3's specification, and the code was
+        already right — `inventory._symlink_entry` stores `readlink()` and confines `resolve()` to a
+        boolean. The obvious implementation of this box would have resolved the link, putting an
+        absolute path from the reviewer's machine into `hits.jsonl` and the report. It is also the
+        right FR-4.6 trigger: re-pointing the link expires the verification, renaming something else
+        does not.
+
+        *The internal link is a control, not decoration.* Recording every symlink satisfies the
+        first assertion and is not the rule §5 states.
+
+        **And the control was vacuous in its first draft** — "`internal.md` is not flagged" holds
+        when nothing is flagged, so deleting the feature left it green. Now asserted as set
+        equality. That is the third assertion of mine this week that could not fail (items 7 and
+        10), and the three share a shape worth naming: each asserted the *absence* of something
+        without pinning the presence of its pair.
+
+        **The defeat measurement needed two corrections before it measured anything.** Mutating a
+        copy of the tree and running `pytest` reported **0 failures in both** copies — the venv has
+        the package installed editable against the real `src/`, so both copies imported the original
+        module and the mutation was never loaded. Re-run with `PYTHONPATH` ahead of site-packages
+        and the imported path printed as a discriminator: control 0, defeated **3**, every E1 test.
+        Third time this session a measurement of mine could not tell its two cases apart.
 
 5. - [ ] **`recon` does not know `.claude-plugin/marketplace.json`** (M6 item 28, found by E1). On
         `anthropics/skills` at `c82f95bc` the target ships that file and `entrypoints.declared` came
@@ -282,6 +319,18 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         a **specification** that permits the wrong implementation — which is the same shape as the
         brief naming a ledger it had not created (item 6): nothing was broken and nothing would have
         reported it.
+
+15. - [ ] **`_agentic-core.md`'s evidence line for an escaping closure can now name a candidate, and
+        `threat-models/` is refused to M7 by name.** CORE-15's evidence reads `recon.json →
+        inventory.symlinks[].escapes_root`, which was the only thing there was and is still true.
+        Since box E1 it is the weaker of two: a recon *field* is not a candidate, so under P4 it
+        carries no obligation to resolve anything, while `hits.jsonl → rule_id:
+        closure.escaping_symlink` does — and the file's own §0 says a question implying a path it
+        does not have is worse than one with none, which is the distinction exactly.
+
+        Not edited, and the refusal is the point rather than an obstacle: a gate reads rulesets and
+        does not get to change what they ask (`BRIEF_M7.md` §1, the D-1 lesson from M3). The next
+        milestone that owns `threat-models/` should upgrade the line.
 
 ## Open questions
 

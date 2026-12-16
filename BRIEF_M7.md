@@ -177,7 +177,7 @@ what was convenient to finish, which is the shape item 23 named.
 
 **E — the carried corrections**
 
-- [ ] **E1** Item 27: an escaping symlink produces a ledger record. Measured on a built target, the
+- [x] **E1** Item 27: an escaping symlink produces a ledger record. Measured on a built target, the
       way its absence was measured — `recon.json` already says `escapes_root: true` and the ledger
       held zero records naming it. **The record carries the link's own text, never a resolved
       path.** `inventory._symlink_entry` already stores `link.readlink()` and confines `resolve()`
@@ -185,6 +185,13 @@ what was convenient to finish, which is the shape item 23 named.
       obvious implementation of this box — resolve the link, report where it goes — would put an
       absolute path from the reviewer's own machine into `hits.jsonl` and into the report, which
       NFR-3 forbids in deterministic output and which leaks the reviewer rather than the target.
+      **Done 2026-12-16**: `closure.escaping_symlink`, one record per escaping link, line 0 and a
+      `link-target` window on `digest-pair`'s precedent, emitted for **every** escaping link rather
+      than only closure members — a link nothing references would otherwise stay in `unreachable`,
+      a gap line and not a candidate. Three tests with an internal link as the control, measured to
+      fail 3-for-3 when the feature is removed. `TASKS_M7.md` item 4 carries the three decisions and
+      the two corrections the measurement needed; item 15 records the `threat-models/` evidence line
+      this improves and that M7 is refused.
 - [ ] **E2** Item 28: `.claude-plugin/marketplace.json` is a declared entry point, measured against
       `anthropics/skills` at `c82f95bc`, where `declared` came back empty.
 - [x] **E3** Item 11: `subprocess` is refused under `src/secrev/` and permitted under `scripts/`,

@@ -838,12 +838,19 @@ wrong invalidates everything above.
   exclusions applied, never silently. Binary = more than 5% non-text bytes in the first 8 KiB,
   inventoried but not swept — **not** a single NUL, which was a one-byte scope evasion until M3.5
   (`STACK.md` §5 carries the measurements behind the threshold).
-  Symlinks never followed; one escaping the root is itself a candidate — **which `STACK.md` §5
-  states unconditionally and no source implements.** Measured 2026-12-13: a target with an escaping
-  symlink yields the correct `escapes_root: true` in `recon.json` and **no ledger record at all**,
-  so under P4 it has no exit and `secrev verify` cannot see it. M2's Q7 resolved the ownership to M5
-  in September and M5 closed without it; `.claude/TASKS_M6.md` item 27 carries the measurement and
-  the remedy, which is `closure.py`'s and refused to M6 by name.
+  Symlinks never followed; one escaping the root is itself a candidate — `STACK.md` §5 states it
+  unconditionally and **`closure.py` implements it since 2026-12-16**, as one
+  `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
+  `link-target`. It went unimplemented from M1 to M7, which is five milestones of a binding sentence
+  being true on paper: measured 2026-12-13, a target with an escaping symlink yielded the correct
+  `escapes_root: true` in `recon.json` and **no ledger record at all**, so under P4 it had no exit
+  and `secrev verify` could not have seen it. M2's Q7 resolved the ownership to M5 in September and
+  M5 closed without it; M6 measured it and was refused the fix by name; M7's box E1 took it, and the
+  record is deliberately emitted for **every** escaping link rather than only closure members —
+  a link nothing references would otherwise sit in `unreachable`, which is a coverage-gap line and
+  not a candidate, leaving the gap exactly where it was. The span is the link text and never a
+  resolved path: that would be absolute, which NFR-3 forbids, and would name the reviewer's machine
+  rather than the target.
 - Two names that differ only by normalisation are refused, not merged
   (`inventory.NormalisationCollision`, exit 2). Both would derive one candidate id, so resolving one
   would resolve the other — and APFS cannot hold both in one directory anyway.

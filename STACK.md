@@ -361,7 +361,13 @@ unachievable without fixing the following explicitly:
   `not_regular`, for the reason those exist: a file absent from every list reads as reviewed and
   clean. A size cap that quietly drops a file would recreate the exact evasion A3 and C1 closed.
 - **Symlinks** — never followed. Recorded as symlinks with their target. A symlink pointing
-  outside the target tree is itself a candidate (a closure question, per P9).
+  outside the target tree is itself a candidate (a closure question, per P9) — `closure.py` emits
+  one `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
+  `link-target`. **This sentence was unimplemented from M1 until 2026-12-16** and the sentence was
+  never the thing that was wrong: `recon.json` reported `escapes_root: true` and the ledger held no
+  record, so under P4 the link had no exit and FR-4.3's gate could not see it. The rule id is named
+  here so the claim is checkable rather than merely stated, which is what five milestones of it
+  being true-on-paper argues for.
 - **No timestamps or absolute paths in deterministic outputs.** Paths are relative to the target
   root. Run metadata with timestamps belongs in a separate `run.json`, which is explicitly exempt
   from NFR-3.
