@@ -244,7 +244,9 @@ what was convenient to finish, which is the shape item 23 named.
       **Done 2026-12-16**, measured in both directions with `json` and `pickle` as controls, four
       new assertions, §2.1 amended, and `recon.py`'s docstring corrected twice over — it had claimed
       this property since M1 with nothing enforcing it, and said "the codebase" where only the
-      package was ever true. `TASKS_M7.md` item 2 carries the measurements; item 14 records what
+      package was ever true. **Corrected 2026-12-17**: the `--tree` override could *widen*, so the
+      promise rested on no caller passing the flag — now bounded by direction, measured against its
+      own defeat, item 19. `TASKS_M7.md` item 2 carries the measurements; item 14 records what
       pointing the scan at `scripts/` would take, which is a judgment about three imports rather
       than three entries to add.
 - [ ] **E4** The M5 and M6 goldens that move because of E1 are **regenerated and explained line by

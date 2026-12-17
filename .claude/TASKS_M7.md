@@ -71,7 +71,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         under rules nobody chose. And `--tree` exists at all because the derivation is a heuristic
         on a directory *name*: the tests cannot get it by naming a fixture directory `scripts`,
         which `CLAUDE.md` forbids — so the override is the alternative to bending that rule for my
-        own convenience.
+        own convenience. **The third of those three was the hole; item 19 carries it.**
 
         The landing order is review S2's and is the reason this is one commit of its own: the
         strengthened check is in force, and visible in its own diff, before any package change
@@ -413,6 +413,44 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         cannot express invalidation is a judgment whose expiry nobody can compute afterwards, and
         there is no verification yet to migrate. What would catch its loss is C0's own condition — it
         cannot be ticked without a test in which row 1 is observable **and distinct from** row 7.
+
+19. - [x] **`--tree` could widen the permissions of the code that ships** (external review,
+        2026-12-17, and a defect in what M7 itself added, so M7's harness rule puts it in scope).
+        `self_check.py src/secrev --tree scripts` exited **0**: the flag handed the package the
+        scripts tree's extras, `subprocess` among them, so E3's promise held only while no caller
+        passed it and nothing checked that. The permissive answer arriving from an unvalidated input
+        is H-1, in the one file that enforces §2.1 — and the three "decided rather than defaulted"
+        notes in item 2 cover an unknown name and an unlisted tree while saying nothing about
+        direction.
+
+        **Measured before the fix, with the control that makes the measurement mean anything.** A
+        copy of the package carrying `import subprocess`: **exit 1** without the flag, **exit 0** with
+        `--tree scripts`. A clean tree exits 0 either way, so that 0 is a scan that ran and found
+        nothing rather than a scan that did not run. On the real package the flag changes nothing
+        today — the package imports no `subprocess` — so this was a **latent** widening, which is
+        worth saying plainly rather than dressing up as a live breach.
+
+        **Fixed by direction, not by spelling.** A requested tree whose extras are a subset of the
+        derived tree's can only refuse more, so it is always honoured; a **widening** override is
+        honoured only outside this repository, where nothing scanned ships and there is no reliable
+        directory name to derive from. Inside, the tree comes from the directory and never from argv.
+        The subset test reads `TREE_IMPORTS` rather than ordering the trees by hand, so a third tree
+        is placed by its own entry. A widened scan now also **prints the tree it ran under**, because
+        a green result nobody can attribute to a rule set is the H-1 shape one step along.
+
+        **The review's first option — delete the flag from the CLI — was declined on a fact it got
+        wrong**, and this is the part worth carrying. It reasoned that the tests call `scan(root,
+        tree)` from Python; `tests/test_self_check.py` builds `argv += ["--tree", tree]` and runs the
+        script as a **subprocess**, because the Definition of done asked for a fixture "asserted to
+        exit 1" and an exit code is what a subprocess gives. Deleting the flag would have taken the
+        scripts tree's permissions out of the CLI's reach entirely, which is why the narrowing bound
+        is the fix and not the fallback.
+
+        **Four assertions, and each was measured against its own defeat** in a copy of the
+        repository, since the thing under test is invoked by path: blanking the refusal turns
+        exactly the widening test red, removing the announcement turns exactly the announcement test
+        red, one failure each and the right one, with an unmutated copy green first so the copy is
+        not the finding.
 
 ## Awaiting owner decision
 

@@ -524,6 +524,66 @@ def scan(root: Path, tree: str | None = None) -> list[str]:
     return violations
 
 
+def _tree_argument(args: list[str]) -> tuple[list[str], str | None, str | None]:
+    """Pull `--tree NAME` out of `args`: the rest, the name, and why not.
+
+    Extracted from `main` so the two usage errors and the widening refusal below
+    share one "print it and exit 2" path rather than three — which is also what
+    keeps `main` within the return-statement limit instead of the limit being
+    raised to fit a new check.
+    """
+    if "--tree" not in args:
+        return args, None, None
+    index = args.index("--tree")
+    if index + 1 >= len(args):
+        return args, None, "--tree needs a value"
+    tree = args[index + 1]
+    if tree not in TREE_IMPORTS:
+        known = ", ".join(sorted(TREE_IMPORTS))
+        return args, None, f"unknown tree: {tree} (known: {known})"
+    return args[:index] + args[index + 2 :], tree, None
+
+
+def _widening_refusal(root: Path, tree: str) -> str | None:
+    """Why `--tree tree` may not be honoured for `root`, or `None` if it may.
+
+    **The flag could widen, and that was measured rather than argued** (external
+    review, 2026-12-17): `self_check.py src/secrev --tree scripts` exited 0, so
+    the package could be scanned under the scripts tree's extras — `subprocess`
+    among them. A copy of the package carrying `import subprocess` was refused
+    without the flag and **permitted with it**, exit 1 against exit 0, with a
+    clean tree as the control so the 0 means the scan ran. E3's promise that the
+    package may not import `subprocess` rested on no caller ever passing the
+    flag, and nothing checked that — the permissive answer coming from an input
+    nobody validated, which is H-1 in the one file that enforces §2.1.
+
+    The rule is narrowing-only where it matters. A requested tree whose extras
+    are a **subset** of the derived tree's can only refuse more, so it is always
+    honoured. A widening override is honoured **only outside this repository**,
+    where there is no reliable directory name to derive from and nothing scanned
+    ships: `tests/test_self_check.py` scans temporary directories as the scripts
+    tree, and cannot name one `scripts` because the guards treat that spelling
+    as a protected path. Inside the repository the tree comes from the directory
+    and never from argv.
+
+    The comparison reads `TREE_IMPORTS` instead of ordering the trees by hand,
+    so a third tree is placed by its own entry rather than by someone
+    remembering this function exists.
+    """
+    derived = tree_for(root)
+    if TREE_IMPORTS[tree] <= TREE_IMPORTS[derived]:
+        return None
+    if not root.is_relative_to(ROOT):
+        return None
+    extra = ", ".join(sorted(TREE_IMPORTS[tree] - TREE_IMPORTS[derived]))
+    return (
+        f"--tree {tree} would widen the permissions for {root}, which derives "
+        f"{derived} from its directory: it adds {extra}. Inside this repository "
+        "the tree is derived and not argued for — code that ships may only be "
+        "narrowed from the command line (STACK.md §2.1, H-1)."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
 
@@ -537,18 +597,14 @@ def main(argv: list[str] | None = None) -> int:
     # An unknown name is a usage error rather than a silent fallback to the
     # strict set: `--tree scripst` asking for leniency and receiving silence
     # would be a check that ran under rules nobody chose (H-1, H-9).
-    tree: str | None = None
-    if "--tree" in args:
-        index = args.index("--tree")
-        if index + 1 >= len(args):
-            print("--tree needs a value", file=sys.stderr)
-            return 2
-        tree = args[index + 1]
-        if tree not in TREE_IMPORTS:
-            known = ", ".join(sorted(TREE_IMPORTS))
-            print(f"unknown tree: {tree} (known: {known})", file=sys.stderr)
-            return 2
-        args = args[:index] + args[index + 2 :]
+    #
+    # A **known** name was not enough, and `_widening_refusal` below is why: the
+    # flag could hand the package the scripts tree's extras, so what it may do
+    # is now bounded by direction rather than by spelling.
+    args, tree, usage_error = _tree_argument(args)
+    if usage_error is not None:
+        print(usage_error, file=sys.stderr)
+        return 2
 
     root = Path(args[0]).resolve() if args else SRC
 
@@ -561,6 +617,16 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print("no src/secrev — nothing to check")
         return 0
+
+    if tree is not None:
+        refusal = _widening_refusal(root, tree)
+        if refusal is not None:
+            print(refusal, file=sys.stderr)
+            return 2
+        if tree != tree_for(root):
+            # A scan that ran under overridden permissions says so, so a reader
+            # of a green result later knows which rules produced it.
+            print(f"scanning under the {tree} tree's permissions (--tree)", file=sys.stderr)
 
     violations = scan(root, tree)
     if violations:

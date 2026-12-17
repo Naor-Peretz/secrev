@@ -247,6 +247,78 @@ def test_an_unknown_tree_is_a_usage_error(tmp_path: Path) -> None:
     assert "unknown tree" in result.stderr
 
 
+REPO = SCRIPT.parent.parent
+PACKAGE_DIR = REPO / "src" / "secrev"
+SCRIPTS_DIR = REPO / "scripts"
+
+
+def _refusals(result: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line for line in result.stderr.splitlines() if "not permitted" in line]
+
+
+def test_tree_may_not_widen_the_permissions_of_code_that_ships() -> None:
+    """`--tree` could hand the package the scripts tree's extras.
+
+    Measured by an external review on 2026-12-17: this invocation exited **0**,
+    so a copy of the package carrying `import subprocess` was refused without the
+    flag and permitted with it. E3's promise — no `subprocess` under
+    `src/secrev` — held only while no caller passed the flag, and nothing
+    checked that, which is the permissive answer arriving from an input nobody
+    validated (H-1) in the one file that enforces §2.1.
+
+    The control is the test below: the same flag naming the tree the directory
+    already derives is still honoured, so exit 2 here is the **widening** and not
+    the presence of a flag.
+    """
+    result = check(PACKAGE_DIR, tree="scripts")
+    assert result.returncode == 2, (
+        f"the package accepted the scripts tree's permissions: {result.stdout}{result.stderr}"
+    )
+    assert "would widen" in result.stderr
+    assert "subprocess" in result.stderr, (
+        f"the refusal must name what it would have added: {result.stderr!r}"
+    )
+
+
+def test_tree_naming_the_derived_set_is_still_honoured() -> None:
+    """The control for the assertion above."""
+    result = check(PACKAGE_DIR, tree="package")
+    assert result.returncode == 0, f"{result.stdout}{result.stderr}"
+
+
+def test_tree_may_still_narrow_inside_the_repository() -> None:
+    """Narrowing can only refuse more, so it stays available — and it bites.
+
+    Both runs exit 1, because the scripts tree already fails on imports of its
+    own (`TASKS_M7.md` item 14), so the exit code cannot tell these two apart.
+    The count of refusals can: under the package's permissions the five
+    `subprocess` imports in that tree join the ones it fails on anyway.
+    """
+    derived = _refusals(check(SCRIPTS_DIR))
+    narrowed = _refusals(check(SCRIPTS_DIR, tree="package"))
+    assert len(narrowed) > len(derived), (
+        f"narrowing changed nothing: {len(derived)} refusals either way"
+    )
+    assert any("subprocess" in line for line in narrowed)
+
+
+def test_a_widened_scan_outside_the_repository_announces_itself(tmp_path: Path) -> None:
+    """Outside the repository the widening is honoured, and it says so.
+
+    Nothing outside ships and there is no directory name to derive from — this
+    file's own helper is the caller, since a fixture directory may not be named
+    `scripts`. A green result is still only meaningful if a reader can tell which
+    rules produced it, so the run prints the tree it ran under.
+    """
+    assert not tmp_path.is_relative_to(REPO), (
+        f"pytest's tmp_path is inside the repository ({tmp_path}), so this test "
+        "would measure the inside-the-repository rule instead"
+    )
+    result = check(write(tmp_path, "import subprocess\n"), tree="scripts")
+    assert result.returncode == 0, f"{result.stdout}{result.stderr}"
+    assert "--tree" in result.stderr
+
+
 def test_ordinary_subscripting_is_not_a_namespace_lookup(tmp_path: Path) -> None:
     """The control this needed and did not have, written from the damage.
 

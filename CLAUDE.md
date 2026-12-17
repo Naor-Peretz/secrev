@@ -114,7 +114,16 @@ changed, because most of it is behaviour the rest of this file describes:
   since M1 while the gate would have accepted one — and the obligation was carried from
   `TASKS_M5.md` through M6's ledger to M7's box E3. A tree with no entry gets the base set and never
   the union, so an unlisted tree is refused its extras rather than granted them (H-1), and an
-  unknown `--tree` is exit 2 rather than a silent fallback. Pointing the scan at `scripts/` in the
+  unknown `--tree` is exit 2 rather than a silent fallback. **A known one was not enough**: a review
+  on 2026-12-17 measured `self_check.py src/secrev --tree scripts` exiting 0, so the flag could hand
+  the package the scripts tree's extras — a copy of the package carrying `import subprocess` was
+  refused without the flag and permitted with it, which made E3's promise depend on no caller ever
+  passing it. The flag is now bounded by **direction** rather than by spelling: a requested tree
+  whose extras are a subset of the derived tree's is always honoured, a widening one only outside
+  the repository, where nothing ships and there is no directory name to derive from, and it prints
+  the tree it ran under so a green result says which rules produced it. Deleting the flag was the
+  other option and the tests are why it was not taken — they invoke it as a subprocess to assert an
+  exit code, and a fixture directory may not be named `scripts`. Pointing the scan at `scripts/` in the
   gate is **not** done and is a recorded gap, not an oversight: it reports `shutil`, `site` and
   `os.environ` today, and each of those is a judgment about that tree rather than three entries to
   add so a scan goes quiet.
