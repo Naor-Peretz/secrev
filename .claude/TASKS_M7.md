@@ -368,6 +368,52 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         enforcement is written. **Nothing asserts that today**: item 6 is the same gap one level up,
         and this item is therefore the only mechanism, which is precisely what failed last time.
 
+18. - [ ] **`verifications.jsonl` joined on `id` alone cannot express FR-4.6's first trigger**
+        (owner, 2026-12-17, before C1). The id derives from `(relative_path, rule_id, window_sha256,
+        ordinal)`, so changed content mints a **new** id: the prior verification matches nothing in
+        this run and the candidate arrives with no verification at all. **Confirmed by reading the
+        three places rather than taken** — FR-4.6's first row, §7's record, and `ids.py`.
+
+        **The effect is right by accident and the state is unreachable.** Row 1's consequence is
+        "back to `unresolved`, full re-review", and an unjoined candidate *is* unresolved, so a
+        reader watching behaviour sees the correct outcome. What never happens is the judgment: FR-4.6
+        says "each prior verification is **re-evaluated** against these triggers", and a record whose
+        pair cannot be found is not evaluated against anything. §7's `freshness` enum lists
+        `invalidated`, so **the contract declares a value the join cannot produce** — and the comment
+        beside the key says, in these words, *"the candidate id from hits.jsonl; the whole join key"*.
+        That sentence is the defect, stated by the contract itself.
+
+        **Sharper than the state being missing: rows 1 and 7 collapse into one observable.** A
+        content change and a vanished hit both present as *a verification whose id matches no current
+        candidate*, and their consequences are opposite — full re-review versus FR-4.9's targeted
+        re-checks, which are never auto-resolved because absence of a match is never evidence of a
+        fix. That is FR-4.7's own collapse one level down: the requirement forbids invalidated and
+        expired sharing a queue, and this shares a *representation* between invalidated and vanished,
+        which no queue discipline above it can recover.
+
+        **And it turns an already-recorded residue into a false invalidation.** `ids.py` and
+        `STACK.md` §5 both name the one way an id moves without its content moving: `ordinal` counts
+        byte-identical windows, so deleting or editing an indistinguishable twin renumbers the
+        survivor. Under an id-only join that survivor loses a verification its own content never
+        invalidated — the residue is not new, its consequence is, and it argues for the same remedy
+        from the opposite direction.
+
+        **Remedy direction, the owner's: a secondary key that finds the prior record** — `file`,
+        `rule_id` and `anchor` were named as the example. Two things are deliberately left open
+        rather than decided here. `anchor` is `{file, symbol}` and a symbol exists only where the
+        source has one, so a prose or manifest record needs a key defined for all four sources, not
+        for the structural one. And the key has to be **findable without being collapsing**: it must
+        pair a prior verification with the candidate that replaced it, while still keeping D-6's two
+        byte-identical matches apart — the tension `ordinal` exists to resolve, arriving on the join
+        side.
+
+        **Scope.** The fix edits §7's contract, which the owner's boundary of the same day reserves
+        to them, so this item records and blocks rather than edits. **Box C0** carries it, ahead of
+        C1 by the owner's instruction and for D-4's reason: a judgment stored under a join that
+        cannot express invalidation is a judgment whose expiry nobody can compute afterwards, and
+        there is no verification yet to migrate. What would catch its loss is C0's own condition — it
+        cannot be ticked without a test in which row 1 is observable **and distinct from** row 7.
+
 ## Awaiting owner decision
 
 **This section exists because the owner drew a line this ledger had not** (2026-12-17): items 14 and

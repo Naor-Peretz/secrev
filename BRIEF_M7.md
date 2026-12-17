@@ -157,9 +157,21 @@ what was convenient to finish, which is the shape item 23 named.
 
 **C — the FR-4.6 triggers**
 
+- [ ] **C0** The join between `verifications.jsonl` and `hits.jsonl` is specified so that FR-4.6's
+      **first** trigger can fire — owner, 2026-12-17, and **before C1**. Keyed on `id` alone it
+      cannot: the id embeds `window_sha256`, so changed content mints a new id, the prior
+      verification pairs with nothing and the candidate simply arrives unverified. The outcome looks
+      right and the **judgment never happens**, `freshness: invalidated` is a value the join cannot
+      produce, and a content change is indistinguishable from a **vanished** hit — two rows whose
+      consequences are opposite. A secondary key is the direction (`file`, `rule_id`, `anchor`); it
+      must be defined for all four sources rather than for the structural one, and must not collapse
+      D-6's byte-identical pair. **This box cannot be ticked without a test in which row 1 is
+      observable and distinct from row 7**, and the §7 edit itself is the owner's, per the boundary
+      of the same day. `TASKS_M7.md` item 18 carries the reading and the compounding `ordinal` case.
 - [ ] **C1** All seven trigger rows implemented, each with a test, and **invalidated and expired are
       not one queue** (FR-4.7). Batch re-affirmation is available for expired and refused for
-      invalidated.
+      invalidated. **C0 first** — four of the seven rows are findable by id and the first is not, so
+      "all seven implemented" is not reachable before the join is specified.
 - [ ] **C2** A `vanished` hit is never auto-resolved (FR-4.9), and the gate says so rather than
       omitting it.
 - [ ] **C3** Twenty mutations of the trigger table attempted; each defeated or recorded. M6's C2
