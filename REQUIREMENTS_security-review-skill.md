@@ -448,6 +448,27 @@ the others structurally cannot.
   and a hash of the enclosing block are hashes of different spans; comparing them across a change
   in the definition reports "the content changed" for a window that was never the same window.
   Carrying the spec makes the comparison refuse rather than mislead (`STACK.md` §5).
+
+  **The verification record is a sibling artifact, not a block inside `hits.jsonl`** — corrected
+  2026-12-17 (owner decision; `BRIEF_M7.md` §6 Q1 raised the conflict, `.claude/TASKS_M7.md` carries
+  the three readings and why this one). It lives in `verifications.jsonl` in the workspace, one
+  record per resolution, keyed by the candidate `id` that `ids.py` derives. The join is on `id`
+  alone, which is what makes `id` worth deriving from content rather than from a traversal counter.
+
+  This is required by NFR-3 and not a convenience. A verification record carries `verified_at`, and
+  NFR-3 forbids a timestamp in deterministic output with `run.json` the only exemption — so a
+  verification block inside `hits.jsonl` puts a mutable, dated field inside the artifact the
+  determinism stage compares byte for byte. Nothing in that stage distinguishes a freshly generated
+  ledger from a triaged one, so the conflict does not resolve itself: the stage would either fail on
+  a file that legitimately differs, or be excluded and stop checking the invariant it exists for. A
+  red gate that means nothing and a green one that verifies nothing are both failures this project
+  has already shipped once.
+
+  The split also gives FR-4.6 what it needs. `hits.jsonl` is written once per run and compared;
+  `verifications.jsonl` is re-read and rewritten on every re-review, which is exactly what the
+  trigger table below does to it. Two files with opposite lifecycles were one file only by omission.
+  The cost is a join on every consumer, and it is real; D-4 is the reason it is paid here rather
+  than discovered later, since NFR-3 is the one requirement that does not survive being retrofitted.
 - **FR-4.6** On re-review, each prior verification is re-evaluated against these triggers, and the
   trigger class determines the consequence:
 
@@ -622,18 +643,57 @@ rewritten piecemeal.
   "status": "unresolved",          // unresolved | finding | verified-ok | deferred
   "resolution_note": null,
   "finding_id": null,
-  "catalog_version": "2026.08.1",
-  "window_spec": "lines-20",       // what the window covered; see STACK.md §5 and FR-4.6
-  "verification": {                // present only when status == "verified-ok"
-    "verified_at": "2026-08-30T09:14:00Z",
-    "target_version": "v0.9.14",
-    "window_sha256": "9f2c…",
-    "window_spec": "lines-20",     // the two hashes above are comparable only at equal spec
-    "anchor": {"file": "src/app/paths.py", "symbol": "validate_output_path"},
-    "manifest_sha256": "4ab1…",
-    "ttl_days": 180,
-    "freshness": "valid"           // valid | expired | invalidated | vanished
-  }
+  "match_excerpt": "if path in DENY:", // the matched text, redacted per G-3 then truncated
+  "catalog_version": "2026.08.1",  // the version of the ruleset that produced THIS record.
+                                   // To be renamed `ruleset_version`; still `catalog_version`
+                                   // in the shipped record — see the note below
+  "window_spec": "lines-20"        // what the window covered; see STACK.md §5 and FR-4.6
+}
+```
+
+Two corrections to the record above, owner decisions of 2026-12-17 (`BRIEF_M7.md` §6 Q3,
+`.claude/TASKS_M7.md`):
+
+**`match_excerpt` was shipped and undocumented.** It is in the record, in the goldens, and in G-3's
+redaction path, and §7 omitted it — an omission in the document rather than a field to delete.
+Redaction runs *before* truncation, never after: a credential cut at the length limit escapes a
+redactor that only matches whole values, which was a real defect.
+
+**`catalog_version` is to be renamed `ruleset_version`, and the name has been false for most records
+since M2.** A surface record carries the kinds file's version, a structural record the rule file's, a
+pattern record the *pack's*, and a closure record `CLOSURE_RULES_VERSION`; only one of those four is
+a catalog. It is the field FR-4.6's version-drift trigger reads.
+
+**The rename is specified here and not yet applied**, which is stated rather than left to be
+discovered: the shipped record still spells it `catalog_version`, and a contract describing a name
+the code does not use is the same defect as code contradicting the contract, read from the other
+side. It lands in its own commit with every golden regenerated, and that commit is **blocked on a
+scope decision** — the field is constructed by four modules and two data files that M7 is refused by
+name, so the rename cannot be done under this milestone's permits. `.claude/TASKS_M7.md` item 16
+carries it. `verifications.jsonl` below is a new artifact and so carries the correct name from the
+start; the two spellings coexisting is the cost of the staging, and naming that cost is cheaper than
+a reader finding it.
+
+**The verification block is no longer part of this record** (FR-4.5, corrected the same day). It is a
+sibling artifact keyed by `id`, because it carries `verified_at` and NFR-3 forbids a timestamp in a
+byte-compared artifact. FR-4.5 above carries the reasoning.
+
+```jsonc
+// verifications.jsonl — one JSON object per resolution, joined to hits.jsonl on `id`.
+// Re-read and rewritten on every re-review (FR-4.6), which is why it is not in the
+// byte-compared ledger: the two files have opposite lifecycles.
+{
+  "id": "H-0042",                  // the candidate id from hits.jsonl; the whole join key
+  "verified_at": "2026-08-30T09:14:00Z",
+  "verified_by": "security-reviewer@2026.08",
+  "target_version": "v0.9.14",
+  "ruleset_version": "2026.08.1",  // the version in force when the judgment was made
+  "window_sha256": "9f2c…",
+  "window_spec": "lines-20",       // the hash above is comparable only at equal spec
+  "anchor": {"file": "src/app/paths.py", "symbol": "validate_output_path"},
+  "manifest_sha256": "4ab1…",
+  "ttl_days": 180,
+  "freshness": "valid"             // valid | expired | invalidated | vanished
 }
 ```
 

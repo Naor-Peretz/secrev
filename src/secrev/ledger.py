@@ -101,6 +101,26 @@ CLOSURE_DIGEST_SPEC = "digest-pair"
 # false — a grouped record has no line.
 CITATION_SET_SPEC = "citation-set"
 
+# The closure's window for a symlink that leaves the target root (M7, box E1).
+# Its span is the link's own text — what `readlink` returns — and not lines, so
+# it gets a name of its own under C-2, like `digest-pair` and `citation-set`
+# before it. There is no line to anchor on: the link *is* the file, and
+# `inventory.walk` has never followed one.
+#
+# **The span is the link text and never a resolved path**, which is the half an
+# external review had to specify because the code was already right and nothing
+# said so. `inventory._symlink_entry` stores `link.readlink()` and confines
+# `Path.resolve` to a boolean inside `_escapes`; the obvious implementation of
+# this record — resolve the link, report where it points — would put an absolute
+# path from the *reviewer's* machine into `hits.jsonl` and into the report, which
+# NFR-3 forbids in deterministic output and which leaks the reviewer rather than
+# the target.
+#
+# It is also the right FR-4.6 trigger. A reviewer who concludes an escaping link
+# is benign has judged *where it points*, so re-pointing it must expire that
+# verification and renaming an unrelated file must not.
+LINK_TARGET_SPEC = "link-target"
+
 # `BRIEF_M1.md` §5: "the matched span with a small margin, truncated to 200
 # chars". Cited wrongly as `STACK.md` §5 until M3.5 — §5 there fixes traversal,
 # hashing and the window, and says nothing about excerpts. The number was right

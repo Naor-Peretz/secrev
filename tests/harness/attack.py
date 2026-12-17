@@ -1721,14 +1721,26 @@ def test_documentation_architect_still_points_at_stack_md() -> None:
 # ------------------------------------------------------------ current milestone
 
 
-def test_milestone_marker_is_m6() -> None:
-    """M5 is closed and merged as PR #23, so the marker moves to `M6`.
+def test_milestone_marker_is_m7() -> None:
+    """M6 is closed and merged as PR #39, merge commit `530e259`, so the marker
+    moves to `M7`.
 
     **Moved last, and that order is the whole content of this assertion.**
-    `BRIEF_M6.md` and the M6 case in `scope-guard.sh` landed first, with three
-    assertions above exercising that case — two permits and an objection,
-    because a case that only objects can pass by objecting to everything — and
-    only then this file. The same order M4 and M5 used, for the same reason.
+    `.claude/TASKS_M7.md` landed first — in its own commit, ahead of the brief
+    that names it, which is the defect M5 recorded about itself — then
+    `BRIEF_M7.md`, then the M7 case in `scope-guard.sh` with two assertions above
+    exercising it, a permit and an objection, because a case that only objects
+    can pass by objecting to everything. Only then this file. The same order M4,
+    M5 and M6 used, for the same reason.
+
+    **M7's permit assertion is the first one in this file that can fail**, and an
+    attempted defeat is what established that. Its first draft used the shape
+    every permit test here uses, `rc == PASS_THROUGH and not asks(out)`, and
+    deleting two of the five named permits added **zero** failures measured as a
+    delta against an identical copy: a missing permit falls through to the
+    directory note, and since H-10 a note is not an `ask`. Rewritten to assert
+    the guard said *nothing*, the same defeat adds exactly one. `TASKS_M7.md`
+    item 7 carries it, and M5's and M6's permit tests still have the old shape.
     Moving the marker first used to write-lock the scoped tree against a
     milestone nobody had scoped: `scope-guard.sh` ends in `note_no_rules`,
     which **refused** until H-10, so every write to `src/` was refused until
@@ -1758,13 +1770,17 @@ def test_milestone_marker_is_m6() -> None:
     is survivable; only one is survivable without a window in which nothing can
     be written.
 
-    **This milestone added a third thing to land before the marker**, because
-    H-4 gained a path: `skills/security-review/` is protected, and the
-    protection went in before `SKILL.md` exists so that a guard was never
-    watching a file after its first write. `test_the_procedure_does_not_exist_yet`
-    is what makes that ordering a measurement.
+    **M6 added a third thing to land before the marker**, because H-4 gained a
+    path: `skills/security-review/` is protected, and the protection went in
+    before `SKILL.md` existed so that a guard was never watching a file after its
+    first write. **M7 adds a fourth**: `is_nfr3_path` names `src/secrev/verify.py`
+    ahead of the file, the way it named `surfaces.py` and `closure.py`, because
+    the verification record carries `window_sha256` and `window_spec` and is
+    determinism-bearing by construction. `test_verify_is_absent_until_m7_writes_it`
+    is what makes that ordering a measurement rather than a claim, and says in its
+    own text to invert itself when the module arrives.
     """
-    assert (REPO / ".claude" / "MILESTONE").read_text(encoding="utf-8").strip() == "M6"
+    assert (REPO / ".claude" / "MILESTONE").read_text(encoding="utf-8").strip() == "M7"
 
 
 def _unticked(brief: str) -> list[str]:
@@ -3159,6 +3175,179 @@ def test_m6_objects_to_the_pipeline_for_its_own_reason() -> None:
         assert "no rules describing this write" not in message, (
             f"M6 has rules; it must not answer as though it had none: {message}"
         )
+
+
+def test_m7_permits_the_five_modules_its_brief_names() -> None:
+    """A milestone that cannot write its own remit teaches people to click
+    through the guard (the M2 precedent), and M7's remit is `src/secrev/` —
+    refused to M6 by name one milestone ago, because M6 wrote prose.
+
+    By **filename**, not by directory: `BRIEF_M7.md` §2 names five modules, and
+    a `src/secrev/` permit would also cover `sweep.py`, `surfaces.py`,
+    `structure.py`, `ids.py` and `inventory.py`, which a gate has no business
+    changing to make itself easier to write (P11).
+
+    **The assertion is "said nothing", not "did not ask", and H-8 is why.** The
+    first version of this test read `rc == PASS_THROUGH and not asks(out)` — the
+    shape every permit assertion in this file uses — and deleting two of the five
+    permits changed **nothing**: a deleted permit falls through to the
+    `*src/secrev/*` branch, which emits a note and exits 0, and since H-10 a note
+    is not an `ask`, so `asks(out)` is false either way. Measured as a delta
+    against an identical copy, the defeat added zero failures. A silent permit
+    and a noted permit are different states and the old form could not tell them
+    apart, which is H-1's distinction arriving in an assertion rather than in a
+    gate. Recorded as `TASKS_M7.md` item 7, because the same vacuous form sits on
+    M5's and M6's permit tests too and fixing those is not this milestone's.
+    """
+    for relative in (
+        "src/secrev/verify.py",
+        "src/secrev/ledger.py",
+        "src/secrev/closure.py",
+        "src/secrev/recon.py",
+        "src/secrev/cli.py",
+        "scripts/self_check.py",
+        "skills/security-review/SKILL.md",
+    ):
+        rc, message = scope_note("M7", relative)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert not message, (
+            f"{relative} is M7's remit and the guard said something about it: "
+            f"{message!r} — a permit that emits a note is a permit by fall-through"
+        )
+
+
+def test_m7_objects_to_what_it_may_not_write_for_its_own_reason() -> None:
+    """The half that carries the weight. A permit cannot tell "allowed by name"
+    from "allowed by silence", because M7's branch ends in a catch-all; only a
+    refusal needs the path to reach the rules at all.
+
+    The two `src/secrev/` and `scripts/` entries are the sharp ones: both
+    directories are *open* to this milestone by filename, so the note proves the
+    permit is a list rather than a directory. And each objection must give M7's
+    own reason — falling through to `note_no_rules` would say "this milestone
+    needs its own rules added here", which is false once they exist, and a guard
+    giving a reason that no longer holds teaches a reader to stop believing the
+    message (H-9).
+    """
+    cases = {
+        "src/secrev/sweep.py": "five modules",
+        "scripts/check.sh": "one file",
+        "patterns/_base.yaml": "coverage gap",
+        "surfaces/_surfaces.yaml": "M8",
+        "structure/_structure.yaml": "sinks",
+        "threat-models/skill.md": "M3",
+    }
+    for relative, expected in cases.items():
+        rc, message = scope_note("M7", relative)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks ({relative}, rc={rc})"
+        assert expected in message, f"M7's note on {relative} must say why: {message}"
+        assert "no rules describing this write" not in message, (
+            f"M7 has rules; it must not answer as though it had none: {message}"
+        )
+
+
+def test_the_content_checks_reach_m7s_own_files() -> None:
+    """The repair an external review of PR #42 measured into existence.
+
+    Every milestone branch from M3 onward ended in `exit 0`, so the content
+    checks after the dispatch — severity, dedup, multiline, AST, surfaces,
+    ledger-gating — were **unreachable from M3 to M7**. Measured with one
+    severity write per milestone through the real hook: M1 and M2 noted it, M3,
+    M6 and M7 emitted only the path note, M3.5 to M5 said nothing at all. The
+    checks had not been handed to another milestone; no milestone ran them.
+
+    Three claims in the tree contradicted that silence, which is why it is a
+    defect and not a design: the AST check's comment said it "stays correct for
+    M1, M2 and M3" while never running under M3; the severity message was
+    corrected from M6 to M9 under H-9 at a point when it could no longer be
+    emitted; and `BRIEF_M7.md` §1 puts severity in the not-now table while the
+    check meant to catch it was dead in exactly the milestone whose `src/` is
+    open.
+
+    Only M7's branch is repaired, because only M7's branch is M7's
+    (`BRIEF_M7.md` §1). M3 to M6 are `TASKS_M7.md` item 9.
+    """
+    rc, message = scope_note("M7", "src/secrev/verify.py", 'severity = "high"\n')
+    assert rc == PASS_THROUGH, f"the guard reports, never blocks (rc={rc})"
+    assert "M9" in message, (
+        "the severity check does not reach M7's own files, so the milestone that "
+        f"opens src/ for triage is the one that cannot be told off for Phase 6: {message!r}"
+    )
+
+
+def test_the_ledger_gate_check_is_silent_on_the_milestone_that_owns_it() -> None:
+    """The other half of the same repair, and the reason it is two tests.
+
+    Making the checks reachable under M7 makes one of them fire on M7's entire
+    subject: "gates on the ledger — M7" would be the guard answering a write with
+    the name of the milestone making it, which is the self-contradiction H-9 is
+    about and the thing that teaches people to click through a guard. Scoped out
+    under M7, on the AST-under-M4 and surfaces-under-M2 precedent.
+
+    `def triage` goes with it: triage is Phase 4 and Phase 4 is M7's gate, so the
+    function-name half of the severity check is split out and skipped here —
+    while a literal `severity =` stays refused under every milestone, because
+    that one really is M9's (BRIEF_M6.md §6 Q3).
+    """
+    for body in ("def verify_ledger(hits):\n", "def triage_hits(hits):\n"):
+        rc, message = scope_note("M7", "src/secrev/verify.py", body)
+        assert rc == PASS_THROUGH, f"the guard reports, never blocks (rc={rc})"
+        assert not message, (
+            f"the guard objected to M7's own subject: {message!r} — "
+            "a note naming M7 as the answer, under M7, contradicts itself (H-9)"
+        )
+
+    rc, message = scope_note("M1", "src/secrev/sweep.py", "def verify_ledger(hits):\n")
+    assert "M7" in message, (
+        "the ledger-gate check is now silent everywhere, so scoping it out under "
+        f"M7 removed it rather than narrowing it: {message!r}"
+    )
+
+
+def test_verify_is_absent_until_m7_writes_it() -> None:
+    """`is_nfr3_path` names `verify.py` before the file exists, the way it named
+    `surfaces.py` in M2 and `closure.py` in `m4/close` — a generator of
+    deterministic output that `determinism-guard.sh` does not name is silent,
+    and the verification record carries `window_sha256` and `window_spec`, so it
+    is determinism-bearing by construction.
+
+    This holds the *ordering* rather than claiming it: while the module is
+    absent, the name in `paths.sh` is an assertion about a file nobody has
+    written. **Invert this when `src/secrev/verify.py` arrives** — assert that
+    the guard fires on it, as `test_determinism_guard_speaks_on_closure` does —
+    and delete this. Leaving it would make a green suite mean the opposite of
+    what it says.
+
+    **The second half asserts behaviour, and the first version of it did not.**
+    It read `"verify.py" in paths`, which the *comment* above the case line
+    satisfies: deleting the line and keeping the comment left this test green,
+    measured. That is item 7's class a second time in the same session — an
+    assertion that cannot fail — so the check now sources `paths.sh` and calls
+    `is_nfr3_path`, with a name the function must reject beside it, because an
+    answer of 0 to everything would pass a one-sided check just as well.
+    """
+    assert not (REPO / "src" / "secrev" / "verify.py").exists(), (
+        "verify.py exists now, so this assertion has inverted: replace it with "
+        "one that writes to the file and asserts determinism-guard.sh fires, "
+        "the way closure.py's did when it arrived in M5"
+    )
+
+    def answers(relative: str) -> int:
+        script = '. "$1"; is_nfr3_path "$2"'
+        return subprocess.run(
+            ["/bin/sh", "-c", script, "sh", str(HOOKS / "lib" / "paths.sh"), relative],
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    assert answers("src/secrev/verify.py") == 0, (
+        "is_nfr3_path does not name verify.py, so the first commit that adds it "
+        "writes a deterministic generator no guard watches (BRIEF_M7.md §3)"
+    )
+    assert answers("src/secrev/verify.pyc") != 0, (
+        "is_nfr3_path answers 0 for a path it should not name, so the assertion "
+        "above would hold whatever the function did"
+    )
 
 
 def test_the_gate_snapshots_exactly_the_protected_paths() -> None:

@@ -59,8 +59,17 @@ The rules that decide bytes, stated because they are the ones not to revise:
   follows symlinks, which `inventory.walk` has never done, and would make the
   artifact depend on what is outside the target.
 
-  **A reference that leaves the root is recorded and never read**, like a
-  symlink escaping it (P9, G-4).
+  **A reference that leaves the root is recorded and never read**, and so is a
+  symlink escaping it (P9, G-4) — `closure.escaping_symlink`, one record per
+  escaping link, windowed on the link's own text.
+
+  That sentence used to read "like a symlink escaping it", and the analogy was
+  false for two milestones: symlinks produced **no record at all**. `STACK.md`
+  §5 has said unconditionally since M1 that such a link "is itself a candidate",
+  `CLAUDE.md` restated it, FR-1.2 agreed from the other side — and the code met
+  none of them, which was measured rather than reasoned about on 2026-12-13.
+  Nothing was in dispute and nothing needed raising; the documents were right
+  and this file cited one of them as precedent for something it did not do.
 
   **Nothing is fetched.** `STACK.md` §2.1 forbids runtime network calls, and
   FR-1.2 already gives the answer: a resource named for fetching is a member
@@ -90,6 +99,7 @@ from secrev.inventory import (
 from secrev.ledger import (
     CITATION_SET_SPEC,
     CLOSURE_DIGEST_SPEC,
+    LINK_TARGET_SPEC,
     WINDOW_SPEC,
     Hit,
     excerpt,
@@ -493,6 +503,15 @@ RULE_ESCAPING = "closure.escaping_reference"
 RULE_CHANGED = "closure.content_changed"
 RULE_AMBIGUOUS = "closure.ambiguous_reference"
 RULE_CITATIONS = "closure.unresolved_citations"
+# M7 box E1, the obligation `STACK.md` §5 has stated unconditionally since M1 and
+# no source implemented: a symlink leaving the root "is itself a candidate (a
+# closure question, per P9)". Measured absent on 2026-12-13 — `recon.json` said
+# `escapes_root: true` and `hits.jsonl` held no record naming the link — and the
+# consequence lands here rather than in M5: under P4 a candidate that never
+# enters the ledger can never *be* `unresolved`, so FR-4.3's gate cannot see it
+# and reports success. That is H-1's collapse in the product, in the first place
+# a hostile target would put something.
+RULE_ESCAPING_LINK = "closure.escaping_symlink"
 
 # **The ledger contract for this source** (owner decision, 2026-10-08), after the
 # owner ran the branch on three real targets and measured what reaches
@@ -614,6 +633,13 @@ _QUESTIONS = {
         "file gets a full read under FR-3.15 regardless, which is what covers "
         "the ones this record groups."
     ),
+    RULE_ESCAPING_LINK: (
+        "This symlink points outside the target root. Nothing here followed it, "
+        "so what is on the other side has not been reviewed: is it read at load "
+        "or run time, and is it inside the artifact's control? A link is also a "
+        "write path — a loader that writes through it writes outside the target "
+        "(P7, G-4)."
+    ),
 }
 
 _PRECISIONS = {
@@ -635,6 +661,11 @@ _PRECISIONS = {
     # A document naming a path it does not load is the normal case, which is the
     # whole reason these are grouped.
     RULE_CITATIONS: "low",
+    # The filesystem answered this one. `escapes_root` is not a guess about what
+    # a line meant — the link exists, its text is read, and the join either
+    # leaves the root or it does not. What stays for the reader is whether the
+    # escape matters, which is judgment rather than precision (FR-3.2).
+    RULE_ESCAPING_LINK: "high",
 }
 
 # What this source cannot reach, one line each, so a reader sees the limit
@@ -1130,6 +1161,7 @@ class _Record:
 def _pending_records(
     unresolved: tuple[Unresolved, ...],
     changed: list[tuple[FileEntry, str]],
+    escaping: tuple[FileEntry, ...],
     roots: frozenset[str],
     read_files: frozenset[str],
 ) -> dict[str, list[_Record]]:
@@ -1218,6 +1250,36 @@ def _pending_records(
                 window_spec=CLOSURE_DIGEST_SPEC,
             )
         )
+
+    for entry in escaping:
+        # Line 0 for the same reason, and more plainly: a symlink has no lines at
+        # all. The span is the link's own text (`LINK_TARGET_SPEC`), never a
+        # resolved path.
+        #
+        # **Every escaping link, whether or not the closure reaches it.** The
+        # rest of this source reports on members — things a root pulls in — and
+        # scoping this to them would have left the gap exactly where it already
+        # was: a link nothing references is in `unreachable`, which is a
+        # coverage-gap line and not a ledger record, so under P4 it would still
+        # have no exit. The first place to hide something from a closure-based
+        # review is outside the closure, and an escaping link there is the case
+        # `STACK.md` §5 is actually about.
+        target = entry.symlink_target or ""
+        pending.setdefault(entry.path, []).append(
+            _Record(
+                line=0,
+                rule_id=RULE_ESCAPING_LINK,
+                reference=target,
+                reason=(
+                    f"this symlink points to {target!r}, which is outside the target root. "
+                    "Nothing here followed it: inventory.walk does not follow symlinks, so "
+                    "neither the link's destination nor anything it would pull in has been "
+                    "read. The text is the link's own, as readlink gives it — never a "
+                    "resolved path, which would be absolute and name the reviewer's machine"
+                ),
+                window_spec=LINK_TARGET_SPEC,
+            )
+        )
     return pending
 
 
@@ -1241,6 +1303,12 @@ def _record_text(record: _Record, lines: list[str]) -> tuple[str, str]:
         # windowing them would identify the content whose provenance is in
         # question.
         return record.reason, record.reason
+    if record.window_spec == LINK_TARGET_SPEC:
+        # `link-target`: the link's own text is the window, so re-pointing the
+        # link expires the verification and nothing else does. The excerpt is the
+        # reason, which quotes that text — a bare target would read as a path in
+        # the target rather than as what a link points at.
+        return record.reference, record.reason
     if 1 <= record.line <= len(lines):
         return window(lines, record.line - 1), lines[record.line - 1]
     # A reference whose referring file has no lines this run read: a root the
@@ -1277,6 +1345,7 @@ def _unreachable_gap(unreachable: tuple[str, ...]) -> list[str]:
 def _hits(
     unresolved: tuple[Unresolved, ...],
     changed: list[tuple[FileEntry, str]],
+    escaping: tuple[FileEntry, ...],
     lines_by_path: dict[str, list[str]],
     roots: frozenset[str],
 ) -> list[Hit]:
@@ -1303,7 +1372,7 @@ def _hits(
     one record per referring file, windowed on the set of paths it cites. See
     `_PER_INSTANCE_KINDS` for which references group and why.
     """
-    pending = _pending_records(unresolved, changed, roots, frozenset(lines_by_path))
+    pending = _pending_records(unresolved, changed, escaping, roots, frozenset(lines_by_path))
     hits: list[Hit] = []
     for from_path in sorted(pending):
         records = sorted(pending[from_path])
@@ -1827,6 +1896,10 @@ def closure(
     )
     reached = {member.path for member in members}
     unreachable = tuple(path for path in sorted(inventory) if path not in reached)
+    # Every inventoried symlink that leaves the root, member or not (box E1).
+    # `inventory` is already keyed in sorted order by `walk`, and this reads it
+    # rather than the closure graph on purpose: see `_pending_records`.
+    escaping = tuple(inventory[p] for p in sorted(inventory) if inventory[p].escapes_root)
     return Closure(
         roots=roots,
         roots_given=roots_given,
@@ -1837,6 +1910,7 @@ def closure(
         hits=_hits(
             unresolved,
             graph.changed,
+            escaping,
             graph.lines_by_path,
             frozenset(item.path for item in roots),
         ),

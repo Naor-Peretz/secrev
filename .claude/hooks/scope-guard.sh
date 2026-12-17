@@ -624,6 +624,111 @@ case "$MILESTONE" in
     esac
     ;;
 
+  # M7 inverts M6 again. M6 wrote prose and was refused src/ and scripts/ by
+  # name; M7 writes the gates, so both are open — but open *by filename*, which
+  # is the normal form since M5 and the owner's correction to M5's first draft:
+  # a brief that names files names something a guard can check, and declining to
+  # check it is a weaker rule arguing for itself.
+  #
+  # The data directories stay refused by name, not by omission (the D-1 lesson
+  # from M3). A gate reads rulesets; it does not get to change what they ask.
+  M7)
+    case "$path" in
+      # The five modules BRIEF_M7.md §2 names, and no other. verify.py is new;
+      # ledger.py gains the §7 fields; closure.py and recon.py are items 4 and
+      # 5, the two corrections to shipped behaviour M6 could not make.
+      #
+      # **These fall through rather than exiting, and that is a repair.** An
+      # external review of PR #42 measured it: every milestone branch from M3
+      # onward ended in `exit 0`, so the content checks below — severity, dedup,
+      # multiline, AST, surfaces, ledger-gating — were **unreachable from M3 to
+      # M7**. One severity write per milestone through the real hook: M1 and M2
+      # note it, M3, M6 and M7 emit only the path note, M3.5 to M5 say nothing
+      # at all. The checks had not moved to another milestone; no milestone ran
+      # them. Only M7's case is repaired here, because M7's case is the only one
+      # M7 added (BRIEF_M7.md §1); M3 to M6 are recorded in TASKS_M7.md item 9.
+      src/secrev/verify.py|*/src/secrev/verify.py) ;;
+      src/secrev/ledger.py|*/src/secrev/ledger.py) ;;
+      src/secrev/closure.py|*/src/secrev/closure.py) ;;
+      src/secrev/recon.py|*/src/secrev/recon.py) ;;
+      src/secrev/cli.py|*/src/secrev/cli.py) ;;
+      # Item 2: the per-tree import allowlist. One file, because that is the
+      # whole of M7's business in scripts/ and a directory permit would also
+      # cover check.sh, the determinism check and the licence allowlist. Falls
+      # through too — the AST check below already skips `scripts/`, which is the
+      # one content check that would be wrong here.
+      scripts/self_check.py|*/scripts/self_check.py) ;;
+      # Phase 2's and Phase 4's gate paragraphs, which M6 wrote as prose naming
+      # this milestone. M7 is what that prose names.
+      skills/security-review/*|*/skills/security-review/*) exit 0 ;;
+      *src/secrev/*)
+        {
+          echo "SCOPE — M7 writes the gates, not the sources that feed them."
+          echo "$path is in src/secrev/, and BRIEF_M7.md §2 names five modules:"
+          echo "verify.py, ledger.py, closure.py, recon.py and cli.py."
+          echo
+          echo "A source that needs changing so a gate reads better is P11 in"
+          echo "the small. If this is a sixth module the gate genuinely needs,"
+          echo "the brief is what moves — not this list, and not quietly."
+        } | emit_note
+        exit 0
+        ;;
+      *scripts/*)
+        {
+          echo "SCOPE — M7's business in scripts/ is one file."
+          echo "$path is in scripts/, and the brief names self_check.py alone:"
+          echo "the per-tree import allowlist, item 2, with its STACK.md §2.1"
+          echo "amendment."
+          echo
+          echo "A gate stage the milestone wants is a finding to record, not a"
+          echo "stage to add here — the rule that held from M1 to M6."
+        } | emit_note
+        exit 0
+        ;;
+      *patterns/*)
+        {
+          echo "SCOPE — the catalog is closed to M7."
+          echo "$path is in patterns/: M1's two packs and M5's two packs."
+          echo
+          echo "Triaging 2,940 candidates is the first time anyone reads them in"
+          echo "bulk, and it will want rules that do not exist. That is a"
+          echo "coverage gap to record. Resolving a candidate by changing the"
+          echo "rule that asked the question is the gate deciding its own input."
+        } | emit_note
+        exit 0
+        ;;
+      *surfaces/*)
+        {
+          echo "SCOPE — M7 gates the ledger; it adds no reachability classes."
+          echo "$path is in surfaces/, and a kind decides which entry points"
+          echo "enter the ledger at all (P11, NFR-6). New kinds are M8."
+        } | emit_note
+        exit 0
+        ;;
+      *structure/*)
+        {
+          echo "SCOPE — the structural rules are M4's, and closed."
+          echo "$path is in structure/, whose parameters decide which calls count"
+          echo "as sinks (STACK.md §8 H-4)."
+        } | emit_note
+        exit 0
+        ;;
+      *threat-models/*)
+        {
+          echo "SCOPE — the threat models are M3's, and closed."
+          echo "$path is in threat-models/, whose overlays decide which questions"
+          echo "every later review of an archetype asks (BRIEF_M3.md §1)."
+          echo
+          echo "FR-2.2's gate is about having presented the composed model before"
+          echo "reading content. Editing what is composed is M8's, and the three"
+          echo "new overlays are M8's too."
+        } | emit_note
+        exit 0
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+
   # M0 is harness repair (BRIEF_M0.md). Its own §2 edits scripts/check.sh, so
   # scripts/ is inside its remit; src/ and patterns/ are the tool and its
   # catalog, which M0 has no business touching. H-6 asks a guard to know what
@@ -659,8 +764,20 @@ note() { concerns="${concerns}• $1 "; }
 # is corrected here rather than only in the ledger.
 printf '%s' "$body" \
   | grep -vE 'severity_hint' \
-  | grep -qE '\bseverity\b[[:space:]]*[:=]|def .*(severity|triage|classify)' \
-  && note "assigns or computes a severity — Phase 6, whose matrix is M9 (BRIEF_M6.md §6 Q3). In M1 patterns are questions, not verdicts (FR-3.2)."
+  | grep -qE '\bseverity\b[[:space:]]*[:=]' \
+  && note "assigns or computes a severity — Phase 6, whose matrix is M9 (BRIEF_M6.md §6 Q3). Patterns are questions, not verdicts (FR-3.2)."
+
+# The function-name half, split out on 2026-12-16 so it can be scoped. `triage`
+# and `classify` are **M7's own verbs** — Phase 4 is the triage gate — so firing
+# this under M7 would answer "assigns or computes a severity" about a write that
+# computes no severity, which is a guard giving a reason that does not hold
+# (H-9). `severity` above stays live under every milestone, because M7 genuinely
+# must not compute one: that is M9's, settled by BRIEF_M6.md §6 Q3.
+if [ "$MILESTONE" != "M7" ]; then
+  printf '%s' "$body" \
+    | grep -qE 'def .*(severity|triage|classify)' \
+    && note "defines triage or classification — Phase 4 is M7's gate and Phase 6's matrix is M9."
+fi
 
 printf '%s' "$body" | grep -qE 'dedup|deduplicat|seen_locations|\(file,[[:space:]]*line\)[[:space:]]*in ' \
   && note "deduplicates by location — D-6 says two patterns on one line stay two hits, always."
@@ -681,9 +798,19 @@ printf '%s' "$body" | grep -qE '\bmultiline\b|re\.MULTILINE|re\.DOTALL' \
 # to click through it, and that costs every other check in this file its
 # credibility.
 #
-# The objection stays correct for M1, M2 and M3, so it is scoped rather than
+# The objection stays correct for M1, M2 and M7, so it is scoped rather than
 # removed. Its own message names M4 as the answer; firing it under M4 would be
 # the guard contradicting itself.
+#
+# **This read "M1, M2 and M3" until 2026-12-16 and was false the day it was
+# written**: M3's branch ended in `exit 0`, so nothing after the dispatch ran
+# under M3, and the claim named the one milestone that could not reach the
+# check. A comment is the second of the three places the stale-mechanism rule
+# ranks — read by whoever comes to change the mechanism — and this one told them
+# the check covered a milestone it had never seen. M7 is in the list because M7
+# is the first milestone since M2 that reaches these checks at all
+# (TASKS_M7.md item 9); M3 to M6 still do not, and that is recorded rather than
+# repaired.
 if [ "$MILESTONE" != "M4" ]; then
   case "$path" in
     scripts/*|*/scripts/*) ;;
@@ -702,8 +829,19 @@ if [ "$MILESTONE" != "M2" ]; then
       && note "enumerates surfaces — M2, a separate candidate source with separate semantics."
 fi
 
-printf '%s' "$body" | grep -qE '\bunresolved\b.*(count|gate|block)|def verify_ledger' \
-  && note "gates on the ledger — M7. Nothing to gate until three sources exist."
+# Skipped under M7, where this is the milestone's entire subject — the AST-under-M4
+# and surfaces-under-M2 precedent, and the same argument: a guard that objects to
+# the work it exists to permit teaches people to click through it, and that costs
+# every other check in this file its credibility. It also contradicts itself,
+# since the note's own answer is "M7".
+#
+# Unreachable from M3 to M7 until 2026-12-16, so this is the first milestone in
+# which the skip was ever needed: before the fall-through repair above, the check
+# could not fire under M7 whether or not it was scoped.
+if [ "$MILESTONE" != "M7" ]; then
+  printf '%s' "$body" | grep -qE '\bunresolved\b.*(count|gate|block)|def verify_ledger' \
+    && note "gates on the ledger — M7. Nothing to gate until three sources exist."
+fi
 
 [ -z "$concerns" ] && exit 0
 

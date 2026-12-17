@@ -107,6 +107,26 @@ changed, because most of it is behaviour the rest of this file describes:
   `ALLOWED_OS_ATTRS` — the last inverted by a third review, after four more spellings walked past
   the table whose own comment had said for two milestones that it could not be enumerated with
   confidence.
+  **The import allowlist is per tree since M7** (`STACK.md` §2.1, `TREE_IMPORTS`): `ALLOWED_IMPORTS`
+  is the shared base and each tree names what it may add, which today is `subprocess` for `scripts/`
+  and nothing for the package. One flat list over both trees meant `src/secrev/` *inherited* a
+  permission it has never used — `recon.py`'s docstring had advertised "no subprocess, anywhere"
+  since M1 while the gate would have accepted one — and the obligation was carried from
+  `TASKS_M5.md` through M6's ledger to M7's box E3. A tree with no entry gets the base set and never
+  the union, so an unlisted tree is refused its extras rather than granted them (H-1), and an
+  unknown `--tree` is exit 2 rather than a silent fallback. **A known one was not enough**: a review
+  on 2026-12-17 measured `self_check.py src/secrev --tree scripts` exiting 0, so the flag could hand
+  the package the scripts tree's extras — a copy of the package carrying `import subprocess` was
+  refused without the flag and permitted with it, which made E3's promise depend on no caller ever
+  passing it. The flag is now bounded by **direction** rather than by spelling: a requested tree
+  whose extras are a subset of the derived tree's is always honoured, a widening one only outside
+  the repository, where nothing ships and there is no directory name to derive from, and it prints
+  the tree it ran under so a green result says which rules produced it. Deleting the flag was the
+  other option and the tests are why it was not taken — they invoke it as a subprocess to assert an
+  exit code, and a fixture directory may not be named `scripts`. Pointing the scan at `scripts/` in the
+  gate is **not** done and is a recorded gap, not an oversight: it reports `shutil`, `site` and
+  `os.environ` today, and each of those is a judgment about that tree rather than three entries to
+  add so a scan goes quiet.
 
 Four things were raised during M3.5 and all four are settled in
 `.claude/TASKS_M3.5.md`, none of them by leaving them alone:
@@ -151,24 +171,40 @@ exits 0 on its placeholder path by design — a green conclusion alone would hav
 advertised install pipes a fetched script into a shell, which is `net.fetch_exec`, one of the nine
 patterns this tool ships.
 
-### The current milestone is M6
+### The current milestone is M7
 
-`.claude/MILESTONE` reads `M6` — the procedure, `BRIEF_M6.md`: `SKILL.md`, the phase order, the
-Phase 2 gate, the structural test that pins it, and the first end-to-end run of the pipeline in
-order. **M0, M1, M2, M3, M3.5, M4 and M5 are closed**, the last merged as PR #23, merge commit
-`9a8fc52`; the marker moved after `BRIEF_M6.md` and M6's `scope-guard.sh` case existed and had a
-permit and a refusal asserted against them (H-6).
+`.claude/MILESTONE` reads `M7` — the gates and the records they refuse on, `BRIEF_M7.md`:
+`secrev verify` and the FR-4.3 refusal, the FR-2.2 Phase 2 gate mechanism M6 specified and did not
+build, and §7's data contracts frozen with the verification and lifecycle records in them.
+**M0, M1, M2, M3, M3.5, M4, M5 and M6 are closed**, the last merged as PR #39, merge commit
+`530e259`; the marker moved after `.claude/TASKS_M7.md`, `BRIEF_M7.md` and M7's `scope-guard.sh`
+case existed and had a permit and a refusal asserted against them (H-6).
 
-**M6's shape is the inverse of M5's.** M5 wrote data and code and was refused prose; M6 writes
-prose and is refused both of the others, each by name — `src/secrev/`, `patterns/`, `surfaces/`,
-`structure/` and `threat-models/`. Two paths are permitted by **name** rather than by directory:
-`skills/security-review/`, which is M6's own tree, and `scripts/protected_snapshot.py`, whose root
-list had to change because the procedure is a protected path. `src/` was the refusal most likely to
-move — `BRIEF_M6.md` §6 Q2 asked whether the Phase 2 gate is prose or a mechanism in `run.json`,
-and a mechanism would have brought `cli.py` into M6's remit. **Q2 answered prose (option (c),
-2026-12-10), so `src/` stays refused** and the mechanism is M7's, beside `verify_ledger.py`. The
-refusal held under test the same day: the first end-to-end run found a stale `--entry` help string
-in `cli.py` and it was recorded rather than fixed (`TASKS_M6.md` item 20).
+**M7 inverts M6 again, and the permits are a list rather than a directory.** M6 wrote prose and was
+refused `src/secrev/` and `scripts/` by name; M7 writes the gates, so both are open — to the five
+modules `BRIEF_M7.md` §2 names (`verify.py`, `ledger.py`, `closure.py`, `recon.py`, `cli.py`) and to
+`scripts/self_check.py`, and to nothing else in either tree. `patterns/`, `surfaces/`, `structure/`
+and `threat-models/` stay refused by name, not by omission (the D-1 lesson from M3): a gate reads
+rulesets and does not get to change what they ask, and resolving a candidate by editing the rule
+that asked the question is the gate deciding its own input.
+
+**The build order is the milestone's main risk, and it is M1's argument in a second place.**
+FR-4.5's verification record is M7's `inventory.py` — six of its eight fields are comparison keys and
+FR-4.6 turns each into a trigger — so the record is frozen before `verify` reads it. A gate written
+against a record that can still gain a field invalidates every judgment stored before the record
+settles, which is D-4 arriving on the very records D-4 is about. `is_nfr3_path` names
+`src/secrev/verify.py` **before the file exists**, the way it named `surfaces.py` in M2 and
+`closure.py` in `m4/close`, with an `attack.py` assertion holding the module absent and saying to
+invert itself on arrival.
+
+**M7's permit assertion is the first in `attack.py` that can fail, and an attempted bypass is what
+established that.** Its first draft used the shape every permit test in that file uses —
+`rc == PASS_THROUGH and not asks(out)` — and deleting two of the five named permits added **zero**
+failures, measured as a delta against an identical copy: a missing permit falls through to the
+directory note, and since H-10 a note is not an `ask`, so the condition held either way. Rewritten to
+assert the guard said *nothing*, the same defeat adds exactly one. A silent permit and a noted permit
+are different states, which is H-1's distinction arriving inside an assertion rather than inside a
+gate; `TASKS_M7.md` item 7 carries it, and M5's and M6's permit tests still have the old shape.
 
 **`skills/security-review/` is a protected path (H-4), added in the change that created the
 directory** — the way `surfaces/` was in M2, `threat-models/` in M3 and `structure/` in M4. It is
@@ -190,11 +226,16 @@ boundary rather than done, by owner decision — TASK-M1-010's macOS run, which 
 `BRIEF_M2.md` §4 because a carried obligation that lives only in a commit message stops being one,
 and which M2's push closed.
 
-**M6's ledger is `.claude/TASKS_M6.md`, and it was created before anything referenced it.** That
-ordering is deliberate: M5 recorded, as a finding about itself, that nothing asserts a brief's named
-ledger exists — `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full commit before the file did. The
-assertion that would catch it is still unwritten and is carried in the new ledger, because it is
-harness work rather than a defect in anything M6 adds. There is deliberately no `TASKS_M4.md`: M4
+**M7's ledger is `.claude/TASKS_M7.md`, and it was committed in its own commit ahead of the brief
+that names it** — as M6's was, and for the reason M5 recorded as a finding about itself: nothing
+asserts a brief's named ledger exists, and `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full
+commit before the file did. Creating the ledger first answers the instance and not the class, so the
+missing assertion is **carried again** (item 6) with the shape of an answer written down — an
+`attack.py` check reading each brief's `TASKS_M*.md` reference and holding that the file is there,
+the same device as the Definition-of-done check that refuses an unticked box below the marker. Four
+obligations moved out of M6's ledger into M7's rather than being left standing, which is the
+mechanism M2's Q7 lacked when it was assigned to a brief that did not yet exist and was lost for
+three milestones. There is deliberately no `TASKS_M4.md`: M4
 kept its decisions and carried obligations in `BRIEF_M4.md` §6, which worked while M4 was open and
 stopped working when it closed — a closed brief is the rule above with a longer shelf life. Writing
 one retroactively was declined (owner decision, 2026-10-07) because a ledger for a closed milestone
@@ -719,7 +760,8 @@ the last checkpoint before work becomes history.
 | `BRIEF_M3.5.md` | Hardening the reviewer against a hostile target. Closed. Written against a review that ran the tool, not from the PRD — where a finding contradicts binding text, the text is corrected through spec-guard. |
 | `BRIEF_M4.md` | The structural source. Closed as PR #16. Four of its twenty-two commits were the source; the rest were the harness, after review found that the layer verifying the project could be defeated. |
 | `BRIEF_M5.md` | The closure (FR-1.2) and the instruction and manifest layers (FR-3.13, FR-3.14). Closed as PR #23. All five §6 questions are answered, and the reasoning is kept in place beside each rather than collapsed into the decision. Two more arrived during implementation and are in `.claude/TASKS_M5.md`, which is where a live decision belongs: a rule *file* is versioned, not the catalog. |
-| `BRIEF_M6.md` | The procedure (PRD §13: "the procedure becomes real") — `SKILL.md`, the phase order, the Phase 2 gate. **Current, and all eighteen Definition-of-done boxes are ticked** — the last two, A1 and E1, on 2026-12-13 against `github.com/anthropics/skills` at `c82f95bc`, whose run answered two findings this project had raised about itself: the instruction-layer amplifier is **prose whose subject is agentic components** and not our own records, measured at 60.1% of records in prose against 33.3% here. Six §6 questions, **all six answered** in `.claude/TASKS_M6.md` — Q1 and Q4 on 2026-11-29, Q2 and Q3 on 2026-12-10, Q5 and Q6 on 2026-12-13. **Q2 was a conflict raised rather than resolved, and raising it is what corrected the PRD**: FR-2.2 made the Phase 2 gate "enforced by SKILL.md structure and validated in evals", the evals are M10, and H-1 does not accept a paragraph as a check — so §12.2's 100% gate-compliance target had nothing measuring it in between. Answered as option (c), prose in M6 with the mechanism specified now and built in M7, and FR-2.2 now names three enforcement layers with the milestone each arrives in. That correction is the signal `BRIEF_M1.md` §8 says not to lose by resolving quietly — the conflict meant the PRD needed correcting, which is the case §8 predicts. |
+| `BRIEF_M6.md` | The procedure (PRD §13: "the procedure becomes real") — `SKILL.md`, the phase order, the Phase 2 gate. **Closed as PR #39, merge commit `530e259`, with all eighteen Definition-of-done boxes ticked** — the last two, A1 and E1, on 2026-12-13 against `github.com/anthropics/skills` at `c82f95bc`, whose run answered two findings this project had raised about itself: the instruction-layer amplifier is **prose whose subject is agentic components** and not our own records, measured at 60.1% of records in prose against 33.3% here. Six §6 questions, **all six answered** in `.claude/TASKS_M6.md` — Q1 and Q4 on 2026-11-29, Q2 and Q3 on 2026-12-10, Q5 and Q6 on 2026-12-13. **Q2 was a conflict raised rather than resolved, and raising it is what corrected the PRD**: FR-2.2 made the Phase 2 gate "enforced by SKILL.md structure and validated in evals", the evals are M10, and H-1 does not accept a paragraph as a check — so §12.2's 100% gate-compliance target had nothing measuring it in between. Answered as option (c), prose in M6 with the mechanism specified now and built in M7, and FR-2.2 now names three enforcement layers with the milestone each arrives in. That correction is the signal `BRIEF_M1.md` §8 says not to lose by resolving quietly — the conflict meant the PRD needed correcting, which is the case §8 predicts. |
+| `BRIEF_M7.md` | The gates and the records they refuse on (PRD §13: "coverage becomes provable, and the ordering gate stops being a paragraph") — `secrev verify` and FR-4.3, the FR-2.2 Phase 2 mechanism M6 specified and did not build, and §7's contracts frozen. **Current: four of twenty-seven boxes ticked** — E1, E2, E3 and F1, the carried corrections and the scope sweep; the gates themselves are unwritten. Four of its boxes carry obligations M6 named this milestone as owner of: the per-tree import allowlist, the scope decision behind FR-4.3, the escaping symlink that enters no ledger, and the marketplace manifest `recon` does not know. Four §6 questions, **all four decided by the owner on 2026-12-17**, and **Q1 was a conflict raised rather than resolved**, in M6's Q2 shape: FR-4.5 put `verified_at` inside a `hits.jsonl` record while NFR-3 forbids a timestamp in deterministic output, with `run.json` the only exempt artifact. Three readings were stated and none chosen — including the one the shipped code already behaved as, which was an argument for saying it out loud and not evidence it had been decided. Approved as reading 2, and **raising it corrected the PRD a second milestone running**: the verification record is now a sibling artifact, `verifications.jsonl`, keyed by candidate `id`, and §7 no longer carries a mutable dated field inside the byte-compared ledger. The owner also bounded the standing instruction in the same ruling — implementation choices inside a brief proceed, **a change to the PRD, to §7's contract, or to a gate's scope definition does not** — a line drawn at what a later milestone cannot undo, which is D-4's subject. |
 
 Resolution order: **a brief loses to `STACK.md`; `STACK.md` loses to the PRD on intent and wins on
 mechanism.** Where a brief and the PRD conflict, raise it rather than silently resolving — a
@@ -805,12 +847,19 @@ wrong invalidates everything above.
   exclusions applied, never silently. Binary = more than 5% non-text bytes in the first 8 KiB,
   inventoried but not swept — **not** a single NUL, which was a one-byte scope evasion until M3.5
   (`STACK.md` §5 carries the measurements behind the threshold).
-  Symlinks never followed; one escaping the root is itself a candidate — **which `STACK.md` §5
-  states unconditionally and no source implements.** Measured 2026-12-13: a target with an escaping
-  symlink yields the correct `escapes_root: true` in `recon.json` and **no ledger record at all**,
-  so under P4 it has no exit and `secrev verify` cannot see it. M2's Q7 resolved the ownership to M5
-  in September and M5 closed without it; `.claude/TASKS_M6.md` item 27 carries the measurement and
-  the remedy, which is `closure.py`'s and refused to M6 by name.
+  Symlinks never followed; one escaping the root is itself a candidate — `STACK.md` §5 states it
+  unconditionally and **`closure.py` implements it since 2026-12-16**, as one
+  `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
+  `link-target`. It went unimplemented from M1 to M7, which is five milestones of a binding sentence
+  being true on paper: measured 2026-12-13, a target with an escaping symlink yielded the correct
+  `escapes_root: true` in `recon.json` and **no ledger record at all**, so under P4 it had no exit
+  and `secrev verify` could not have seen it. M2's Q7 resolved the ownership to M5 in September and
+  M5 closed without it; M6 measured it and was refused the fix by name; M7's box E1 took it, and the
+  record is deliberately emitted for **every** escaping link rather than only closure members —
+  a link nothing references would otherwise sit in `unreachable`, which is a coverage-gap line and
+  not a candidate, leaving the gap exactly where it was. The span is the link text and never a
+  resolved path: that would be absolute, which NFR-3 forbids, and would name the reviewer's machine
+  rather than the target.
 - Two names that differ only by normalisation are refused, not merged
   (`inventory.NormalisationCollision`, exit 2). Both would derive one candidate id, so resolving one
   would resolve the other — and APFS cannot hold both in one directory anyway.
