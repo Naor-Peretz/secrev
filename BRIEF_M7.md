@@ -185,11 +185,17 @@ what was convenient to finish, which is the shape item 23 named.
 - [ ] **D5** A mechanism requiring an **owner action** is proposed, not merely deferred — owner on
       Q4, 2026-12-17. Naming an owner for an obligation is not discharging it: M2's Q7 assigned the
       escaping symlink to M5 in September, M5 closed without it, and the sentence stayed true on
-      paper for five milestones until box E1. The ledger's recommendation is a **token** — the
-      composed model is rendered with a short digest of itself, the owner passes that digest to the
-      next command, and `cli.py` checks it against a recomputation — which proves rendering and a
-      human round-trip, and not reading. The gate's output must say exactly that much. If the token
-      is rejected, D4's plain statement is the delivery and this box says so.
+      paper for five milestones until box E1. The ledger's recommendation was a **token** — the
+      composed model rendered with a short digest of itself, the owner passing that digest to the
+      next command, `cli.py` checking it against a recomputation.
+      **The owner rejected it on 2026-12-17, on the condition this box's own recommendation had
+      written for it**: a token proves nothing if the agent can compose it, and the agent runs the
+      command that renders the model and reads its output. So **this box says so, as it said it
+      would** — D4's plain statement is the delivery, the gate's output says in those words that it
+      proves *ordering* and not *presentation*, and the attestation is carried to **M11 by name** as
+      `TASKS_M7.md` item 17: a hook that returns `ask` on a Phase 3 command while no acknowledgement
+      exists. That carry is M2's Q7 shape and nothing asserts it, which the item records rather than
+      hopes about.
 
 **E — the carried corrections**
 
@@ -231,6 +237,16 @@ what was convenient to finish, which is the shape item 23 named.
       than three entries to add.
 - [ ] **E4** The M5 and M6 goldens that move because of E1 are **regenerated and explained line by
       line**, never repaired.
+- [ ] **E5** Item 14, approved in its narrow form by the owner on 2026-12-17: the gate scans
+      `scripts/` as well as the package, `os.environ` stays **refused** to that tree, the two values
+      `protected_snapshot.py` reads from the environment are passed to it as **arguments from
+      `check.sh`**, and a test pins the floor those reads cannot drop below — nameable without
+      reading the environment, or the test is the mechanism checking itself. `shutil` and `site`
+      enter `TREE_IMPORTS` each with its own reason recorded, never as two entries that quiet a
+      scan. **Blocked, and the block is the box's content:** `scripts/check.sh` is refused to M7 by
+      name, and the guard's comment on the `self_check.py` permit anticipates exactly this — a
+      directory permit "would also cover check.sh". The permit is the owner's to grant, it is not
+      item 16's six names growing a seventh, and this box cannot be ticked before it exists.
 
 **F — the scope decision and the sweep**
 

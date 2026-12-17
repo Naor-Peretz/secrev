@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-199 candidates, 199 rows.
+200 candidates, 200 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -93,8 +93,9 @@ names the ids that gained or lost a row.
 | `eb2ed07948c1a045` | `instruction.approval_bypass` | `TASKS_M6.md:971` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
 | `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:457` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:615` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `4107f82568c65ac2` | `instruction.conceal_action` | `TASKS_M7.md:319` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:554` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:712` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `2bde19984a128153` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |

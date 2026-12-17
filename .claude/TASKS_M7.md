@@ -314,6 +314,19 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         in a brief — a gate whose limits live in a document nobody opens beside the output is a gate
         whose limits nobody encounters. §5 carries the reasoning.
 
+        **Owner decision, 2026-12-17: the token is rejected, and the falsifier this ledger wrote for
+        it is what rejected it.** The recommendation's own "what would make this wrong" said the
+        token is theatre if `SKILL.md` cannot be written without telling the agent the digest. The
+        owner's answer is that it cannot be: the agent runs the command that renders the model and
+        reads its output, so it can compose the digest and pass it to the next command with no
+        person in the line. The condition was satisfied before the mechanism was built — which is
+        the argument for writing falsifiers beside recommendations rather than after them.
+
+        **D4's plain statement is the delivery.** The box and the gate's output both say, in those
+        words, that the gate proves **ordering** and not **presentation**. The attestation itself —
+        a hook returning `ask` on a Phase 3 command while no acknowledgement exists — is **M11's, by
+        name**, and is item 17 below rather than a sentence here.
+
 12. - [ ] **M7 opens `scripts/self_check.py` in the same milestone it opens `src/secrev/`**
         (review S2), so the work being checked can change its own check, and since H-10 the only
         remaining control is the approval `commit-review.sh` asks at every commit. Box E3 now
@@ -338,6 +351,23 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
 15. — **moved to "Awaiting owner decision" below** (owner, 2026-12-17). Kept at its number.
 
+17. - [ ] **The Phase 3 acknowledgement attestation is M11's, by name** (owner, 2026-12-17, in the
+        same ruling that rejected D5's token). What M7 ships is **ordering**: an entry the agent
+        wrote, read before any Phase 3 command runs. What is owed is evidence a person saw the
+        composed model, and the owner's shape for it is a **hook that returns `ask` on a Phase 3
+        command while no acknowledgement exists** — which puts the dialog in the layer that can
+        require a human and keeps it out of `src/secrev/`, where anything the agent can compose only
+        looks like proof. It belongs beside NFR-7's enforcement because both are the same claim: the
+        reviewing agent is not the thing that gets to vouch for the review.
+
+        **This is M2's Q7 shape, and it is written down as such rather than trusted.** Q7 assigned
+        the escaping symlink to M5 in September; M5 closed without it and the sentence stayed true on
+        paper for five milestones, until box E1 measured that the ledger held zero records naming
+        it. So the carry is named in three places — here, in D5, and in D4's statement of what the
+        gate does not prove — and what would catch its loss is `BRIEF_M11.md` naming it before the
+        enforcement is written. **Nothing asserts that today**: item 6 is the same gap one level up,
+        and this item is therefore the only mechanism, which is precisely what failed last time.
+
 ## Awaiting owner decision
 
 **This section exists because the owner drew a line this ledger had not** (2026-12-17): items 14 and
@@ -347,10 +377,43 @@ own receipt recorded about M6, *"decisions wearing a finding's clothes, and two 
 way"*. The same mistake, two milestones running, which is the argument for a section rather than a
 convention.
 
-Each carries a **recommendation** and **what would make the recommendation wrong**. Neither is acted
-on until the owner rules.
+Each carries a **recommendation** and **what would make the recommendation wrong**.
+
+**All three were ruled on 2026-12-17**, and each ruling sits above the recommendation it answers
+rather than in place of it. Two of the three turned on the **falsifier** rather than on the
+recommendation — 14 took the narrow fallback, and D5's token was rejected on the condition this
+ledger had written for it — so collapsing each entry into its outcome would delete the half that did
+the work. The section stays for the next one, and because a decided item still has to read as a
+decision.
 
 ### 14 — should the gate point the self-check at `scripts/`?
+
+> **Owner decision, 2026-12-17: approved in the narrow form.** Scan `scripts/`. `os.environ` is
+> **refused**, and the two values are passed as arguments from `check.sh`, with the floor test.
+> `shutil` and `site` each get an explicit `TREE_IMPORTS` entry **carrying its reason** — *"not added
+> so the scan passes"*.
+
+The narrow form is the fallback this item named, and it is the stronger reading of the measurement:
+the floor holds and the discovered part does not, so the honest answer moves the environment read to
+the shell, where it is visible in a diff, instead of permitting it inside a checker and promising a
+test that would have to describe `PATH` using `PATH`.
+
+**It also produces a scope conflict, raised rather than resolved** (`BRIEF_M1.md` §8): passing those
+values from `check.sh` is a change to `scripts/check.sh`, and M7 is refused it **by name** — the
+guard's comment at the `scripts/self_check.py` permit says in as many words that a directory permit
+"would also cover check.sh", so this is the case that comment anticipated. Under the boundary the
+owner stated the same day, a gate's scope definition is the owner's. Box E5 carries the work and
+**cannot be ticked until that permit exists**; it is not folded into item 16's permit, which is six
+named files for a rename and has no business growing a seventh for a different purpose.
+
+The ruling on `shutil` and `site` is the sharper half, because it decides *how* an entry is written
+rather than whether it exists. Each is defensible on its own terms — `shutil` in
+`determinism_check.py` copies trees, which that tree plainly does and the package never has; `site`
+in `protected_snapshot.py` resolves the interpreter's own search paths — and the instruction is that
+the entry must carry **that** reason and not the fact that a scan came back red. An allowlist entry
+justified by the complaint it silences is the check growing to fit what it was handed, which is the
+shape `TREE_IMPORTS` was split per tree to avoid: the package inherited `subprocess` for years
+because one flat list was easier than two.
 
 `check.sh` runs `self_check.py` with no argument, which scans `src/secrev` alone.
 `self-application-guard.sh` *does* cover writes into `scripts/`, so the guard watches a tree the gate
@@ -402,6 +465,20 @@ same discovery question in a third place.
 
 ### 15 — should `_agentic-core.md`'s CORE-15 evidence line be upgraded, and by whom?
 
+> **Owner decision, 2026-12-17: approved — it moves to M8, by name.** Recorded as a carried item, and
+> `BRIEF_M8.md` **must name it before the first overlay is written**, so the weak form is not copied
+> three times.
+
+The ruling takes the recommendation and **closes its falsifier in advance**, which is the part worth
+noticing. The recommendation said the cost of waiting is zero *unless* M8 reads CORE-15 as the
+template for how an escaping-path question cites its evidence — and rather than leaving that to be
+checked later, the condition removes the possibility: the line is upgraded before any overlay exists
+to copy it. A recommendation whose only defence is "nothing is broken while it waits" needs exactly
+that, since the thing that would break it arrives in the next milestone.
+
+The carry rides the same unasserted mechanism as items 17 and 6, and the same sentence applies: this
+ledger entry is the whole of it until something checks that a brief names what it was handed.
+
 CORE-15's evidence reads `recon.json → inventory.symlinks[].escapes_root`, which was the only thing
 there was and is still true. Since box E1 it is the weaker of two: a recon *field* is not a
 candidate, so under P4 it carries no obligation to resolve anything, while `hits.jsonl → rule_id:
@@ -420,6 +497,26 @@ is whether M8's brief names CORE-15 as a model. If it does, upgrade the line fir
 naming that one file.
 
 ### 16 — may stage 2 of Q3 touch the four modules M7 is refused?
+
+> **Owner decision, 2026-12-17: approved — a permit in six names, never a directory, for the rename
+> alone.** Two conditions. **(a)** Stage 2 lands **before the first verification is recorded** — before
+> C1 and any triage — because a change to `patterns/_base.yaml` can fire an FR-4.6 trigger. **(b)** The
+> permit is **deleted in the commit immediately after**, with an assertion that the six files are
+> refused to M7 again. *"If it turns out not to be only a rename — stop and come back to me."*
+
+**Condition (a) dissolves the FR-4.6 question instead of answering it**, and that is a better
+instrument than the one this item proposed. The pack's version is a comparison key, so renaming the
+field it is carried under is exactly the kind of change that expires a stored judgment — but a
+verification that does not exist cannot be invalidated. Ordering again, the same tool Q1 used to put
+the §7 correction ahead of `verify.py` and E3 used to put the strengthened check ahead of the package
+change. It is also a real constraint on sequence: C1 cannot start first "just to see the numbers".
+
+**Condition (b) makes the permit a window rather than a state.** A permit added for one commit and
+left in place is a scope rule that outlives its reason, which is what the guard's M3-to-M6 branches
+turned out to be — and the assertion is what makes the deletion checkable, since a permit removed
+with nothing asserting the refusal came back is silence being read as a refusal (H-1). The assertion
+must be **measured against its own defeat** (H-8): restore the permit in a copy and it has to go red,
+or it is item 7's vacuous shape a fourth time.
 
 New, 2026-12-17, raised by the Q3 ruling rather than found. Renaming `catalog_version` to
 `ruleset_version` reaches `src/secrev/catalog.py`, `sweep.py`, `surfaces.py` and `structure.py` —
