@@ -17,9 +17,12 @@
 # dozens of times per session, so the only way to work was to remove the
 # harness, and a control that gets uninstalled protects nothing. A refusal is
 # the same cost in a harder form. What replaces them is not nothing: the note
-# goes out on every write that trips a rule, and `commit-review.sh` puts the
-# whole staged diff, protected paths marked, in front of the owner in one look
-# at every commit. **That approval is the whole of what replaces them.**
+# goes out on every write that trips a rule, and `commit-review.sh` prints the
+# whole staged diff, protected paths marked, in one record at every commit.
+# **That approval was the whole of what replaced them, and it is gone** — owner
+# decision, 2026-12-26: the same argument reached the commit dialog, which an
+# owner who is not watching cannot exercise either. What remains in its place is
+# the printed record and `pr-reviewer`, which refuses the commit on a finding.
 #
 # This paragraph named `scripts/check.sh` as "the gate that actually holds the
 # line" until 2026-12-15, and the note below said it too, on every note this
@@ -99,8 +102,9 @@ emit_note() {
     _body=$(cat)
     printf '%s\n\n%s\n' "$_body" \
 "Nothing is blocked — this guard reports and never refuses (STACK.md §8 H-10).
-The control that remains is the approval commit-review.sh asks at every commit,
-with the whole staged diff and its protected paths in the dialog.
+No approval remains either, since 2026-12-26: commit-review.sh prints the staged
+set with its protected paths but no longer asks. What is left is a record and
+pr-reviewer's refusal at the commit, not a decision anyone makes here.
 scripts/check.sh is not that control: it runs no scope or milestone check." | "$SYSPY" -I -S "$NOTE" || {
         echo "scope-guard: could not emit the note — the harness is broken," >&2
         echo "and a write that is neither reported nor questioned is worse" >&2

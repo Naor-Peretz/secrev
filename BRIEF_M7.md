@@ -238,9 +238,12 @@ what was convenient to finish, which is the shape item 23 named.
       added to the package. **It lands as its own commit, before any `src/` change, with that test
       in the same commit.** M7's guard case opens `scripts/self_check.py` — the §2.1 gate — in the
       same milestone that opens `src/secrev/`, so the work being checked can change its own check,
-      and since H-10 the only control left is the approval `commit-review.sh` asks at every commit.
-      Ordering is what makes that approval useful: the strengthened check is in force, and visible
-      in its own diff, before there is any package change for it to be weakened around.
+      and since H-10 the only control left was the approval `commit-review.sh` asked at every
+      commit — **which it no longer does, by owner decision of 2026-12-26: it prints and does not
+      ask.** Ordering is what makes the record useful, and it is doing more work now than when this
+      box was written: the strengthened check is in force, and visible in its own diff, before
+      there is any package change for it to be weakened around. The box was completed on
+      2026-12-16, while the approval still existed, so nothing about its evidence changes.
       **Done 2026-12-16**, measured in both directions with `json` and `pickle` as controls, four
       new assertions, §2.1 amended, and `recon.py`'s docstring corrected twice over — it had claimed
       this property since M1 with nothing enforcing it, and said "the codebase" where only the

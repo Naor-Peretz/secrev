@@ -103,6 +103,16 @@ BINARY_SNIFF_BYTES = 8192
 # makes the run exit 2 rather than reporting a clean review.
 MAX_FILE_BYTES = 5 * 1024 * 1024
 
+# The two `st_mode` bits that say "this is a symlink", spelled out rather than
+# imported from `stat`: a new import into the package tree is a `STACK.md` §2.1
+# decision, and one needed for two constants is not worth that. They are the same
+# values `Path.is_symlink()` compares, which `_dangling_escapes` cannot call —
+# 3.12 raises `EACCES` from it and 3.14 suppresses the same error and returns
+# `False`, so the two interpreters disagree and this function exists to make them
+# agree. `lstat` raises on both.
+_S_IFMT = 0o170000
+_S_IFLNK = 0o120000
+
 # Extension to language. One map, owned here, because two consumers need the
 # identical answer and a second copy would drift: `recon.py` reports
 # `by_language`, and `sweep.py` decides whether a pattern carrying
@@ -434,29 +444,191 @@ def content_sha256(raw: bytes) -> str:
     return hashlib.sha256(unicodedata.normalize("NFC", text).encode("utf-8")).hexdigest()
 
 
+def _unresolvable(link: Path) -> bool:
+    """True when the operating system cannot follow this link to anything.
+
+    Asked of the kernel, because the kernel is the thing that decides. A first
+    version walked the chain in Python and a review found three ways past it,
+    all of the same kind — it inferred "reached a non-link" from
+    `Path.is_symlink()` returning `False`, which is also what that method
+    returns when `lstat` failed. So `selfsub -> selfsub/x`, whose second hop
+    loops *through a path component*, read as a resolved chain; and a bound of
+    64 hops left 41..63 — refused by Linux at 40 and by macOS at 32 — on the
+    resolved side of it. One `stat` has none of those seams and no number to
+    pick.
+
+    That sentence cited `STACK.md` §1 for one round, and §1 says nothing of the
+    kind: it covers the Python version, POSIX `sh`, and preferring Python over
+    shell. A claim that borrows a binding document's authority for a judgment the
+    document never made is worse than the judgment unsupported — the next reader
+    checks §1, finds nothing, and stops believing the citations around it (H-9).
+
+    **The hop limits are a cross-platform cost, not an argument for the fix.**
+    Linux refuses at 40 and macOS at 32, so an in-tree chain of 33..40 links
+    answers `escapes_root` differently on the two, which NFR-3 forbids of
+    generation output. That is true of the exception-based version as well and is
+    not introduced here; it is recorded in `.claude/TASKS_M7.md` item 24 rather
+    than fixed, because a fixed bound below both is the number this function was
+    rewritten to stop picking.
+
+    **Why a mechanism was needed at all.** On CPython 3.12 a loop raised from
+    `resolve()` and `_escapes` caught it; from 3.13 it resolves to a path
+    *inside* the tree and raises nothing, so on 3.14 a link nothing can follow
+    reported `escapes_root: false` — the silence `STACK.md` §5 says an escaping
+    link must never produce. `requires-python` has no upper bound, so that is
+    supported territory.
+
+    Not-found is **not** unresolvable: a dangling link is answered from its text,
+    which is `_escapes`'s job. Everything else — a loop anywhere in the chain, a
+    directory this user may not search, a name too long — means the destination
+    is unknown, and `_escapes` records an unknown destination as outside. No
+    errno is compared, so nothing here depends on ELOOP being 40 on Linux and 62
+    on macOS.
+    """
+    try:
+        link.stat()  # follows the whole chain; lstat would answer about the link
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def _dangling(link: Path) -> bool:
+    """True when the chain ends at a name that is simply not there.
+
+    Separate from `_unresolvable` because the two answers differ in what may be
+    done next: a chain that resolved can be compared against the root, and one
+    that is merely broken cannot be followed at all and is read as text.
+    """
+    try:
+        link.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _dangling_escapes(root: Path, target: Path) -> bool:
+    """Where a **dangling** target points, decided from its text alone.
+
+    Asked this way because for a path that does not exist, no resolution
+    function gives the same answer on every supported interpreter. Measured on
+    `ghost -> nowhere/../loop/../out/f.txt` with `out -> ../outside`:
+    `resolve()` returns `<root>/out/f.txt` on 3.12 and `<outside>/f.txt` on 3.14
+    — **no exception on either**, so the earlier reading, that 3.12 raised and
+    3.13 stopped raising, was true of a plain loop and false of this.
+    `os.path.realpath(strict=False)` agrees with its own version and fixes
+    nothing: 3.12 stops following symlinks after the missing component and 3.14
+    carries on. That is a disagreement about the path, not about an error, and it
+    is why the text is the only stable input.
+
+    The walk resolves `..` lexically and `lstat`s each component as it builds it.
+    **Lexical is deterministic and blind**: a text that stays inside the root
+    while passing through a symlink says nothing about where it lands, so such a
+    target has an *unknown* destination, which is recorded as outside — the
+    polarity this function has always had, since assuming "inside" is the guess
+    that produces no candidate (P9). A plain `foo -> missing.txt` passes through
+    nothing and stays inside, so it is not a candidate: a broken link is broken,
+    not escaping, and reporting it as escaping would be a false claim.
+
+    The walk is over path components, never over hops. It is bounded by the depth
+    of the text and it follows nothing, which is what the first version's 64-hop
+    bound and its three ways past it were (M7 item 24, F1).
+    """
+    stack: list[str] = []
+    for part in target.parts:
+        if part == ".":
+            continue
+        if part == "..":
+            if len(stack) > 1:  # never pop the anchor
+                stack.pop()
+            continue
+        stack.append(part)
+        # **`lstat`, not `is_symlink()`, and the first fix used `is_symlink()`.**
+        # On 3.12 it re-raises `EACCES` — it suppresses only not-found,
+        # not-a-directory, bad-descriptor and loop — so an unsearchable parent
+        # raised `PermissionError` straight out of this loop, past `_escapes`,
+        # `_symlink_entry` and `walk`: one link such as
+        # `ghost -> nowhere/../locked/x` ended the review of the whole tree with
+        # exit 3, a fact about the target reported as a bug in this tool. That is
+        # M3.5 C2's class and the second time on this branch a fix for it left the
+        # call outside the `try` (M7 item 24, F2 and F89).
+        #
+        # Wrapping `is_symlink()` in `try` was not enough, which only measuring
+        # showed: **3.14 suppresses that error and returns `False`**, so the two
+        # interpreters went on to disagree — `True` on 3.12 and `False` on 3.14 —
+        # which is the divergence this whole function exists to remove, arriving
+        # for the third time through a different suppression. `lstat` raises on
+        # both, so one `except` answers for both, and the mode test is the one
+        # `is_symlink()` performs itself.
+        try:
+            mode = Path(*stack).lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            # The component is simply not there, which is what a dangling link
+            # means and is not a symlink. Catching this with the rest made every
+            # broken link "escaping" — `plain -> nowhere/missing.txt` went from
+            # `False` to `True`, measured — and that is the false claim about each
+            # of them this function is written to avoid. Same split as
+            # `_unresolvable`, for the same reason.
+            continue
+        except OSError:
+            return True  # unreadable component: an unknown destination
+        if mode & _S_IFMT == _S_IFLNK:
+            return True  # destination unknown: the text cannot say where it leads
+    return not Path(*stack).is_relative_to(root.resolve())
+
+
 def _escapes(root: Path, link: Path) -> bool:
     """True when a symlink resolves outside the target root.
 
     The link is never followed to read content; this only asks where it points,
     which is a property of the closure rather than of the file (P9).
     """
+    if _unresolvable(link):
+        return True
     target = link.readlink()
     if not target.is_absolute():
         target = link.parent / target
+    if _dangling(link):
+        # **A dangling target is answered from its text**, because `resolve()`
+        # disagrees with itself across supported interpreters here and no
+        # resolution function does better. `_dangling_escapes` carries the
+        # measurement that says so.
+        return _dangling_escapes(root, target)
     try:
         resolved = target.resolve()
     except (OSError, RuntimeError):
-        # `RuntimeError` is not a kind of `OSError`. On CPython 3.12 a symlink
-        # loop raises `RuntimeError("Symlink loop from ...")`, and
-        # `isinstance(that, OSError)` is False — checked against the
-        # interpreter, not taken from a report — so `except OSError` alone let
-        # it travel to `cli._run`'s generic handler and become exit 3: a fact
-        # about the target reported as a bug in this tool (M3.5 C2).
+        # `RuntimeError` is not a kind of `OSError`, and it stays named here
+        # because 3.11 and 3.12 are supported and still raise it. **The loop is
+        # no longer this branch's to catch** — `_unresolvable` answers that
+        # above, because from 3.13 `resolve()` returns a path instead of raising
+        # and this branch went quiet. What the two interpreters have in common
+        # is the answer, not the signal.
+        #
+        # Historically (M3.5 C2): on 3.12 a loop raises
+        # `RuntimeError("Symlink loop from ...")`, `isinstance(that, OSError)`
+        # is False — checked against the interpreter, not taken from a report —
+        # so `except OSError` alone let it travel to `cli._run`'s generic
+        # handler and become exit 3: a fact about the target reported as a bug
+        # in this tool.
         #
         # The polarity is deliberately unchanged. A link that cannot be
         # resolved is recorded as leaving the tree, which makes it a question
         # rather than a silence (P9); assuming it stays inside would be a guess
         # in the direction that produces no candidate.
+        return True
+    # **The resolved path can itself be unfollowable**, and asking once about the
+    # link is not enough. `ghost -> nowhere/../loop` stops the kernel at
+    # `nowhere` with not-found, so the call above reads it as an ordinary
+    # dangling link — then `resolve()` collapses `..` lexically, arrives at the
+    # loop, and raises on 3.11 and 3.12 while returning a path inside the tree
+    # from 3.13. Measured: `True` on 3.12 and `False` on 3.14, which is the
+    # divergence this whole change exists to remove, surviving one indirection
+    # further in. Found by review (M7 item 24, F7); asking again about the
+    # destination is what makes the two interpreters agree.
+    if _unresolvable(resolved):
         return True
     return not resolved.is_relative_to(root.resolve())
 

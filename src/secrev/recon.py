@@ -147,7 +147,7 @@ def _within_real_path(base: Path, relative: str) -> Path | None:
 
     Walked component by component rather than with `resolve()`, for the reason
     `_resolve_ref` gives below: `resolve()` follows links, which is the thing
-    being defended against, and it raises `RuntimeError` on a loop.
+    being defended against.
     """
     current = base
     for part in Path(relative).parts:
@@ -168,10 +168,17 @@ def _resolve_ref(git_dir: Path, ref: str) -> str | None:
     tool ships `path.traversal` as a rule, so being subject to it is the
     self-application failure AC-10 exists to prevent.
 
-    Checked as a string rather than with `resolve()`. `resolve()` follows
-    symlinks, which is the thing being defended against, and M3.5-002 already
-    established that it raises `RuntimeError` on a symlink loop — a containment
-    check that can be hung by the tree it is containing is not a check.
+    Checked as a string rather than with `resolve()`, because `resolve()`
+    follows symlinks, which is the thing being defended against. That reason
+    stands on its own and is the one to keep.
+
+    M3.5-002's second reason — that `resolve()` raises `RuntimeError` on a
+    symlink loop, so a containment check built on it could be hung by the tree
+    it is containing — **no longer holds as stated**: from CPython 3.13 it
+    returns a path and raises nothing, measured on 3.14.4. It is
+    recorded here rather than deleted because it is why *this* spelling was
+    chosen, and a reader who finds the claim false in the interpreter is owed
+    the fact that the conclusion never depended on it.
     """
     if ref.startswith("/") or ".." in Path(ref).parts:
         return None

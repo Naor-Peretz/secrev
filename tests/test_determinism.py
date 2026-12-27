@@ -413,6 +413,14 @@ def test_a_symlink_loop_does_not_end_the_walk(tmp_path: Path) -> None:
     `isinstance(that, OSError)` is `False`. The two are unrelated branches of
     the hierarchy, so no widening of `OSError` would ever have caught it.
 
+    **The exception is no longer what this test exercises.** From CPython 3.13
+    `resolve()` returns a path *inside* the tree for a loop and raises nothing,
+    so on 3.14 this assertion failed while CI stayed green on 3.11 and 3.12 —
+    `requires-python` has no upper bound, so that was supported territory. The
+    chain is now resolved by `inventory._unresolvable`, which answers the same on every
+    interpreter. The paragraph above is kept because it records why the
+    `RuntimeError` in `_escapes` is still named, not what catches a loop.
+
     The polarity is deliberately unchanged: an unresolvable link is recorded as
     leaving the tree. Treating "I cannot resolve this" as a question rather
     than as silence is the same choice `_escapes` already made for `OSError`
@@ -434,6 +442,195 @@ def test_a_symlink_loop_does_not_end_the_walk(tmp_path: Path) -> None:
     # bare "does not raise" assertion would miss.
     assert by_path["pkg/app.py"].sha256 is not None
     assert len(by_path) > 3
+
+
+def test_a_loop_through_a_path_component_is_recorded_too(tmp_path: Path) -> None:
+    """The plain `a -> b -> a` loop above is the easy case, and passing it was
+    what made a first version of this fix look finished.
+
+    That version walked the chain in Python and asked `Path.is_symlink()` at
+    each hop, treating `False` as "reached something that is not a link" — but
+    that method also returns `False` when `lstat` failed, so a loop whose second
+    hop runs *through* a looping component resolved cleanly. `selfsub ->
+    selfsub/x` is the smallest such shape; `m1 -> m2/x` with `m2 -> m1/y` and
+    `via -> loop/x` are the same mistake with more pieces. A 50-link chain
+    joined them: the kernel gives up at 40 on Linux and 32 on macOS, both under
+    the 64-hop bound that version chose, so it reported a chain nothing can
+    follow as staying inside the tree.
+
+    All five were measured `False` against that version and are the review
+    finding that replaced it (M7 item 24). They are here rather than in a
+    comment because the bug was the *abstraction* — reimplementing path
+    resolution — and the shapes are what a reimplementation keeps missing.
+    """
+    root = build_tree(tmp_path / "tree")
+    try:
+        for name, target in {
+            "selfsub": "selfsub/x",
+            "m1": "m2/x",
+            "m2": "m1/y",
+            "via": "loop/x",
+            "loop": "loop",
+            # Through a *missing* component and then into the loop. The kernel
+            # stops at `nowhere` with not-found, so asking once about the link
+            # reads it as an ordinary dangling link; `resolve()` then collapses
+            # `..` lexically and arrives at the loop, raising on 3.12 and
+            # returning a path inside the tree on 3.14. Measured True and False
+            # respectively before `_escapes` asked again about the destination.
+            "ghost": "nowhere/../loop",
+        }.items():
+            (root / name).symlink_to(target)
+        for n in range(50):
+            (root / f"chain-{n:02d}").symlink_to(f"chain-{n + 1:02d}")
+        (root / "chain-50").write_text("end of the chain\n", encoding="utf-8")
+        # A control in the other direction: a dangling link that points inside
+        # the tree stays inside. Not-found is not unresolvable, and a fix that
+        # reported every broken link as escaping would pass every assertion
+        # above while saying nothing.
+        (root / "dangle").symlink_to("nowhere")
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+
+    by_path = {entry.path: entry for entry in inventory.walk(root)}
+
+    for name in ("selfsub", "m1", "m2", "via", "loop", "ghost", "chain-00"):
+        assert by_path[name].escapes_root, f"{name} is unfollowable and must be recorded"
+    assert not by_path["dangle"].escapes_root
+    # And the rest of the tree is still walked, as in the loop case.
+    assert by_path["pkg/app.py"].sha256 is not None
+
+
+def test_unresolvable_is_asked_of_the_kernel_and_not_of_the_interpreter(tmp_path: Path) -> None:
+    """The unit the two tests above cannot pin, and the reason they cannot.
+
+    CI runs 3.11 and 3.12, where `resolve()` still raises on a loop, so
+    `_escapes`'s old `except` branch returns the right answer there with this
+    function removed entirely. The **plain-loop** test above is therefore green
+    under that mutation on exactly the versions CI covers: the "test that cannot
+    fail" class, green for a reason unrelated to its claim. Calling
+    `_unresolvable` directly is what makes the mutation visible on every
+    interpreter.
+
+    A first version of this paragraph said *both* walk-level tests went green,
+    and a review doubted it. Measured with the mechanism removed: `chain-00`
+    comes back `False` on 3.12 as well, because `resolve()` walks the 50 links
+    in Python and then stats a real file, so the component-loop test does fail
+    there. The overstatement ran in this project's favour, which is the
+    direction to be most suspicious of.
+
+    The distinction it draws is the whole contract: *not found* is answered by
+    comparing the link text against the root, and everything else means the
+    destination is unknown.
+    """
+    try:
+        (tmp_path / "loop-a").symlink_to(tmp_path / "loop-b")
+        (tmp_path / "loop-b").symlink_to(tmp_path / "loop-a")
+        (tmp_path / "dangle").symlink_to(tmp_path / "nowhere")
+        (tmp_path / "real").write_text("x\n", encoding="utf-8")
+        (tmp_path / "fine").symlink_to(tmp_path / "real")
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+
+    assert inventory._unresolvable(tmp_path / "loop-a") is True
+    assert inventory._unresolvable(tmp_path / "dangle") is False
+    assert inventory._unresolvable(tmp_path / "fine") is False
+
+
+def test_a_dangling_target_is_answered_from_text_on_every_interpreter(tmp_path: Path) -> None:
+    """Round 22, F82: the divergence survived one indirection further in, and the
+    reviewer filed it UNEXECUTED because it could not read either standard
+    library. Both interpreters are installed on the development machine, so it
+    was measured — and the cause was not what the ledger had said.
+
+    `ghost -> nowhere/../loop/../out/f.txt`, with `out -> ../outside`, resolves
+    to `<root>/out/f.txt` on 3.12 and to `<outside>/f.txt` on 3.14, **raising on
+    neither**. So "3.12 raises and 3.13 stopped raising" was true of a plain loop
+    and false of this: 3.12 stops following symlinks after the missing component
+    and 3.14 carries on. `os.path.realpath(strict=False)` agrees with its own
+    version, so swapping it in fixes nothing.
+
+    The answer therefore comes from the text: `..` resolved lexically, each
+    component `lstat`ed as the path is built, and a component that is itself a
+    symlink making the destination *unknown* rather than inside. The rows below
+    are both directions, because the easy half — call everything unknown — would
+    report every broken link in a tree as escaping, which is a false claim about
+    each of them.
+    """
+    try:
+        root = tmp_path / "tree"
+        (root / "sub").mkdir(parents=True)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "f.txt").write_text("x\n", encoding="utf-8")
+        (root / "loop").symlink_to("loop")
+        (root / "out").symlink_to("../outside")
+        # dangling, and its text passes through two symlinks
+        (root / "ghost").symlink_to("nowhere/../loop/../out/f.txt")
+        # dangling, inside, through nothing: broken is not escaping
+        (root / "plain").symlink_to("sub/missing.txt")
+        (root / "deep").symlink_to("sub/../sub/missing.txt")
+        # dangling and plainly outside by text alone
+        (root / "away").symlink_to("../outside/missing.txt")
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+
+    assert inventory._escapes(root, root / "ghost") is True
+    assert inventory._escapes(root, root / "away") is True
+    assert inventory._escapes(root, root / "plain") is False
+    assert inventory._escapes(root, root / "deep") is False
+
+
+def test_a_link_into_an_unsearchable_directory_does_not_end_the_walk(tmp_path: Path) -> None:
+    """M3.5 C2's class, reopened by a first version of this fix and caught in
+    review before it shipped.
+
+    `Path.is_symlink()` re-raises `EACCES` — it suppresses only not-found,
+    not-a-directory, bad-descriptor and loop — and that version called it from
+    outside `_escapes`'s `try`. Confirmed on CPython 3.12 as a non-root user:
+    `walk()` died with `PermissionError: [Errno 13] Permission denied:
+    '/root/x'`, so one symlink ended the review of the whole tree. CI runs 3.11
+    and 3.12 and would not have seen it, because the test suite there runs as a
+    user who can read everything in the fixture.
+
+    Recorded rather than skipped, which is the C2 rule: the destination is
+    unknown, so the link is a question (P9).
+    """
+    root = build_tree(tmp_path / "tree")
+    # **Inside the root**, which a review corrected: with the closed directory a
+    # sibling of the tree, `escapes_root` came back `True` from the path
+    # comparison alone, so the assertion below held with the whole unresolvable
+    # mechanism removed and proved only that the walk survived. Two reasons for
+    # one answer cannot tell them apart — the class the reviewer's own §5 asks
+    # about, found here rather than reasoned about.
+    unreadable = root / "closed"
+    unreadable.mkdir()
+    (unreadable / "secret").write_text("x\n", encoding="utf-8")
+    try:
+        unreadable.chmod(0o000)
+        (root / "into-the-dark").symlink_to(unreadable / "secret")
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+    try:
+        # Asked with `read_bytes`, not `exists`. `Path.exists()` re-raises
+        # `EACCES` on 3.11 and 3.12 — the very suppression gap this docstring is
+        # about — so the first version of this guard raised `PermissionError`
+        # before `walk()` was ever called, on exactly the four jobs CI runs,
+        # while passing here because 3.14 returns `False`. Measured both ways.
+        # A root check written in the idiom of the bug it checks for.
+        try:
+            (unreadable / "secret").read_bytes()
+        except PermissionError:
+            pass
+        else:  # pragma: no cover - running as root
+            pytest.skip("running as root: nothing is unsearchable")
+
+        by_path = {entry.path: entry for entry in inventory.walk(root)}
+
+        assert by_path["into-the-dark"].escapes_root
+        # The half that matters: the rest of the tree was still reviewed.
+        assert by_path["pkg/app.py"].sha256 is not None
+    finally:
+        unreadable.chmod(0o700)
 
 
 def test_an_unreadable_file_does_not_end_the_walk(tmp_path: Path) -> None:

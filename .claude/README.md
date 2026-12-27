@@ -7,8 +7,13 @@ the shipped tool, and nothing in `src/secrev/` may depend on it.
 
 **No node, and no `jq`.** Six hooks shelled out to `jq` until TASK-007; they read stdin JSON
 through `hooks/lib/hook_input.py` now. `hooks/lib/hook_ask.py` emits an `ask` payload and
-has exactly one caller left since H-10 — `commit-review.sh`, which puts the staged set in
-front of the owner at every commit. `hooks/lib/hook_note.py` is the third member of that
+has had **no caller at all** since 2026-12-26, when `commit-review.sh` — the last one, and
+its only one since H-10 — was converted from asking to printing by owner decision. A
+mechanism with no caller is one this project has removed before (the per-session answer
+ledger, built and deleted in the same branch), so it is kept deliberately rather than by
+oversight: it is the protocol emitter, and the decision that silenced its last caller is
+one the owner may reverse. Recorded as an open item in `TASKS_M7.md` with both positions.
+`hooks/lib/hook_note.py` is the third member of that
 family and the one the `Write`/`Edit` guards use: it emits the `systemMessage` the protocol
 shows a user on a *permitted* call, which exists because a PreToolUse hook that exits 0 has
 its stderr discarded — so `echo … >&2; exit 0`, the obvious spelling of "warn but allow",
@@ -60,9 +65,13 @@ checks it removes.
   it cannot speak, and `exit 2` is the only way it is heard (H-1).
 - `bash-guard.sh` still **refuses** `Bash` against a protected path. Write and
   Edit are watched by guards that can read the content; a shell command is not.
-- `commit-review.sh` still **asks**, once per `git commit`, with the whole staged
-  set. One look at thirty hunks rather than thirty looks at one hunk each — and
-  one dialog per commit is not what made the tool unusable.
+- `commit-review.sh` **reports**, once per `git commit`, with the whole staged
+  set. It asked until 2026-12-26, on the argument that one dialog per commit is
+  not what made the tool unusable — true, and beside the point the owner then
+  made: a dialog nobody is present to answer is friction, not a control. So the
+  record stays and the decision is gone, and **no guard in this directory asks
+  anything any more.** What refuses is `bash-guard.sh`, the gate, and
+  `pr-reviewer` at the same commit.
 
 ## The gate is not part of this directory
 
@@ -81,10 +90,10 @@ full again. Enabled by `git config core.hooksPath .githooks`, which is repo-loca
 ├── MILESTONE            # current milestone; drives scope-guard and /milestone
 ├── settings.json        # permissions + hook wiring (committed)
 ├── settings.local.json  # machine-specific deny rules (gitignored)
-├── agents/              # 5 subagents
+├── agents/              # 6 subagents
 ├── disabled/            # agents kept but not scanned; see its README
 ├── commands/            # /check, /milestone, /commit, /pr
-├── hooks/               # 12 sh hooks + the Python skill router
+├── hooks/               # 13 sh hooks + the Python skill router
 │   └── lib/             # hook_input, hook_ask, hook_note, paths,
 │                        #   git_safe, syspy — shared, policy-free
 └── skills/              # 9 skills + skill-rules.json

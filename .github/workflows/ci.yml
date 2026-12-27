@@ -44,6 +44,15 @@ jobs:
     # macOS is not optional here: APFS is case-insensitive on lookup and keeps
     # whatever Unicode normalisation a name arrived in (it does not decompose —
     # STACK.md §5), and BSD tools diverge. Both are what NFR-3 is exposed to.
+    #
+    # **KNOWN GAP, and it is the owner's to close.** `requires-python` is `>=3.11`
+    # with no upper bound while this matrix stops at 3.12, so a version this
+    # project declares support for has never been run — which is how an escaping
+    # symlink reported `escapes_root: false` on 3.14, through a green gate, for as
+    # long as the invariant was broken (M7 item 24). "I did not check" reading as
+    # "I checked and it is fine" is H-1, arriving through a test matrix rather
+    # than a `|| true`. Adding 3.14 widens what every push must satisfy, so the
+    # decision is recorded in the ledger and not taken here.
     name: gate (${{ matrix.os }}, py${{ matrix.python }})
     strategy:
       fail-fast: false

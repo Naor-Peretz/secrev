@@ -1,6 +1,6 @@
 ---
 name: python-reviewer
-description: Reviews Python changes in secrev against the project's own invariants — determinism (NFR-3), self-application (STACK.md §2.1), workspace containment, exit-code and stream contracts, and milestone scope. Use after implementing or modifying anything under src/secrev/ or scripts/, and before committing. It reports and does not edit, but it holds Bash to run scripts/check.sh, so it can write. bash-guard.sh protects the protected paths; nothing protects the rest of the tree from it.
+description: Reviews Python changes in secrev against the project's own invariants — determinism (NFR-3), self-application (STACK.md §2.1), workspace containment, exit-code and stream contracts, and milestone scope. Use after implementing or modifying anything under src/secrev/ or scripts/, and before committing. It reports and does not edit, but it holds Bash to run scripts/check.sh, so it can write. bash-guard.sh narrows shell writes to the protected paths but does not close them — its own KNOWN LIMIT lists spellings that evade it — and the gate it runs executes pytest, which writes without the guard seeing it. Nothing guards the rest of the tree.
 tools: ['Read', 'Grep', 'Glob', 'Bash']
 model: opus
 color: blue

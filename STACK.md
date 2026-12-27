@@ -668,11 +668,18 @@ It is in scope for AC-10, and the rules below are binding on it.
     The self-application stage is deliberately in the fast half, so an `eval` is caught at the
     commit that would have introduced it. The window the keystroke-level block used to cover is
     now one commit's worth of work.
-  - `commit-review.sh`, which is **unchanged and still asks**, at every `git commit`, with the
-    whole staged set in the dialog and protected paths marked. One look at thirty hunks in a
-    readable diff rather than thirty looks at one hunk each, which is the better look and not
-    merely the cheaper one. A guard that asks once per commit is not the thing that made the tool
-    unusable.
+  - `commit-review.sh`, which **prints the staged set at every `git commit` and, since
+    2026-12-26, no longer asks** (owner decision). It survived the H-10 conversion on the
+    argument recorded here — one look at thirty hunks in a readable diff rather than thirty looks
+    at one hunk each, the better look and not merely the cheaper one, and a guard that asks once
+    per commit is not the thing that made the tool unusable. That argument is still true and the
+    owner's is narrower: a dialog the owner is not present to answer is friction and not a
+    control, so the look it offered was not being taken. **The record remains and the decision is
+    gone**, and with it the last approval any guard in `.claude/` asked for — `hook_ask.py` now
+    has no caller. What answers for a protected path changed without a Write or Edit is
+    `scripts/protected_snapshot.py` in the gate, which detects it after the fact, and
+    `pr-reviewer`, which refuses the commit on a finding. The second had never run when this was
+    decided, which is stated here rather than in a commit message because the gap is the cost.
   - `bash-guard.sh`, which is **unchanged in polarity**: `Bash` against a protected path still
     refuses. Write/Edit are watched by guards that can see the content; a shell command is not,
     which is the asymmetry BRIEF_M0.md §1 is about.

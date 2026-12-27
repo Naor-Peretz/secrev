@@ -58,6 +58,48 @@ looks for `add` exactly, passes it. None is auto-approved — `Bash(git add:*)`
 matches none of them — so each reaches an approval dialog, and the commit
 checkpoint shows what was staged whatever did the staging. Closing it here
 would mean predicting git's own name resolution from shell text.
+
+A third KNOWN LIMIT, from M7's review rounds and in the same family: this pass
+models quotes, comments, line continuations and expansions, each measured, and
+**not** a heredoc body, `$'…'`, or an unparenthesised `case` pattern inside a
+substitution, where text it reads as ordinary can carry an apostrophe, a `#` or a
+`)` that moves a boundary — the shape of F32, F34, F37 and F57. "Comments" was
+true of the *line* and false of an expansion's body for one round, which is F56:
+the body's span was located before comments were stripped, so a `)` inside one
+closed it early and the command after it ran unseen. **"Each measured" is a claim
+about the constructs and not about their combinations**, and F59 is why that is
+now said out loud: comments and line continuations were each modelled while a
+continuation *in front of* a comment reopened F56 in full, because this pass
+cleared the word-start flag a continuation leaves alone. A bash 5.3 `${ cmd; }`
+command body is **not** in that list, because it is refused rather than modelled:
+A **nested backtick** belongs in the list and was missing from it for a round
+(F87): a backtick body holding an escaped backtick around `git add -f .env` is
+permitted, because the body is passed on with those escapes intact, so the inner
+command's first word keeps a leading backtick and matches nothing. (Spelled in
+words: a literal here would need a raw docstring, and changing the quoting of
+this whole file to carry one example is a worse trade than one sentence.)
+Pre-existing, measured by review, and listed here
+rather than answered — removing one level of escaping is a sixth construct, and
+round 21's whole argument is that answering constructs one at a time is the wrong
+polarity. A limit stated where the reader is standing costs nothing; a limit in a
+ledger they are not reading is a limit nobody knows about.
+six rounds answered one construct of it at a time and each fix was defeated by
+another spelling, so `_expansion_end` now returns -1 for the whole form. The
+`case` limit above therefore stands for `$( … )` alone, which is the scope F57
+gave it and the scope F77 showed it had to keep.
+
+**"Well enough" stood here and a review called it false**, with four rounds of
+evidence: each round met a new construct, so the claim was a prediction about
+constructs nobody had tried yet. What is claimed instead is the behaviour on the
+rest: inside an expansion, text this pass cannot read **refuses** rather than
+falling back to a model already known to be wrong (F41). That costs a command
+substitution whose heredoc body holds an unbalanced quote — pass such a message
+with `-F`. **It does not cover a body whose quotes a later one rebalances**, and
+for one round this paragraph read as though it did (F54); `_shell_text`'s
+docstring carries the measurement and why narrowing it was reverted. A full shell
+parser here would be the wrong answer to H-2: enforcement
+that cannot be defeated by how a command is spelled belongs to the layers that do
+not read shell text at all.
 """
 
 from __future__ import annotations
@@ -65,6 +107,7 @@ from __future__ import annotations
 import re
 import shlex
 import sys
+from typing import NamedTuple
 
 # The only two values PreToolUse gives meaning to (STACK.md §8 H-9). Named
 # because a guard that answers outside the protocol's vocabulary has not
@@ -142,7 +185,7 @@ PROTECTED_DISPLAY = ", ".join(name.replace("\\", "") + "/" for name in PROTECTED
 # The boundary is "not a path-name character" rather than "/ or start", so a
 # path inside a quoted argument still counts: shlex strips the quotes and
 # leaves `open('scripts/check.sh'` as one token. This widens the trigger; it
-# does not close it. See the KNOWN LIMIT above.
+# does not close it. See the first KNOWN LIMIT above, the one about spellings.
 PROTECTED_RE = re.compile(r"(?:^|[^\w.-])(" + "|".join(PROTECTED) + r")(?:/|$)")
 
 # Read-only commands. `find` is deliberately absent, and **the reason it is
@@ -170,8 +213,8 @@ READ_ONLY_GIT = frozenset({"diff", "log", "show", "status", "blame"})
 # `git log --output=.claude/hooks/bash_guard.py` overwrites this file, because
 # `Bash(git log:*)` is in settings.json's `allow` and the `ask` rules on
 # `.claude/hooks/**` name Write, Edit and MultiEdit and never Bash. One command,
-# H-2, H-3 and H-4 defeated together. It is worse than the KNOWN LIMIT above,
-# which is about a glob or a variable defeating a test over spellings: here the
+# H-2, H-3 and H-4 defeated together. It is worse than the first KNOWN LIMIT
+# above, which is about a glob or a variable defeating a spelling test: here the
 # spelling is in plain sight and the category is simply wrong.
 #
 # So the flags are enumerated, exactly as STAGE_FLAGS enumerates staging's.
@@ -416,10 +459,17 @@ READ_VALUE_FLAGS: dict[str, frozenset[str]] = {
 # auto-approved gate: `pytest` is code execution, `tests/` is not protected, and
 # nothing on that path touched a guard. The owner's hand on staging had been the
 # one control that would have noticed a protected file changed without a Write.
-# It moved to commit — `commit-review.sh` puts the staged set, protected paths
-# flagged, in front of the owner at the approval that is still asked every time.
-# That hook is the replacement for the checkpoint this category removed, not an
-# optional improvement to it.
+# It moved to commit — `commit-review.sh` prints the staged set, protected paths
+# flagged, at every commit. That hook was the replacement for the checkpoint this
+# category removed, not an optional improvement to it.
+#
+# **Since 2026-12-26 it prints and no longer asks** (owner decision), so the
+# replacement is a record rather than a decision, and this category's premise is
+# weaker than when it was written. What covers a protected path changed without a
+# Write or Edit is now `protected_snapshot.py` in the gate, which detects it after
+# the fact, and `pr-reviewer`'s refusal at the same commit. Staging is still the
+# index and never the working tree, which is the half of the original claim that
+# never depended on anyone looking.
 #
 # `git add` writes the index and never the working tree, which is the true part
 # of the original claim and the reason staging needs no guard of its own on
@@ -505,8 +555,33 @@ COMMAND_AND_SUBCOMMAND = 2
 # past this rule the moment one of them carries an unenumerated flag.
 SUBSTITUTION = ("$(", "`", "${")
 
-# shlex's default punctuation set. Any token made only of these is an operator.
-OPERATOR_CHARS = "();<>|&"
+# shlex's default punctuation set **plus the newline**. Any token made only of
+# these is an operator.
+#
+# The newline is here because it separates commands as surely as `;` does, and
+# leaving it to shlex's whitespace rule meant `segments` could not see it: a
+# commit on its own line after any other `git` was read as that command's
+# arguments, so `commit_review.py` found `checkout` where `commit` stood and
+# printed **no record at all** — not a missing flag, the whole checkpoint. The
+# settings auto-approve `git checkout -b` and `git commit` both, so the gate and
+# the reviewer were skipped silently; the reverse error reported a `-n` from a
+# `git log` on the next line as that commit's flag. Confirmed by review against
+# the real hook (M7 item 24, F28).
+#
+# **It does change what this guard refuses, and the first version of this comment
+# denied it.** `_syntax_refusal` tests the raw string for a newline and returns
+# before reaching any operator token, which covers a line naming a protected
+# path — but `STAGE_FLAGS` and `READ_FLAGS` are checked on *every* `git add` and
+# every read-only command, protected path or not, and those go through
+# `segments`. Two refusals were lost until `_shell_text` arrived with it (F32 —
+# and its first version, which joined continuations on a flag it flipped at every
+# apostrophe, lost them again whenever one sat inside double quotes), and a third
+# moved on purpose: `git add -A` followed on the next line by
+# `git commit --no-verify` was refused as one malformed command and is now
+# permitted as the two commands it is, with the bypass named in the commit
+# record instead. A refusal that came from misreading the line is not a refusal
+# worth keeping.
+OPERATOR_CHARS = "();<>|&\n"
 
 
 def mentions_protected(token: str) -> bool:
@@ -530,14 +605,696 @@ def first_protected(tokens: list[str]) -> str | None:
     return None
 
 
+#: Where a `#` begins a comment: at the start of a word. A shell decides this by
+#: what precedes it, so the set is the characters that end a word — whitespace
+#: and every operator — plus the start of the command.
+WORD_BREAK = " \t\n;&|()<>"
+
+
+#: What an expansion becomes in `ShellText.structure`: one plain word, carrying
+#: no operator and no quote. **It is not free of path characters, and the first
+#: version of this comment said it was** — its letters are word characters to
+#: `PROTECTED_RE`, which is exactly what broke the boundary in
+#: `${ROOT}src/secrev/cli.py` (F43). The path test does not run on this text at
+#: all; see `ShellText.written`. **Flattening the body instead was a
+#: regression and this replaced it.** Turning `;`, `&&`, `|` and newlines inside
+#: a substitution into spaces merged its commands into the outer one, so
+#: `x=$(cd sub && git log --output=notes.txt)` — refused by a baseline built by
+#: reverse-applying the change — came out permitted, and
+#: `echo $(git checkout -b t && git commit --no-verify -m x)` lost its whole
+#: commit record rather than only its notice. The same merge ran the other way
+#: too: `v=$(cat VERSION | tr -d x)` was refused as `cat -d`, naming a flag
+#: nobody passed, on an everyday idiom (M7 item 24, F39 and F40).
+#:
+#: So a substitution leaves the outer command as a word, and its body is
+#: checked **as its own command**, which is what it is.
+EXPANSION_WORD = "secrev_expansion"
+
+#: How deep expansions may nest before the guard stops following them. Reaching
+#: it refuses: a bound that gives up quietly is a bound that can be walked past.
+EXPANSION_DEPTH = 8
+
+#: A `${…}`'s parameter name, so that what follows is its operator and word.
+#: **Digits and the special parameters are names**, which the first version of
+#: this pattern left out: `${1:-src/secrev/cli.py}` matched nothing, so nothing
+#: was stripped and the `-` before `src` went on hiding the path (F49). `$@`,
+#: `$*`, `$?`, `$$`, `$!`, `$#` and `$0` fail the same way, so the alternation is
+#: the shell's own set of names and not the subset a test happened to use.
+BRACE_NAME = re.compile(r"^[#!]?(?:[A-Za-z_]\w*|\d+|[-@*?$!#0])(?:\[[^]]*\])?")
+#: The operator between that name and the word. **This is the shell's operator
+#: alphabet rather than "any punctuation", and that distinction is the other half
+#: of F49**: `[^\w\s]*` is greedy, so on `${OUT:-.claude/hooks/bash_guard.py}` it
+#: ate the leading dot as well, and the word became `claude/hooks/…`, which is
+#: not a protected name — the guard's own directory, permitted. Enumerating
+#: *operators* is not the denylist P3 warns about: the shell's set is closed and
+#: published, unlike the flags of every command that might ever be added.
+BRACE_OPERATOR = re.compile(r"^[:\-=?+#%/^,]*")
+
+
+class ShellText(NamedTuple):
+    r"""One command line read four ways, because four questions need it.
+
+    `structure` is what gets tokenized for the questions about *commands* —
+    segments, staging flags, read flags — with each expansion standing as one
+    word so nothing inside it can split the command around it.
+
+    `commands` is each substitution body, to be checked as the command it is.
+
+    `written` is each word of that line **as it was typed**, expansions left in
+    place, and it is what the protected-path test runs on, because that test
+    cannot use `structure`. A placeholder deletes a path inside
+    `${OUT:=src/secrev/cli.py}` and merges with one written
+    `${ROOT}src/secrev/cli.py`, where the word character before `src` then fails
+    `PROTECTED_RE`'s boundary — both measured permitted against a baseline that
+    refuses them, and both plain sight rather than the spelling-test limit (M7
+    item 24, F43). Running that test on the *raw* command instead was the obvious
+    answer and is wrong: `PROTECTED_RE` ends in `(?:/|$)`, so a bare `mv surfaces
+    old` matches only because `$` is the end of a *token*, and over whole text
+    that assertion goes quiet.
+
+    **This was one string, lexed again by shlex, until a review measured what
+    that costs** (F47). shlex does not model `$(…)`, which is the whole reason
+    this pass exists, so `echo "$(echo "it's")"` anywhere in the line made the
+    second lex fail — and the failure was spelled `or []`, turning "could not
+    read" into "nothing found" and handing F43's bypass straight back. The answer
+    is not a safer fallback but **no second lexer**: this pass already knows where
+    a word ends, so it says so, and there is no longer a question to answer badly.
+
+    `words` is each `${…}`'s *word* — what follows the parameter name and its
+    operator. It exists because `PROTECTED_RE`'s boundary is `[^\w.-]`, which
+    excludes `-` on purpose so that `my-scripts/` is not `scripts/` — and that
+    makes `${OUT:-src/secrev/cli.py}` invisible while `${OUT:=…}` is caught, a
+    distinction nothing could justify. The review filtered this row as
+    pre-existing, which it is; a fix covering the rarer operator and not the
+    commoner one is the case rather than the class. The split is on the shell's
+    own grammar, `${name<op>word}`, not on a list of operator spellings.
+    """
+
+    structure: str
+    commands: list[str]
+    written: list[str]
+    words: list[str]
+
+
+def _expansion_end(
+    command: str, start: int, *, quoted: bool = False, apostrophe_literal: bool = False
+) -> int:
+    """Index just past the expansion opening at `start`, or -1 if it is unclosed.
+
+    `start` points at a backtick or at the `$` of `$(` or `${`. Quotes *inside* a
+    command substitution are independent of the quotes around it, which is the
+    whole reason this function exists — see `_shell_text`.
+
+    **An apostrophe opens a quoted span here exactly as it does anywhere else,
+    and the round that said otherwise is the deepest mistake on this branch**
+    (M7 item 24, F44 then F48). The claim was that a parameter expansion's word
+    stays inside the enclosing quotes, so an apostrophe in a double-quoted `${…}`
+    is literal. That is true of *expansion* and false of *parsing*, and this
+    function asks the parsing question. Bash 5.3.9, asked directly:
+
+    - `echo "${X:-don't}"` is a **syntax error** — "unexpected EOF while looking
+      for matching `}`" — so the apostrophe did open a quote, and the round that
+      called refusing it a false refusal was wrong about the shell.
+    - `echo "${X:-'}"; echo MARKER; echo "'}"` prints no MARKER: the span really
+      does run to the next apostrophe, so permitting that line is right, because
+      nothing after the expansion is a command at all.
+    - `: "${X#'"'}"; echo MARKER` prints MARKER, which the literal rule could not
+      see: it read the inner `"` as opening a string and ran past the `}`,
+      swallowing every command after it (F48).
+
+    **The lesson is not about apostrophes**: two rounds reasoned about shell
+    semantics from documentation while `bash -n` and a marker command were
+    available the whole time, and every check in between — the assertions, the
+    mutation run, both gates — compared the guard against its own model.
+
+    **And one rule was still not enough, because the shell has two** (F53). Under
+    `set -o posix` the apostrophe in a double-quoted `${…}` *is* literal, so
+
+        set -o posix
+        echo "${X:-'}"; echo MARKER; echo "'}"
+
+    prints MARKER where default bash prints nothing. The span's end therefore
+    depends on a mode this guard cannot see, which is F41's situation exactly:
+    text that cannot be read refuses. So the scan runs **twice**, once under each
+    rule, and `_shell_text` refuses when the two ends differ — `apostrophe_literal`
+    selects the posix reading and `quoted` says the expansion sits in double
+    quotes, which is the only place the two rules disagree. Where they agree, as
+    in `"${X#'a'}"`, nothing is refused: the cost is paid only by the lines whose
+    meaning genuinely is ambiguous. Refusing every double-quoted `${…}` with an
+    apostrophe was the simpler option and would have taken ordinary lines with it.
+
+    **Nesting is by recursion rather than by counting**, which is the second half
+    of F44. A bare `{` does not nest in a shell, so counting it closed `${X:-{}`
+    one brace too late and took `git add -f .env` after it along; a nested `$(…)`
+    *does* open a context of its own, and its `}` or `)` is not this one's. With
+    every nested expansion skipped as its own span, the first unquoted closer is
+    the right one **in an ordinary `${name…}` word**, and the paren depth that
+    remains counts only bare parens —
+    a subshell or a parenthesised `case` pattern — which is what it was always for.
+
+    **"A `case` pattern" stood there unqualified and is false of the common form**
+    (F57). `case a in a) …;; esac` writes the pattern's `)` with no `(` before it,
+    so the depth reaches zero there and `"$(case a in a) touch RAN;; esac)"` runs
+    its body with nothing refused — measured in bash by the file it leaves, and the
+    lexer this replaced missed it too, reading the whole quoted string as one
+    token. Telling that `)` from a closer needs the `case` grammar, and refusing
+    every body with an unquoted `case` word in it would take `echo $(grep case f)`
+    along, which is F54's reverted fix in a second place. So it is a KNOWN LIMIT
+    and this paragraph is the record of it, not a claim that it is handled.
+
+    **A `${ cmd; }` body is refused as a whole, and that is the end of a sequence
+    worth keeping** (F60, F61, F62, F63, F64, F65, F67, F70, F71, F73): placing its
+    end needs a shell parser, and six rounds proved it one construct at a time. The
+    closer is narrower than "the first unquoted `}`" — `x=${ echo hi }` is a syntax
+    error, measured with `bash -n` — so a literal `}` *argument* ended the span and
+    everything after it became string text. Keying on the separators bash accepts
+    was a partial reading, and running past the real closer hid every command up to
+    a later `; }`. Then each of a `{ …; }` group, a bare `(`, `[[ … ]]`, a `case`
+    pattern, every separator spelling of the group keyword and every spelling of
+    `case` needed its own test, and the next round defeated each with another
+    spelling: a tab, a continuation inside the word, a stray `]]`. **That is a
+    denylist over shell grammar, which is the polarity H-2 and P3 refuse**, and the
+    F57 paragraph above had already rejected its `case` half in advance for
+    `$( … )` — refusing a body for holding the word takes `echo $(grep case f)`
+    along. F77 was exactly that, one construct over, and F73 the spellings. One rule
+    replaces all of it and enumerates nothing, so a construct nobody has thought of
+    is refused too. The cost is measured and not assumed: `${ cmd; }` is bash 5.3
+    and newer, and every occurrence in this repository is a line written for these
+    tests or a record of one.
+    """
+    if command[start] == "`":
+        index = start + 1
+        while index < len(command):
+            if command[index] == "\\":
+                index += 2
+                continue
+            if command[index] == "`":
+                return index + 1
+            index += 1
+        return -1
+    brace = command[start + 1] == "{"
+    # A `#` starts a comment in a *command* body and is literal in an ordinary
+    # `${name…}` word, which is why this is decided here and not in the loop
+    # (F56). `${ cmd; }` and `${| cmd; }` are command bodies; `${X:- # …}` is not,
+    # measured by whether a `touch` in the word created its file.
+    commands = not brace or command[start + 2 : start + 3] in (" ", "\t", "\n", "|")
+    if brace and (commands or command[start + 2 : start + 3] == "\\"):
+        # **A `${ cmd; }` body is a shell program, and placing its end needs a shell
+        # parser.** Six rounds said so one construct at a time — a `{ …; }` group, a
+        # bare `(`, `[[ … ]]`, a `case` pattern, each separator spelling of the group
+        # keyword, each spelling of `case` — and every fix was a denylist entry that
+        # the next round defeated with another spelling. That polarity is what H-2
+        # and P3 refuse, and this file's own F57 paragraph had already rejected the
+        # `case` half of it in advance, for `$( … )`, on the grounds that refusing a
+        # body for holding the word would take `echo $(grep case f)` along. F77 is
+        # exactly that, one construct over. So the whole form refuses: **nothing is
+        # enumerated, and a spelling nobody has thought of is refused too.**
+        #
+        # The cost is measured rather than assumed. `${ cmd; }` is bash 5.3 and
+        # newer; every occurrence of it in this repository is a line crafted for
+        # these tests or a record of one, so no real caller pays. A backslash is
+        # included because `${\<newline> cmd; }` is a body the removed continuation
+        # leaves against a blank, and testing the character after `${` read it as an
+        # ordinary parameter word and hid the command inside it (F75).
+        return -1
+    index = start + 2
+    depth = 1
+    quote = ""
+    at_word_start = True
+    while index < len(command):
+        char = command[index]
+        following = command[index + 1 : index + 2]
+        if quote == "'":
+            if char == "'":
+                quote = ""
+            index += 1
+            continue
+        if char == "\\":
+            if following == "\n":
+                # A continuation is *removed* by the shell, so the word boundary
+                # on either side of it is whatever it already was — a `#` after
+                # one still starts a word (F59). Setting `at_word_start = False`
+                # for every backslash made this pass disagree with `_shell_text`,
+                # which skips a continuation without touching its own flag, and
+                # the disagreement reopened F56 exactly: the comment check did not
+                # fire and the `)` inside the comment cut the span again.
+                index += 2
+                continue
+            index += 2
+            at_word_start = False
+            continue
+        if commands and char == "#" and at_word_start and quote == "":
+            # The span was located *before* comments were stripped, so a `)` or a
+            # backtick inside one closed it early and an apostrophe after it
+            # opened a quote that swallowed the rest — measured in bash, the
+            # hidden command really runs. `_shell_text` strips comments, but by
+            # then the span has already been cut in the wrong place.
+            newline = command.find("\n", index)
+            if newline < 0:
+                return -1  # the closer can only be inside the comment
+            index = newline + 1
+            at_word_start = True
+            continue
+        # F69's `$\<newline>(` test is **not** repeated here, and the mutation run is
+        # why: a copy of it in this function added zero failures, and ten
+        # constructions — nested bodies, backticks, quoted and unquoted, a `}` inside
+        # the split substitution — gave the same answer with it removed. Every
+        # character inside a body is re-scanned by `_shell_text`, whose own test
+        # refuses, so the copy had no reachable case. A second place to be right is a
+        # second place to drift, and the nested rows in `attack.py` pin the behaviour
+        # whether it is answered here or there.
+        if char == "`" or (char == "$" and following in "({"):
+            inner = _expansion_end(
+                command,
+                index,
+                quoted=quote == '"' or (brace and quoted),
+                apostrophe_literal=apostrophe_literal,
+            )
+            if inner < 0:
+                return -1
+            index = inner
+            at_word_start = False
+            continue
+        if quote == '"':
+            if char == '"':
+                quote = ""
+            index += 1
+            at_word_start = False
+            continue
+        if char == '"':
+            quote = '"'
+        elif char == "'" and not (apostrophe_literal and brace and quoted):
+            quote = "'"
+        elif brace:
+            if char == "}":
+                return index + 1
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        at_word_start = char in WORD_BREAK
+        index += 1
+    return -1
+
+
+def _brace_words(inner: str) -> list[str]:
+    """A `${…}`'s word, with and without the operator stripped.
+
+    Two candidates rather than one, because either stripping rule can be the
+    wrong one and both are cheap: the name-stripped remainder matches when the
+    operator's last character is a boundary `PROTECTED_RE` accepts (`${OUT:=src/…}`
+    ends in `=`), and the operator-stripped one matches when it is not
+    (`${OUT:-src/…}`, where `-` is excluded on purpose so `my-scripts/` is not
+    `scripts/`). Enumerating offsets inside the punctuation run was the other
+    option; two candidates say the same thing without a loop whose bound is the
+    attacker's to choose.
+    """
+    name = BRACE_NAME.match(inner)
+    rest = inner[name.end() :] if name else inner
+    operator = BRACE_OPERATOR.match(rest)
+    stripped = rest[operator.end() :] if operator else rest
+    return [rest] if stripped == rest else [rest, stripped]
+
+
+def _shell_text(
+    command: str, *, brace_word: bool = False, quoted: bool = False
+) -> ShellText | None:
+    """The command line read four ways, or None if it cannot be read at all.
+
+    `brace_word` says this text is a `${…}`'s word rather than a command line, and
+    `quoted` that the expansion around it sits in double quotes. Both change what
+    counts as quoting, and both are *expansion*-level rules measured against bash
+    5.3.9 rather than inferred (F50) — see the brace branch below.
+
+    **One pass for both, because splitting them is what two review rounds kept
+    finding.** The first version joined continuations with a naive single-quote
+    flag and left comments to shlex; three bypasses followed, all from the same
+    two mistakes — an apostrophe in a comment or inside double quotes was read as
+    opening a quoted string, and a comment was taken as ordinary text.
+
+    - **`git checkout -b topic # don't push`** then `git commit --no-verify`:
+      the two apostrophes in the two comments paired into one quoted string that
+      swallowed the newline between them, so the checkpoint printed **nothing at
+      all**. The same line with "do not" was recorded.
+    - **`git add "it's.txt" \\`** then `-f .env`: the apostrophe inside double
+      quotes flipped the flag, so the continuation was not joined, the token
+      `"\\n"` split the command in two, and a forbidden stage of an ignored file
+      was permitted. The same with `git log --grep "don't" \\` and
+      `--output=notes.txt`, which writes that path.
+    - **`ls # what's here`** was *refused*, with a message naming a protected
+      path that the line does not contain — H-9 inside the answer, and a command
+      a session types all day.
+
+    Measured in all three directions (M7 item 24, F28, F32 and F34). Inside
+    single quotes everything is literal, including `#`, the backslash and the
+    newline; inside double quotes a backslash still ends a line, and an
+    apostrophe is ordinary text; a comment runs to the newline and **the newline
+    is kept**, because `segments` splits on it and a shell does not continue a
+    comment through a trailing backslash.
+
+    **An expansion becomes one word here and its body is returned separately, to
+    be checked as the command it is.** Quotes inside `$(…)`, `${…}` or backticks
+    are independent of the quotes around them, so this pass read the inner `"` as
+    closing the outer one, a newline between the inner quotes looked unquoted,
+    and — the newline now being a separator — one command became two. Measured
+    against a baseline built by reverse-applying the change: `git log --grep
+    "$(printf "a<newline>b")" --output=notes.txt` went from refused to
+    **permitted, and writes that file in a shell**; the same shape staged an
+    ignored `.env`; and the ordinary heredoc commit form with a quoted phrase
+    wrapping a line lost its `--no-verify` notice entirely (M7 item 24, F36). It
+    also closed two rows of a pre-existing finding, F37, where a `#` *inside* a
+    substitution was read as a comment and took a redirect into `src/` away with
+    it.
+
+    **Three further rounds each found the same thing in a new place, and the
+    answer stopped being a new case each time.** Locating the span was not enough
+    — shlex then read the body with the same flaw this pass had worked around.
+    Flattening the body instead merged its commands into the outer one, in both
+    directions (F39, F40). And `${…}` was not a context at all (F41). What holds
+    now is two rules rather than four fixes: a body is a command and is checked as
+    one, and **text this pass cannot read refuses** instead of falling back to a
+    model already known to be wrong.
+
+    **What is still not modelled, and is a KNOWN LIMIT rather than a claim:** a
+    heredoc body is ordinary text to this pass, and `$'…'` is read as a `$`
+    followed by single quotes. Both can carry an apostrophe or a `#` that moves
+    a word boundary.
+
+    **The consequence inside an expansion is a refusal only when the quotes stay
+    unbalanced, and this said otherwise for a round** (F54). A later quote on the
+    line rebalances them, the span closes, and the commands in between become
+    quoted text: `: $(cat <<'E'\n'\nE\n); git add -f .env; echo ')' \'` is
+    permitted, and the `git add` really runs. Refusing every heredoc body that
+    carries a quote was tried and reverted — it took the ordinary commit message
+    with it, `git commit -m "$(cat <<'EOF'…"` with a quoted phrase inside, which
+    this pass handles correctly and which a session writes often. What would
+    separate the two is a parity count over apostrophes, and a spelling test is
+    what the eight rounds above were. So the limit is **stated** rather than
+    narrowed, the cost of an unbalanced body is still a refusal with `-F` as its
+    remedy, and the enforcement that does not read shell text is where the rest
+    belongs (STACK.md §8 H-2).
+
+    `commenters` stays cleared in `tokenize` even so: this removes a `#` that
+    *starts a word*, and `echo a#b > src/secrev/cli.py` has to keep its word
+    whole, which is F33.
+    """
+    out: list[str] = []
+    written: list[str] = []
+    word: list[str] = []  # the current word, as it was typed
+    bodies: list[str] = []
+    words: list[str] = []
+    quote = ""  # "", "'" or '"'
+    at_word_start = True
+    index = 0
+
+    def flush() -> None:
+        if word:
+            written.append("".join(word))
+            word.clear()
+
+    while index < len(command):
+        char = command[index]
+        following = command[index + 1] if index + 1 < len(command) else ""
+        if quote == "'":  # literal throughout, the backslash included
+            if char == "'":
+                quote = ""
+                out.append(char)
+                index += 1
+                continue  # the quote itself is not part of the word (F51)
+            out.append(char)
+            word.append(char)
+            index += 1
+            continue
+        if char == "\\" and following == "\n":
+            index += 2  # a line continuation, in double quotes as well as out
+            continue
+        if char == "\\":
+            out.append(char)
+            out.append(following)
+            word.append(following)  # the escape is not part of the word (F51)
+            index += 2
+            at_word_start = False
+            continue
+        if char == "$" and following == "\\" and command[index + 2 : index + 3] == "\n":
+            return None  # `$\<newline>(cmd)` is a substitution this pass cannot place
+        if char == "`" or (char == "$" and following in "({"):
+            # Both readings of an apostrophe, because the shell has two and the
+            # mode is invisible from here (F53). Where they agree this costs
+            # nothing; where they differ, what follows the expansion is a command
+            # under one reading and quoted text under the other, and there is no
+            # third answer to give.
+            end = _expansion_end(command, index, quoted=quote == '"')
+            posix = _expansion_end(command, index, quoted=quote == '"', apostrophe_literal=True)
+            if end < 0 or end != posix:
+                # **Cannot read it, so cannot answer: refuse (H-1).** This
+                # branch used to fall back to the broken model and permit, which
+                # is how a heredoc body carrying an apostrophe — `Don't` — let a
+                # `git commit --no-verify` through with no record (F41). The
+                # pass does not model heredoc bodies and this is the honest
+                # consequence rather than a fifth construct to chase: one rule
+                # that generalises past spellings instead of one more spelling.
+                return None
+            inner = command[index + (1 if char == "`" else 2) : end - 1]
+            if following == "{":
+                # A parameter expansion is not itself a command — but the shell
+                # **runs a substitution inside its word** whenever the default
+                # applies, and dropping the text unread permitted
+                # `: ${X:-$(git add -f .env)}` and lost the record of
+                # `: ${X:-$(git commit --no-verify -m x)}` entirely (F42). So the
+                # word is read for the commands in it, without being one itself.
+                #
+                # Except in bash 5.3's command forms, where the word *is* a
+                # command list: there the whole of it is one. **Both of them** —
+                # `${ cmd; }`, which captures the body's output, and `${| cmd; }`,
+                # which returns its REPLY. Only the first was covered, and the
+                # second ran `git add -f .env` unchecked and lost the record of a
+                # `git commit --no-verify` (F46). Measured on bash 5.3.9: the
+                # space after `${` is required, after `${|` it is not, so the two
+                # are tested separately rather than by one lenient rule.
+                if inner[:1] == "|":
+                    bodies.append(inner[1:])
+                elif inner[:1] in (" ", "\t", "\n"):
+                    bodies.append(inner)
+                else:
+                    # A brace word is not a command line, so it is not read as
+                    # one (F50). `#` never starts a comment there — measured: the
+                    # substitution in `: ${X:- # $(…)}` runs — and an apostrophe
+                    # inside a *double-quoted* expansion does not quote, so
+                    # `: "${X:-'$(…)'}"` runs its body while the same line
+                    # unquoted does not. That is the expansion-level rule, which
+                    # is the one this branch needs and the one `_expansion_end`
+                    # must not use.
+                    # `quoted or`, not `quote ==`: the local state resets one
+                    # level down, so a brace inside an already-quoted brace read
+                    # its apostrophes as quotes again and
+                    # `: "${X:-${Y:-'$(git add -f .env)'}}"` ran its body
+                    # unchecked (F50, round 14).
+                    nested = _shell_text(inner, brace_word=True, quoted=quoted or quote == '"')
+                    if nested is None:
+                        return None
+                    bodies.extend(nested.commands)
+                    # The split runs on the nested pass's **words**, not on the
+                    # raw text, so the two compose: quotes are gone by then, and
+                    # `${OUT:="src"/secrev/cli.py}` reaches the operator split as
+                    # `OUT:=src/secrev/cli.py` instead of keeping a closing quote
+                    # that breaks `PROTECTED_RE`'s trailing anchor (F51). Running
+                    # it on `inner` as well would be a second place to be wrong.
+                    for typed in nested.written:
+                        words.extend(_brace_words(typed))
+                    words.extend(nested.words)
+            else:
+                bodies.append(inner)
+            out.append(EXPANSION_WORD)
+            word.append(command[index:end])
+            index = end
+            at_word_start = False
+            continue
+        if quote == '"':
+            if char == '"':
+                quote = ""
+                out.append(char)
+                index += 1
+                continue  # F51
+            out.append(char)
+            word.append(char)
+            index += 1
+            continue
+        if char in "'\"":
+            # An apostrophe in a double-quoted brace word does not quote, which
+            # is why `: "${X:-'$(touch f)'}"` runs its body and the same line
+            # unquoted does not (F50). This is the expansion-level rule, and it
+            # belongs here and not in `_expansion_end`.
+            if not (char == "'" and brace_word and quoted):
+                quote = char
+            out.append(char)
+            index += 1
+            at_word_start = False
+            continue
+        if char == "#" and at_word_start and not brace_word:
+            while index < len(command) and command[index] != "\n":
+                index += 1
+            continue  # the newline is left for the next turn of the loop
+        out.append(char)
+        if char in WORD_BREAK:
+            # The break itself is not part of the word, and that is not a detail:
+            # `PROTECTED_RE` ends in `(?:/|$)`, so a trailing space would stop
+            # `mv surfaces old` matching, which is the one case the raw-text
+            # answer to F43 could not do either.
+            flush()
+        else:
+            word.append(char)
+        at_word_start = char in WORD_BREAK
+        index += 1
+    # No test for an unterminated quote here, and that is the measurement rather
+    # than an oversight: a `return None` on `quote` was written, and removing it
+    # again added **zero** failures. shlex in posix mode raises on an unterminated
+    # quote, so `_lex` already answers None for every spelling of it — measured on
+    # four. A second check that cannot change an outcome is the branch nobody
+    # looks at, which is the shape this file has been finding all milestone.
+    flush()
+    return ShellText("".join(out), bodies, written, words)
+
+
 def tokenize(command: str) -> list[str] | None:
-    """Shell-ish tokens, or None when the command cannot be read."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    """Shell-ish tokens, or None when the command cannot be read.
+
+    An *unquoted* newline arrives as its own operator token rather than as
+    whitespace, so `segments` splits on it (F28). It has to be taken out of the
+    whitespace set as well as added to the punctuation set, because shlex tests
+    whitespace first and whitespace would otherwise win. A newline **inside
+    quotes** stays inside its token, which is the case that matters here: a
+    commit message is one argument however many lines it spans.
+
+    **`commenters` is cleared, and that is a second finding rather than tidiness.**
+    shlex's default is `#`, which discards the rest of the line *including the
+    newline this split depends on* — so `git checkout -b topic # start` followed
+    by `git commit --no-verify` was one segment and the checkpoint printed
+    nothing at all. shlex also ends a word at a `#` the shell would keep, which
+    is older than any of this and worse: `echo a#b > src/secrev/cli.py` tokenized
+    to `['echo', 'a']`, so no protected path was seen and the guard **permitted
+    the redirect**. Measured (M7 item 24, F28 and F33). `_shell_text` takes the
+    comment off first, so clearing this only keeps a `#` *inside* a word.
+
+    **The claim that stood here was false and this is its correction.** It said a
+    trailing comment "can produce a false notice and never a missing one". Both
+    halves were wrong: a comment carrying one apostrophe hid a `git commit
+    --no-verify` from the record entirely, and `ls # what's here` was refused
+    with a message naming a path the line does not contain. Written in the same
+    commit as the change it described, which is the habit M7 item 24 records.
+    """
+    read = _shell_text(command)
+    return None if read is None else _lex(read.structure)
+
+
+def _lex(text: str) -> list[str] | None:
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=OPERATOR_CHARS)
+    lexer.whitespace = lexer.whitespace.replace("\n", "")
+    lexer.commenters = ""
     lexer.whitespace_split = True
     try:
         return list(lexer)
     except ValueError:
         return None
+
+
+def all_tokens(command: str, depth: int = 0) -> list[list[str]] | None:
+    """Tokens for each command this line runs that this pass can find, or None if
+    it cannot be read.
+
+    The outer command first, then each substitution body, recursively — a body
+    *is* a command, and checking only the outer one is what let
+    `x=$(cd sub && git log --output=notes.txt)` through (F39) while charging the
+    second command's flags to the first (F40). Every caller that asks a question
+    about a command asks it of each of these, so a check added in one place
+    reaches a substitution body for free.
+
+    **"Every command" stood here and a review called it false the round after it
+    was written** (F42): a `$(…)` inside a `${…}` word was dropped unread, so the
+    docstring named a property of the design and not of the code. The brace word
+    is read now, and the wording says what is actually promised, because the next
+    construct this pass has not met will make the stronger claim false again.
+    """
+    read = _shell_text(command)
+    if read is None:
+        return None
+    outer = _lex(read.structure)
+    if outer is None:
+        return None
+    if depth >= EXPANSION_DEPTH:
+        return None  # refusing beats looking no further (H-1)
+    lists = [outer]
+    for body in read.commands:
+        nested = all_tokens(body, depth + 1)
+        if nested is None:
+            return None
+        lists.extend(nested)
+    return lists
+
+
+def _as_typed(command: str, depth: int = 0) -> list[str] | None:
+    """Every word of every command in the line, as it was typed, or None when the
+    line cannot be read.
+
+    `all_tokens`' shape and for `all_tokens`' reason: a substitution body is a
+    command, so the question asked of the outer line is asked of each body too,
+    and a check added in one place reaches them all. Written separately from
+    `all_tokens` because the two return different things — structural tokens with
+    each expansion standing as a word, against words with the expansions left in —
+    and a caller that conflated them is what F43 was.
+    """
+    read = _shell_text(command)
+    if read is None or depth >= EXPANSION_DEPTH:
+        return None
+    found = list(read.words)
+    found.extend(read.written)
+    for body in read.commands:
+        nested = _as_typed(body, depth + 1)
+        if nested is None:
+            return None
+        found.extend(nested)
+    return found
+
+
+def protected_token(command: str) -> str | None:
+    """The protected path this command names, or None, searched the way the
+    refusal has to name it.
+
+    Over the words **as they were typed**, expansions in place, so
+    `${OUT:=src/secrev/cli.py}` and `${ROOT}src/secrev/cli.py` are both found and
+    both named as typed rather than as a placeholder (F43). The structural tokens
+    and every substitution body are searched too, so a path reachable by any of
+    the three is found by the union.
+
+    **There is no `or []` here any more, and that is F47.** This used to lex the
+    written text a second time with shlex, which does not model `$(…)` — so one
+    `"$(echo "it's")"` in the line made that lex fail, the failure read as
+    "nothing found", and the attached-path bypass came straight back. The words
+    now come from the pass that can find them.
+
+    **And they come from every command, not only the outer one** (F52). Taking
+    `written` and `words` from the top level left a substitution body contributing
+    only its *structural* tokens, where the placeholder has already merged with
+    the path — so `y=$(rm -rf ${ROOT}src)` was permitted while the baseline
+    refused it, and the docstring here claimed the bodies were searched. The claim
+    is true now because `_as_typed` recurses the way `all_tokens` does.
+    """
+    read = _shell_text(command)
+    if read is None:
+        return None
+    # **Finest source first, because the answer is also the refusal's wording.**
+    # `written` holds whole shell words, so `cat $(ls src/secrev/cli.py)` is one
+    # of them and naming it would put the substitution in the message where the
+    # path belongs (F38's rule). The body's own tokens say `src/secrev/cli.py`.
+    # The old shlex pass only got this right by accident — it split on the space
+    # *inside* the substitution, which is the same flaw that made it fail on
+    # nested quotes.
+    searched: list[str] = []
+    for part in all_tokens(command) or []:
+        searched.extend(part)
+    searched.extend(_as_typed(command) or [])
+    return first_protected(searched)
 
 
 def is_read_only(tokens: list[str]) -> bool:
@@ -765,7 +1522,11 @@ def _syntax_refusal(command: str, tokens: list[str]) -> str | None:
     if "\n" in command:
         return "a newline separates commands — this guard answers about one command"
     if any(marker in command for marker in SUBSTITUTION):
-        return "command substitution — the guard cannot establish what runs"
+        # Not "command substitution" flatly: `${…}` is in SUBSTITUTION too and
+        # runs nothing, so that wording named the wrong mechanism for a third of
+        # what this line refuses (H-9). What the guard cannot establish is what
+        # the word becomes, which is true of all three spellings.
+        return "an expansion — the guard cannot establish what the command becomes"
     # Checked after the newline and substitution tests, never before them: a
     # pipeline is only a pipeline once the line is known to hold one command
     # list with nothing interpolated into it.
@@ -813,24 +1574,38 @@ def evaluate(command: str) -> tuple[int, str]:
     if not command.strip():
         return PERMIT, ""
 
-    tokens = tokenize(command)
-    if tokens is None:
+    every = all_tokens(command)
+    if every is None:
         # Cannot parse, so cannot answer. Refusing is the only honest outcome
         # (H-1); the raw string is not consulted, because a guard that falls
         # back to substring matching when its parser fails is guessing.
-        return REFUSE, "the command could not be parsed, so it could not be checked"
+        # **The remedy belongs in the refusal, not only in a docstring**, and a
+        # review found the ledger claiming it was already there (F45). The usual
+        # cause is an unbalanced quote inside an expansion — an apostrophe in a
+        # heredoc body, which this pass does not model — and the generic advice
+        # below, to use Write or Edit "for this change", answers nothing when the
+        # change is a commit message (H-9).
+        return REFUSE, (
+            "the command could not be parsed, so it could not be checked — commonly an "
+            "unbalanced quote inside a $(…) or ${…}, such as an apostrophe in a heredoc "
+            "body, which this guard does not model, or a `${ cmd; }` command body, whose "
+            "end cannot be placed without a shell parser and which is refused as a whole. "
+            "For a commit message, `git commit -F <file>` avoids the expansion entirely"
+        )
+    tokens = every[0]
 
     # Before the protected-path test, not after it: see STAGE_FLAGS, and
-    # READ_FLAGS, which inherits the argument.
-    staging = _staging_refusal(tokens)
-    if staging:
-        return REFUSE, staging
+    # READ_FLAGS, which inherits the argument. Asked of every command the line
+    # runs, substitution bodies included, which is F39's and F40's correction.
+    for part in every:
+        staging = _staging_refusal(part)
+        if staging:
+            return REFUSE, staging
+        flags = _read_flag_refusal(part)
+        if flags:
+            return REFUSE, flags
 
-    flags = _read_flag_refusal(tokens)
-    if flags:
-        return REFUSE, flags
-
-    if not any(mentions_protected(token) for token in tokens):
+    if protected_token(command) is None:
         return PERMIT, ""
 
     # With operators banned above, what remains is a single command.
@@ -843,15 +1618,29 @@ def main() -> int:
     code, reason = evaluate(command)
     if code == PERMIT:
         return PERMIT
-    token = first_protected(tokenize(command) or [])
-    named = (
-        f"`{token}` matches a protected name" if token else "this command touches a protected path"
-    )
+    # The same search the gate used, so the message cannot name something other
+    # than what refused — and never the placeholder, which F38's rule forbids:
+    # a reader told to respell a path they never wrote stops believing the guard.
+    token = protected_token(command)
+    # **The refusal names a protected path only when one matched.** It used to
+    # say "this command touches a protected path" whenever no token did, so
+    # `ls 'foo` and `git add -f .env` were both refused with a sentence naming
+    # paths the line does not contain, followed by advice about spelling a path
+    # another way — H-9 inside the answer, and both of those refusals come from
+    # checks that run with no protected path involved at all (M7 item 24, F38).
+    if token:
+        opening = f"`{token}` matches a protected name ({PROTECTED_DISPLAY}) and {reason}"
+        mistaken = (
+            "If that token is a command word or a branch name rather than a path, this is a "
+            "false positive of a test over spellings: have the user run it, or spell the "
+            "path another way.\n\n"
+        )
+    else:
+        opening = reason[0].upper() + reason[1:]
+        mistaken = ""
     sys.stderr.write(
-        f"BLOCKED — {named} ({PROTECTED_DISPLAY}) and {reason}.\n\n"
-        "If that token is a command word or a branch name rather than a path, this is a "
-        "false positive of a test over spellings: have the user run it, or spell the "
-        "path another way.\n\n"
+        f"BLOCKED — {opening}.\n\n"
+        f"{mistaken}"
         "Guards hook Write|Edit|MultiEdit, so a write through Bash is invisible "
         "to them (BRIEF_M0.md §1). Use the Write or Edit tool for this change so "
         "the self-application and scope guards can see it.\n"

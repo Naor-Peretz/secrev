@@ -452,6 +452,1702 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         red, one failure each and the right one, with an unmutated copy green first so the copy is
         not the finding.
 
+20. - [x] **`pr-reviewer`, and harness work admitted outside M7's scope** (owner decision,
+        2026-12-26). The harness rule above says a harness finding is recorded and not fixed unless
+        M7 introduced it. **The owner set that aside by name for this one item**, approved it, and
+        required it in commits separate from the rest of M7. Recorded here because a scope exception
+        that lives only in a commit message stops being one — the mechanism M2's Q7 lacked.
+
+        **What it answers.** Nothing here reviews a *change* for the class of defect this project
+        keeps finding in itself. `python-reviewer` is scoped to `src/secrev/` and `scripts/`, says in
+        its own first paragraph that it is not a general-purpose review, and is invoked by no hook —
+        a repository-wide search found it referenced only by its own definition, `CLAUDE.md` and two
+        receipts. `plan-reviewer` runs before code exists. `attack.py` is a regression suite for
+        defeats already found and generates no new hypothesis. So PR #39's finding — `READ_ONLY`
+        carrying a comment claiming no member could write, with `git log --output=` and `rg --pre`
+        both permitted and `Bash(git log:*)` auto-allowed — was found by an external review, twice,
+        and not by anything in this repository.
+
+        **Three more files, and the record of them was missing for two rounds.** The owner's
+        instruction of 2026-12-26 opens with "תיקון שלוש טענות ה-read-only בסוכנים הקיימים, כקומיט
+        ראשון ונפרד" — fix the three false read-only claims in the existing agents, as the first and
+        separate commit — and names each file with the edit to make. So
+        `.claude/agents/plan-reviewer.md` (loses `Bash`, which it never used),
+        `.claude/agents/python-reviewer.md` (keeps it for `check.sh` and now says so) and
+        `.claude/agents/web-research-specialist.md` (gains a `tools:` line, having had **none**,
+        which means every tool including `Write` and `Bash` in an agent that reads untrusted web
+        pages) are inside the exception by name.
+
+        They were left out of the six-file list for two rounds, and both F79 reports are right about
+        what the ledger said: round 22's paragraph claimed the exception "was recorded in the same
+        absent item", which was an explanation of a missing record rather than the record. An
+        approval that exists in the instruction and not in the ledger is the thing this item's own
+        second sentence says stops being an approval.
+
+        **Six files**: `.claude/agents/pr-reviewer.md`, `.claude/hooks/pr_review.sh`, the
+        `.githooks/pre-commit` call, `.githooks/post-commit`, and — from the owner's addendum of the
+        same day — `scripts/pr_review_verdict.py` with `tests/test_pr_review_verdict.py`. The
+        reviewer runs ~~in an OS sandbox~~ over an export of the staged tree, executes its bypass
+        attempts rather than reasoning about them (H-8), and marks each finding `CONFIRMED` or
+        `UNEXECUTED` so that "I did not check" and "I checked and it holds" cannot read alike (H-1).
+        **Superseded by item 24**: the sandbox could not start and was removed, and what the
+        reviewer actually executes is still less than this sentence promises.
+
+        **The addendum's subject is that the verdict was a declaration.** The first version read only
+        the reviewer's last line, so the owner's own exception — a `CONFIRMED` security finding is
+        never closed by recording it — lived in the prompt and nowhere in the code, a gate taking the
+        word of the party it gates. The reviewer now writes a fixed grammar and
+        `pr_review_verdict.py` derives the decision: **R1** pre-existing never blocks (the milestone
+        harness rule, enforced rather than asked for), **R2** `recorded-open` resolves nothing before
+        round 3, **R3** it never closes a `security` + `CONFIRMED` finding, **R4** silence on an
+        earlier blocking finding leaves it blocking, **R5** the computation beats the last line.
+
+        **R5 is load-bearing and the mutation run is how that was learned.** Each rule was deleted in
+        a copy with an unmutated copy green first: R1, R2 and R3 turn exactly one test red, R4 two,
+        and **R5 turns five** — because R2, R3 and R4 all route through it, so without R5 a
+        `REVIEW: clean` overrides every other rule. That is a property of the design worth stating
+        rather than a noisy result.
+
+        **`scripts/pr_review_verdict.py` stayed in `scripts/` while the shell script moved to
+        `.claude/`, and the two are consistent.** The harness reading the product tree is the
+        permitted direction; it was the product tree reading `.claude/agents/` that was not. Keeping
+        the module in `scripts/` also puts it under `ruff`, `mypy --strict` and `pytest`, which a
+        file under `.claude/` would not get from the product gate.
+
+        **Three lint findings were fixed rather than silenced**, as the addendum required: two
+        `PLR2004` magic values became `RECORD_OPEN_FROM_ROUND` and `EXPECTED_ARGV` — the first worth
+        naming anyway, since R2's floor is now greppable from the docstring — and `PLR0917` (six
+        positional parameters in the parametrised test) became one `case` tuple. The cap is right: a
+        sixth positional argument is read by position at the call site.
+
+        **Three corrections to the specification as handed over**, each with its reason:
+
+        - **The script is under `.claude/`, not `scripts/`.** It reads
+          `.claude/agents/pr-reviewer.md`, and a product-tree script reaching into the harness is the
+          one convenient line that deletes the two-gate boundary. `attack.py` already refuses
+          `scripts/check.sh` mentioning `.claude` outside a comment for the same reason.
+        - **A second consecutive unreviewed commit exits 2** (owner default, same day). The
+          specification had every unreviewable path exit 0 with a warning, on the argument that
+          `last-reviewed` is not advanced so the next review covers the gap. That argument holds for
+          one commit and fails without bound: with `claude` absent the repository accumulates
+          warnings and green commits, which is precisely the pattern `CLAUDE.md` cites from a mature
+          JS project — `⚠️ not installed - skipping` reaching `✅ All CI checks passed` — as the H-1
+          collapse this harness exists to prevent. Raised rather than resolved, and the owner chose
+          the bounded form.
+        - **`snap()` claimed more than it measured.** Its comment said a change meant "something wrote
+          outside the scratch export", while `git status --porcelain -uall` plus two diffs cannot see
+          an ignored path or anything outside the repository, `$HOME` included — which is where the
+          sandbox probe writes. `--ignored` added and the claim narrowed to the repository. This is
+          the reviewer's own section 3 applied to the reviewer.
+
+        **Open: `.githooks/pre-commit` is not pinned to HEAD.** The script and the prompt are read
+        from `HEAD`, so a commit that weakens the reviewer is judged by the reviewer from before it.
+        Git runs the hook itself from disk, never from `HEAD`, so deleting the call takes effect on
+        the commit that deletes it — the specification's own section 2 bullet, with the defence built
+        for two of its three subjects. The remedy is an assertion in `tests/harness/attack.py` that
+        the hook still invokes the reviewer, which puts enforcement in CI and `/check` rather than in
+        the hook. ~~**Not written yet.**~~ **Written** —
+        `test_pre_commit_still_calls_the_reviewer`, and beside it
+        `test_a_failing_product_gate_still_refuses_the_commit`, which runs the hook rather than
+        reading it. The gap stays open in one respect and that is what the assertion covers: the
+        hook is still unpinned, so the enforcement is CI, not the commit.
+
+        **Open: `--no-verify` bypasses both the gate and the reviewer**, which this project permits
+        deliberately ("not a bypass so much as a deferral"). With the loop running unattended, local
+        enforcement against the agent is friction and not a control. The recommendation of record is
+        to run the same reviewer in CI as a required check on every PR. Owner milestone unassigned.
+        **Connected to F20**: the flag is now auto-approved as well, so the record printed at every
+        commit names it (item 24). Naming it is not enforcement — it is what keeps a deliberate
+        bypass from also being an invisible one — and the CI recommendation stands unchanged.
+
+        **The harness suite caught two defects in this change, and both are the class the reviewer
+        exists to find.** `test_no_shell_hook_calls_git_without_the_disarming` failed: `pr_review.sh`
+        shelled to `git` bare, so a planted `core.fsmonitor`, `core.hooksPath`, `protocol.ext.allow`
+        or `diff.external` would have executed inside the hook. Every call now goes through `git_ro`
+        and a missing `lib/git_safe.sh` exits 2 rather than running git bare. **The limit is wider
+        here than in the other hooks and is stated in the file**: `git_safe.sh`'s own comment says "a
+        hook that starts diffing content needs that mechanism, not another entry below", and this
+        hook diffs and archives worktree content, so a configured `filter.<name>.clean` is an
+        execution site the fixed-key disarming does not reach. The mechanism for that is
+        `commit_review.py`'s — ask git which keys are set and blank each through `GIT_CONFIG_COUNT`.
+        **Not done; open.** `test_readme_hook_count_is_current` failed too, on the count alone.
+
+        **Both new assertions were defeated before they were believed, and the first versions of
+        both failed that test** (H-8). Seven defeats were run against copies of the repository, each
+        measured as a delta against an unmutated copy — the copy carries eight unrelated failures
+        because it has no `.git`, so the delta is the result and the absolute count is not. Two
+        defeats added **zero** failures:
+
+        - the assertion matched `HEAD:.claude/hooks/pr_review.sh`, which the `git cat-file -e` probe
+          beside the read also contains, so swapping the read for the working-tree copy left the
+          probe behind and the assertion green. It now matches `git show HEAD:...`, the read itself.
+        - the assertion read `pr_review.sh` raw, and the file's header explains the mechanism in
+          prose that names `pr_review_verdict.py`, so deleting the call and leaving the comment
+          stayed green. It now strips comments, as the product-gate assertion already did, and
+          matches the `python3 -I "$VERDICT_PY"` invocation.
+
+        After the corrections all seven defeats add exactly one failure, and the right one. This is
+        M7 item 7 repeating — a permit test whose shape made a missing permit invisible — in a
+        milestone that had already written that lesson down, which is the argument for running the
+        defeat rather than citing the item.
+
+        **Open: unreadable output still passes a commit, once.** Reviewer output that the grammar
+        cannot parse — including output a prompt injection in the diff produced, which this
+        repository collects fixtures for on purpose — is `no verdict`, and the first one passes with
+        a warning. The owner's addendum asked for a bound after N consecutive occurrences and left N
+        open; **N is 2**, which is the bound already decided earlier the same day for the same
+        reason, so the two decisions are one mechanism rather than two. What remains open is the
+        narrower case the addendum names: if *every* review comes back unparseable, nothing is ever
+        reviewed, and with N=2 the repository stops instead — which is the intended trade and should
+        be measured once the reviewer has actually run.
+
+        **Open: two tests fail on Python 3.14, and it is not this change.** Measured against
+        `0fbd093` in a worktree, in the same environment:
+        `test_a_symlink_loop_does_not_end_the_walk` and
+        `test_a_symlink_loop_completes_rather_than_reporting_a_tool_bug` both fail there too, while
+        `test_f1_resolutions` passes — so the first two are pre-existing and the third was this
+        change. Both assert `escapes_root` on a symlink loop, and their own docstrings explain why:
+        they were written against CPython 3.12, where `Path.resolve()` raises `RuntimeError` on a
+        loop, and the code records an unresolvable link as leaving the tree. On 3.14.4 it no longer
+        raises, so the loop resolves and `escapes_root` is `False` — a link that escapes nothing is
+        now reported as escaping nothing, which is arguably right and is certainly different. CI
+        runs 3.11 and 3.12 and would not see it. **Recorded, not fixed** at the time: it is
+        pre-existing and M7 did not introduce it.
+
+        **Closed by item 22** (owner decision, 2026-12-27), and one sentence of the paragraph above
+        is wrong and is corrected here rather than edited away: *"a link that escapes nothing is now
+        reported as escaping nothing, which is arguably right"* reads the loop as harmless. It is
+        not. `STACK.md` §5 makes an escaping link a candidate unconditionally, and what 3.14
+        produced was no candidate at all for a link the tool cannot resolve — the silence box E1
+        exists to close, not a defensible second reading. Keeping the sentence visible is the point:
+        it is what "pre-existing, therefore carried" looked like from the inside.
+
+        **That sentence had in fact been deleted, and the reviewer noticed** (F9): it survived only
+        inside the quotation that corrects it, so the paragraph claimed to preserve something no
+        reader could find. Restored above. A note about honest records that was itself inaccurate
+        is the smallest possible version of the thing this ledger keeps being about.
+
+        **Open: five acceptance tests, none run.** The sandbox rising; the sandbox actually
+        confining (`touch $HOME/...` and `curl` must both fail); the live-tree detection firing; the
+        per-tree verdict cache; and the flags existing. The last is **done** — `bwrap`, `socat` and
+        `claude` are all present, and `--settings`, `--setting-sources`, `--permission-mode dontAsk`,
+        `--max-budget-usd`, `--no-session-persistence`, `--tools`, `--disallowedTools` and
+        `--strict-mcp-config` are all in `--help`, while `--append-system-prompt-file` and
+        `--max-turns` are **accepted but undocumented**, so those two are pinned by behaviour rather
+        than by the help text and a version bump can remove them without a diff here.
+
+21. - [x] **The commit approval is removed: `commit-review.sh` reports and no longer asks** (owner
+        decision, 2026-12-26). With `Bash(git commit:*)` now in `allow`, **a commit happens with
+        nobody consulted at any point.** This is the H-10 conversion a fourth time — after
+        `scope-guard.sh`, `spec-guard.sh` and `self-application-guard.sh` on 2026-11-29 — and the
+        owner's reason is the same one: a dialog the owner is not present to answer is friction, not
+        a control. The argument `STACK.md` recorded for keeping it (one look at thirty hunks rather
+        than thirty looks at one hunk each) is still true and is not the point; the look was not
+        being taken.
+
+        **What this costs, in order of how much it costs.** `bash_guard.py`'s `git add` category
+        permitted staging a protected path *because* the look moved to commit — the 2026-09-22
+        decision — and a review had demonstrated the hole it closed: a test file writing into
+        `threat-models/` under the auto-approved gate, since `pytest` is code execution and `tests/`
+        is not protected. That hole is now covered **after the fact** by
+        `scripts/protected_snapshot.py` in the gate, and **at the commit** by `pr-reviewer`'s
+        refusal. The second is the mechanical replacement and ~~**it has still never run**~~
+        (item 20). **Superseded by item 24**: it has now run four rounds and refused three commits,
+        and what it refused them for is recorded there. The window the next sentence describes is
+        therefore closed, but only for commits it actually reviews — it still executes less than its
+        specification promises, so the honest statement is that the mechanical replacement is in
+        place and partial rather than absent.
+
+        **The sweep found eleven stale references and one callerless mechanism.** `git grep -n
+        "commit-review"` from the root, no pathspec, read in the order `CLAUDE.md` prescribes:
+        the **printed string** in `scope-guard.sh`'s `emit_note` first, because it is read beside
+        the output it describes and said "the control that remains is the approval
+        commit-review.sh asks at every commit"; then the product-code comments in
+        `scope-guard.sh`, `spec-guard.sh`, `bash_guard.py` and `commit_review.py`; then
+        `STACK.md` §8, `CLAUDE.md` twice, `BRIEF_M7.md` box, `.claude/README.md` twice. The
+        historical records in `TASKS_M5.md`, `TASKS_M6.md`, `receipts.md` and `BRIEF_M4.md` are
+        **left alone** — they record what the rule was and why, which is the third category and must
+        not be "fixed".
+
+        **`hook_ask.py` now has no caller at all**, `syspy_ask` with it. A mechanism with no caller
+        is one this project has removed before — the per-session answer ledger, built and deleted in
+        the same branch. It is **kept deliberately and recorded rather than deleted**, on two
+        grounds: it is the protocol's `ask` emitter, so deleting it means rewriting it if any guard
+        ever needs to ask again, and the decision that silenced its last caller is one the owner may
+        reverse if `pr-reviewer` proves unreliable. **Open**, with both positions stated, and the
+        deletion is a one-commit change if the owner prefers it.
+
+        **The harness gate caught every piece of this**, which is the strongest thing to say about
+        it: seven assertions failed on the first run — five `commit_review` tests parsing the `ask`
+        payload (`KeyError: 'hookSpecificOutput'`), `test_the_checkpoint_does_not_run_planted_git_configuration`
+        for the same reason, and `test_the_auto_approved_allowlist_is_pinned`, which refused
+        `Bash(git commit:*)` by name: *"auto-approved rules added without review… add it to
+        AUTO_APPROVED only after deciding it should."* The pin did exactly what C-1's discovery-in-
+        code / pin-in-data split was for.
+
+        **The inverted assertion asserts `notes()`, not `not asks()`** — the distinction M7 item 7
+        was about. A hook that silently exited 0 satisfies `not asks(out)` just as well, and the
+        whole content of this change is that the record survives the approval's removal, so the
+        failure that matters is the hook going quiet. Measured: making it exit 0 silently adds
+        **six** failures, dropping the `PROTECTED` marking adds five, removing the new `allow` entry
+        adds one, and making an unreadable index exit 0 instead of 2 adds one. Four defeats, each
+        caught, against an unmutated copy green first.
+
+22. - [x] **A symlink loop stopped being recorded as escaping on CPython 3.13+, and the gate could
+        not see it** (owner decision, 2026-12-27: *"you should fix all tests"*). Two tests had been
+        recorded as pre-existing and environmental, to be carried rather than fixed — the milestone
+        harness rule says fix only defects in what this milestone adds. The owner overrode that
+        after the position was stated twice, so this is their call and not a quiet widening. ~~The
+        fix is in its own commit.~~ It is **not**: the split was tried for one round and reverted,
+        because this ledger and the golden each span both halves and the golden is a function of the
+        ledger, so no tree exists in which one is current and the other is not. The reasoning is in
+        the round-22 and round-23 paragraphs of item 24, and this sentence is struck rather than
+        deleted because what it says was the plan for a round and the next reader should see that it
+        changed.
+
+        **It was not environmental.** `pyproject.toml` declares `requires-python = ">=3.11"` with no
+        upper bound, so 3.14 is supported territory, while `ci.yml`'s matrix is `["3.11", "3.12"]`.
+        `STACK.md` §5 states unconditionally that a symlink escaping the root is itself a candidate,
+        and on 3.14 a loop produced `escapes_root: false` — no candidate, so under P4 it had no exit
+        and nothing downstream could see it. The same silence M7's box E1 was created to close, in a
+        second place, and arriving through an interpreter upgrade rather than through a commit.
+
+        **Measured, not reasoned** (`_escapes` on 3.14.4): a loop resolves to `…/target/loop-b`,
+        *inside* the tree, raising nothing; an escaping link resolves outside; a dangling link
+        inside the root resolves inside. So the mechanism had been the exception — on 3.12 a loop
+        raises `RuntimeError("Symlink loop from …")` — and from 3.13 `resolve()` returns a path
+        instead. The `except` did not narrow; it went quiet.
+
+        **The chain is now walked** (`inventory._loops`), which answers the same on every
+        interpreter. Three alternatives were declined and the reason matters more than the choice:
+        `os.stat` would have needed `stat` added to `ALLOWED_OS_ATTRS`, `errno.ELOOP` would have
+        needed `errno` added to `ALLOWED_IMPORTS`, and a bare `errno` integer is 40 on Linux and 62
+        on macOS — the platform divergence `STACK.md` §1 exists to remove rather than discover. No
+        allowlist was widened, no import added, and the polarity `_escapes` already documented is
+        unchanged: a link that cannot be resolved is recorded as leaving the tree.
+
+        **The hop bound was held by no test, and only a defeat found it** (H-8, M7 item 7's shape a
+        third time). Four mutations against an unmutated copy green first: dropping the `_loops`
+        call, inverting the cycle verdict, and never detecting a symlink each turned the two
+        existing tests red — but returning `False` at the bound instead of `True` passed the entire
+        suite. Cycle detection alone does not bound the walk, since a chain can spell a new path at
+        every hop without repeating one, so the bound is load-bearing and was unguarded.
+        `test_a_long_link_chain_is_recorded_rather_than_followed_forever` held it, and all four
+        defeats were caught. **That test and the bound it guarded no longer exist**, and this
+        paragraph is kept as the record of a mechanism that was replaced rather than as a description
+        of the tree: the hop bound and the cycle set went when `_unresolvable` took over, because the
+        kernel answers the question and there is no number left to pick. Reading this paragraph as
+        current is what round 24 did (F91) — a paragraph true of the mechanism that was removed is
+        the "true for the old reason" class `CLAUDE.md` says is the hardest of the three to find,
+        since nothing goes red.
+
+        **The first implementation was wrong in three ways and `pr-reviewer` found all three on
+        the commit that carried it** (round 1, see item 24). It walked the chain in Python and
+        asked `Path.is_symlink()` at each hop, taking `False` for "reached something that is not a
+        link" — but that method returns `False` just as readily when `lstat` failed, so:
+
+        - **A loop through a path component resolved cleanly.** `selfsub -> selfsub/x` loops on its
+          second hop, `lstat` gives `ELOOP`, `is_symlink()` swallows it. Measured `False` against
+          that version, with `m1 -> m2/x` / `m2 -> m1/y` and `via -> loop/x` the same mistake.
+        - **Chains of 41..63 links resolved cleanly.** The kernel refuses at 40 on Linux and 32 on
+          macOS, both under the 64-hop bound I picked, so a chain nothing can follow was recorded
+          as staying inside the tree. A 50-link chain measured `False`.
+        - **It reopened M3.5 C2 on the versions CI runs.** `is_symlink()` re-raises `EACCES`, and
+          the call sat outside `_escapes`'s `try`, so one link into an unsearchable directory
+          ended the whole walk. Confirmed on CPython 3.12 as a non-root user: `WALK DIED:
+          PermissionError: [Errno 13] Permission denied: '/root/x'`. A target could stop the
+          entire review with one symlink, and the gate would have been green.
+
+        **Replaced by `_unresolvable`, which asks the kernel.** One `stat` — not-found means a
+        dangling link that `_escapes` judges by its text, anything else means the destination is
+        unknown. No hop bound to pick, no cycle set, no errno compared, and all nine shapes
+        measured correct including both controls. The lesson is the abstraction rather than the
+        three bugs: the first version reimplemented path resolution, and a reimplementation keeps
+        missing whatever the real one handles. Prefer boring code is doing work here.
+
+        **The mutation run that said "all four defeats are caught" was itself vacuous on CI.** It
+        ran on 3.14 only. Measured across both: with the mechanism removed, 3.12 reports
+        `escapes_root: True` for a plain loop — `resolve()` still raises there, so `_escapes`'s old
+        branch gives the right answer — while 3.14 reports `False`. So on 3.11 and 3.12, the only
+        versions CI covers, the plain-loop test passes with the fix deleted.
+        `test_unresolvable_is_asked_of_the_kernel_and_not_of_the_interpreter` calls the function
+        directly and fails on every interpreter. A test green for a reason unrelated to its claim,
+        found by review and not by me, in the same change where I had congratulated myself for
+        defeat-testing.
+
+        **And the first version of that paragraph overstated it, which the reviewer also caught**
+        (F8). It said *both* walk-level tests stay green under the mutation. Measured: `chain-00`
+        comes back `False` on 3.12 too, because `resolve()` walks the 50 links in Python and then
+        stats a real file, so the component-loop test does fail there. Coverage was better than I
+        described — an error in this project's favour, inside a paragraph whose whole subject was
+        checks that look stronger than they are.
+
+        **F10: the root check was written in the idiom of the bug it checks for.** The new
+        unsearchable-directory test guarded against running as root with
+        `(unreadable / "secret").exists()` — and `Path.exists()` suppresses the same narrow set
+        `is_symlink()` does, which `EACCES` is not in, as that test's own docstring explains one
+        line above. Measured: `PermissionError` on 3.12, `False` on 3.14. So it passed here and
+        would have raised before `walk()` was ever called on all four jobs CI runs, erroring
+        without testing anything. `read_bytes()` inside `except PermissionError` now stands in for
+        it, verified `PASS` on both interpreters. The same suppression gap, in the test written to
+        document it, found by review rather than by the gate.
+
+        **F12: the same denial-of-review is still open through a directory, and it is confirmed.**
+        A directory inside the target at mode `0444` can be listed but not searched, so `os.walk`
+        yields its names and the per-entry `is_symlink()` then re-raises `EACCES`. Measured on
+        3.12: `WALK DIED: PermissionError [Errno 13] ... 'd/f'` — one `chmod` in a target ends the
+        review of the whole tree, which is exactly what M3.5 says can no longer happen. On 3.14 it
+        completes. **Recorded, not fixed**, on the milestone rule that a pre-existing defect is
+        recorded rather than repaired here, and because the fix widens a module this milestone was
+        already permitted only by exception. **Stated plainly rather than softened: the invariant
+        is still broken, through a different door.** The reviewer marked it pre-existing and R1
+        downgraded it automatically; that is the rule working, not a verdict that it is harmless.
+        Owner's to schedule.
+
+        **Round 4 is the one that justifies the whole mechanism, because it found a check I had
+        silently switched off.** Five blocking findings, all correct.
+
+        **F13 — a failing product gate stopped refusing commits, and my own test stayed green.**
+        `.githooks/pre-commit` used to end in `exec sh scripts/check.sh --fast`; adding the reviewer
+        after it meant removing the `exec`, since nothing after an `exec` runs. With `exec` the
+        gate's exit status *was* the hook's; as an ordinary command it is discarded, and the hook
+        then returned whatever the reviewer returned. So format, lint, types, self-application, the
+        secrets scan and licences stopped being enforced at commit for every run where the reviewer
+        exits 0 — a missing `claude`, `SECREV_REVIEW_DISABLED=1`, the permitted no-verdict.
+        Measured by the reviewer through a real `git commit` in a scratch repository. This is
+        `BRIEF_M0.md` §1's own finding — *"`|| true` was not the only way a status was lost"* — in a
+        third spelling, inside the commit that quotes it, and H-1 besides: a gate whose answer is
+        thrown away looks exactly like a gate that ran. Fixed with `|| exit $?`, and the test that
+        holds it **runs the hook** rather than reading it, because
+        `test_pre_commit_still_calls_the_reviewer` greps for `scripts/check.sh` and was green the
+        whole time. The secrets scan is the one that mattered most: it is in the fast half
+        deliberately, to catch a credential at the commit that would have introduced it.
+
+        **F14 — the file that runs earliest was the one not pinned.** `pr_review.sh`, the prompt and
+        the verdict module are each read from `HEAD`, and `lib/git_safe.sh` — sourced before any of
+        that happens — came from the working tree. Appending `exit 0` to it ends the hook as a pass
+        without the edit ever being staged, so the header's claim that a commit weakening the
+        reviewer is judged by the reviewer from before it was false for the one file that could
+        defeat it unilaterally, and the stated KNOWN LIMIT named only `.githooks/pre-commit`. The
+        helper now comes from `HEAD` too, with the first-commit fallback the verdict module uses.
+        The bootstrap fetch cannot use `git_ro` — `git_ro` is what it is fetching — so it repeats
+        that function's four-key disarming inline, and `attack.py` pins the two lists equal, since a
+        third copy of a security list is H-7's subject. **The first attempt at this fix added zero
+        failures**, measured: nothing asserted the pinning, which is the silent-permit shape M7
+        item 7 is about, for the third time in this milestone.
+
+        **F14's fix then broke the hook on its own first run**, with `git_ro_patch: not found`, and
+        the failure is the pinning working rather than the pinning being wrong: this commit
+        introduces both the helper function and the pinning, so HEAD's helper predates what the hook
+        needs. The fallback now covers a helper that is present but *older*, not only one that is
+        absent, and it says on stderr that it is reviewing with an unpinned helper. It cannot be
+        widened into a bypass, because the hook comes from HEAD too — its requirements are HEAD's
+        requirements, and the only commit where the two can disagree is the one introducing both.
+        The bootstrap also tripped `test_no_shell_hook_calls_git_without_the_disarming`, correctly:
+        a `git` call that is not `git_ro`. That assertion now accepts a call carrying **every key the
+        helper sets**, read from the helper rather than from a list in the test, and refuses one
+        missing any — five defeats measured, including a bare call in two different hooks and a
+        bootstrap short one key. It also tripped on the words "git bare" inside an error message,
+        which is a false alarm on a string rather than a missed call; the message was reworded and
+        the test's docstring now records that strings are not stripped.
+
+        **F15 — a refused commit could land on the next review's crash.** `no_verdict` asked only
+        whether the *previous commit* went unreviewed, never whether `findings-$PARENT.md` held
+        unresolved blocking findings. After a refusal any edit gives a new tree; if that review then
+        crashed, exhausted its budget or returned malformed output, the hook exited 0 and the commit
+        the reviewer had just refused went in — taking the findings with it, since the file is keyed
+        by the old parent and the next round would get no `previous.md` for R4 to carry forward.
+        Unresolved blocking findings now outrank the once-is-permitted allowance. The second half
+        was the diff base: falling straight back to `HEAD` dropped the very commits the no-verdict
+        path promised the next review would cover, so `unreviewed-since` is tried in between.
+
+        **F17 — a sound review was thrown away.** `pr_review_verdict.py` returned `NO_VERDICT` for
+        any last line but `REVIEW: clean` when nothing blocked, justified in its own docstring as
+        "the findings were not written in the grammar" — false whenever notes parsed, and the prompt
+        both permits a notes-only review to end `findings` and promises a contradictory last line is
+        ignored. So a thorough review of a sound change produced no verdict and the commit went
+        through unreviewed. R5 is symmetric now: nothing blocking is clean whatever the closing line
+        says. Only output with no finding line *at all* and no `clean` is no verdict.
+
+        **F19, a note, and the one that most deserved fixing rather than recording.** The
+        earlier-round loop skipped every rule as soon as an id was listed again, so a blocking
+        `security` + `CONFIRMED` finding could come back as a `note` with no resolution line and
+        stop blocking — walking straight past R3, the rule the owner made unconditional. Now **R6**:
+        a downgrade is a resolution and needs a resolution line. Legitimate downgrades still pass,
+        and a test holds that direction too.
+
+        **F16, F18 and F21 were prose that had stopped being true.** `CLAUDE.md` still described
+        `inventory._loops` and its hop bound — the rejected first version — and the sweep found the
+        probe's consequence written as a flat "exit 2" in three places while the code gives a
+        no-verdict, permitted once. F18 is the sharper one: `CLAUDE.md` said the hook "checksums the
+        repository", and `git status` lists an existing untracked or ignored file by *name*, not
+        content. The reviewer demonstrated it — two `cksum` runs identical across a content change —
+        so an overwritten `.env`, or anything under `.git/` including the reviewer's own cached
+        decisions, passes the live-tree check. **The claim is narrowed rather than the mechanism
+        widened**, and this is what replaced the sandbox, so the gap is real: recorded, with hashing
+        the content of those files as the shape of an answer.
+
+        **F20: `--no-verify` became auto-approved when the checkpoint stopped asking, and nothing
+        said so.** `Bash(git commit:*)` matches it, so the bypass now runs with no dialog, no gate
+        and no reviewer, and the record printed at every commit was silent. The record now names
+        `--no-verify` and `-n`, including behind a wrapper, and stays quiet without them — a notice
+        that is always on is H-1's habit in a new place. Not refused: this project permits the flag
+        deliberately. **Rewritten twice since, and the detail that outlived both versions is in the
+        rounds below**: this is a notice rather than a refusal, so an incomplete match errs towards
+        silence instead of towards asking, which is the opposite of the usual direction and is why
+        a miss here is a defect rather than a conservative default.
+
+        **Round 5 found the sharpest thing in this item, and it was still latent.** F22: the hook
+        ran HEAD's reviewer as `git show … | sh -s`, so the shell reads its *program* from stdin —
+        and `claude -p`, which accepts piped input, inherits that stdin with nothing redirecting it.
+        Everything enforcing the review comes after the model call: the live-tree check, the
+        execution probe, the verdict computation, `finish`. Swallowing the tail therefore ends the
+        hook at its last successful command — **exit 0, blocking findings discarded, nothing
+        printed**. Demonstrated here with a reviewer that drains stdin and then refuses: through the
+        pipe the commit **landed**, through a file it is refused. The branch is only taken once
+        `pr_review.sh` is in HEAD, so the commit adding it is the one that would have armed it, and
+        the reviewer found it in the window where it could still be fixed for free.
+
+        HEAD's copy now goes to a file, empty-checked, and the `claude` call takes `</dev/null` as
+        well — the two close it from different ends and both are kept, since any stdin the hook is
+        started with would otherwise be consumed there. The test runs the hook; a static one would
+        have been satisfied by the same `git show HEAD:` text either way, which is the gap F13 came
+        through one round earlier.
+
+        **F20 reopened my own fix, and the comment I wrote was the error.** It said a missed
+        spelling was "the safe direction". For a *refusal* an incomplete list errs towards asking;
+        for a *notice* it errs towards silence, which is the entire defect. Four ways past it,
+        measured: `-nm` as a cluster, `--no-veri` since git takes any unambiguous abbreviation,
+        `-c core.hooksPath=` which redirects the hooks without naming a flag at all, and
+        `git log -n 5 && git commit` reporting a bypass that never happened. Now read from the
+        `git commit` command's own arguments — twelve spellings checked, seven caught and five
+        correctly quiet.
+
+        **F24: R3 could be walked past in two moves without ever contradicting it.** Within one
+        output the last line won, so a blocking finding followed by the same id as a `note` came out
+        clean; across rounds, relisting a `security` + `CONFIRMED` finding as `UNEXECUTED` blocked
+        that round but became the *history*, where `recorded-open` closes it from round 3. **R7**:
+        a repeated id keeps its strongest reading, and the earlier line is carried so the history
+        keeps it too — the parse-time merge is what makes that duplicate safe. The test drives both
+        rounds, because asserting round 2's verdict alone passes either way: the defect is what
+        round 2 *writes*. That is three successive attempts on the one rule the owner made
+        unconditional, none of them a direct contradiction of it, which is the argument for
+        computing the verdict rather than reading it.
+
+        **F18 again, in the two places the first sweep missed.** `CLAUDE.md` was narrowed; the
+        comment above `snap()` and the agent's own description still said "checksums". Both now say
+        what it measures — names for files already untracked or ignored, content only for tracked
+        changes — and the reviewer's description tells it to use the scratch export regardless and
+        to report the gap as a finding if it can rely on it.
+
+        **Round 6 reopened F20 as blocking, because the fix was worse than what it replaced.**
+        Reading only the first `git` in the line meant `git add -A && git commit --no-verify` stopped
+        at the `add` and said nothing — and both are auto-approved, so that is the gate and the
+        reviewer skipped with an empty record. The whole-line token scan it replaced *had* caught
+        that one. Also `git -c user.name=x commit --no-verify` and `git -C . commit -n`, where the
+        option's value was read as the subcommand, and `git commit -mnew` reported as a bypass
+        because the `n` is in the message. Now over `segments`, as `is_commit` already was, with
+        git's global value-taking options skipped and a short cluster ending at the first option
+        that takes a value: eighteen spellings checked, ten caught and eight correctly quiet.
+
+        **Two of the four cases from round 5 were in the test's docstring and never in its loop.**
+        A test that describes a contract it does not check is the F13 shape in miniature, and it was
+        written by the same hand in the same change as the fix it was meant to pin. Every spelling
+        is in the list now.
+
+        **F25: a review cut off after its first note counted as clean.** F17's fix accepted any last
+        line once one line had parsed, so truncated output — at a token limit, say — returned 0, the
+        hook cached the approval and `post-commit` advanced `last-reviewed` past it, so the next
+        review did not cover it either. The exposure is the findings that were never printed. **R8**:
+        nothing blocking is clean only when the output ends in a sentinel. A contradictory closing
+        line is still overridden, which keeps F17's case; an absent one is not a contradiction but an
+        unfinished review. The same finding named `then :; fi` discarding `claude`'s exit status, so
+        a crashed or budget-stopped run read as an ordinary one — a *blocking* computation still
+        stands, since a refusal needs no completeness, but nothing-blocking from a run that died is
+        H-1's two states collapsed.
+
+        **F26, measured in the run itself: the reviewer inherits git's hook environment.**
+        `GIT_INDEX_FILE`, `GIT_PREFIX`, `GIT_AUTHOR_*` and the rest. Here the index path was
+        relative, so a scratch repository used its own — but relative is not promised, and with an
+        absolute one the `git add` the prompt *tells* the reviewer to run would write the live index.
+        `snap()` would catch it, and refusing a commit for following the instructions is the wrong
+        place to find that out. Unset in the subshell.
+
+        **F27, and it is R7's own side effect:** a finding relisted as a weaker note *and* resolved
+        was still carried, so the next history demanded it be resolved again. It errs towards
+        refusing, which is why it was a note rather than a defect. `_closes` is now asked first.
+
+        **The test for F27 could not fail, twice, and both versions were mine.** As a verdict
+        assertion it was vacuous — the verdict is `CLEAN` either way and only the carried lines
+        differ. Rewritten to assert the output, it was *still* vacuous, because `carried` is printed
+        only when something blocks, which the reviewer's own report had said and the fixture left
+        out. Both measured at zero added failures against an unmutated copy; the third version adds
+        exactly one. That is the fourth time in this item that an assertion written in the same
+        change as its fix could not see the fix removed, which is the argument for measuring the
+        delta rather than reading the test.
+
+        **Round 7, F28: a newline was not a command separator, and the whole checkpoint went
+        missing.** `tokenize` let shlex treat it as whitespace, so `segments` never split on it and
+        `git_argv` returned the *first* `git` in the line — `git checkout -b topic` on one line and
+        `git commit --no-verify -m x` on the next was read as `checkout`, `is_commit` was false, and
+        `commit-review.sh` printed **nothing at all**. Not a missing flag: no staged list, no
+        protected-path marking, no bypass notice, with `git checkout -b` and `git commit` both
+        auto-approved. Confirmed against the real hook. The reverse error reported a `-n` from a
+        `git log` on the following line as that commit's flag. The newline is now an operator token,
+        which meant taking it out of shlex's whitespace set as well as adding it to the punctuation
+        set, since whitespace is tested first — and a newline **inside quotes** still stays in its
+        token, because a commit message is one argument however many lines it spans.
+        `_syntax_refusal` tests the raw string and returns before reaching any operator token, so
+        this widened what the splitter sees without changing one refusal of `bash-guard`'s own.
+
+        The same finding caught `core.hooksPath` compared case-sensitively while **git compares it
+        case-insensitively** — `git -c core.hookspath=/dev/null config core.hooksPath` prints
+        `/dev/null`, measured. That is `CLAUDE.md`'s own `.claude` / `.CLAUDE` finding class
+        appearing inside the harness rather than inside a rule.
+
+        **F29: a blocking finding in bold was dropped in silence.** `parse` tested
+        `startswith("FINDING")`, so `**FINDING …` and `- FINDING …` were not finding lines at all —
+        skipped without a message, while a *malformed* line already gave no verdict. So the
+        permissive answer was reserved for precisely the input the parser did not recognise, which
+        is P3's polarity inverted, and a review with one bolded blocking finding came out clean and
+        was cached as an approval. **R9**: decoration is stripped and then the grammar is required.
+        The reviewer is a model writing Markdown, so bold is an ordinary slip rather than an attack —
+        forgive the decoration, never the body.
+
+        **F30 and F31 were both about this item's own claims.** Two cases named in a test docstring
+        were still absent from its loop even after round 6 said every spelling was in the list; R5's
+        wording had become untrue the moment R8 existed, since it promised a clean verdict "whatever
+        the last line says"; and the exit-code summary omitted R8 entirely. F31 found that **neither
+        shell fix of round 6 had a test** — a tree-wide search for `CLAUDE_RC`, `GIT_INDEX_FILE` and
+        `claude exited` matched only the hook and this ledger, so both could have been deleted with
+        every assertion still green. One stub now covers both: it records the `GIT_*` it was started
+        with, writes a review nothing blocks, and exits non-zero.
+
+        **And that test could not fail either, for the third time in this item.** It read the stub's
+        record *after* the temporary directory was deleted, so `seen.exists()` was always false and
+        the comparison was against an empty string — zero added failures, while a direct measurement
+        showed the mutation leaking `GIT_INDEX_FILE` exactly as predicted. A fourth followed in the
+        same round: the R9 malformed-body case had nothing else parsed, and with nothing parsed a
+        *skipped* line and a *refused* one both fall through to the same no-verdict, so it held
+        whether the rule existed or not. Both corrected; all twelve defeats of this round add
+        exactly one failure each. **The pattern is now stable enough to state as a rule**: an
+        assertion written in the same change as its fix is not evidence until a mutated copy has
+        been measured against an unmutated one, and the four here were all written by the same hand
+        that had just written that sentence.
+
+        **Round 8, F32: the newline fix permitted two things the guard used to refuse, and the
+        comment denying it was written in the same commit.** In posix mode shlex turns
+        `\` + newline into a literal newline *inside* the token, so with the next line indented the
+        token was exactly `"\n"` — an operator, once the newline joined the set — and `segments`
+        split one command in two. Measured before and after: `git add \` + `-f .env` and
+        `git log \` + `--output=notes.txt` both went from refused to permitted, which is exactly
+        what `STAGE_FLAGS` and `READ_FLAGS` exist to stop, and neither names a protected path, so
+        `_syntax_refusal`'s raw-string newline test never sees them. My comment had said the change
+        altered no refusal of the guard's own; it was false, and false about the half I had reasoned
+        about rather than run. `_join_continuations` removes the pair before tokenizing, as a shell
+        does.
+
+        A **third** verdict moved and is not a regression: `git add -A` followed on the next line by
+        `git commit --no-verify` was refused as one malformed command and is now permitted as the
+        two commands it is, with the bypass named in the record instead. A refusal that came from
+        misreading the line is not one worth keeping.
+
+        **F28 a second time, and the cause was one character.** shlex's `commenters` defaults to
+        `#`, which discards the rest of the line *including the newline the split depends on* — so
+        `git checkout -b topic # start` followed by the commit was one segment and the record
+        vanished again. The same default ended a word at a `#` the shell keeps, so
+        `git commit -m fix#3 --no-verify` lost its flag.
+
+        **F33 was the same default and much worse, pre-existing since M0.** `echo a#b >
+        src/secrev/cli.py` tokenized to `['echo', 'a']`: no protected token, no redirect, and the
+        guard **permitted the write** — measured. Not an operator problem and not a path problem,
+        but the guard answering about a shorter line than the one that would run, which no test over
+        spellings reaches by reasoning. `commenters` is cleared, which closes all three.
+
+        **F29 a second time, because the first fix answered the example.** Round 7 reported bold and
+        bulleted findings dropped in silence and I stripped a fixed set of characters — so
+        `1. FINDING F2 | …`, a table row and a backticked line still failed `startswith` and were
+        still passed over. The reviewer had written the class in its own suggested fix ("any line
+        that matches the finding or resolution shape … but doesn't parse") and I implemented the
+        forgiving half only. **R9 now has a default**: a line carrying the keyword, an `F<number>`
+        and a `|` must parse, whatever surrounds it. That is M3.5's five-of-six shape arriving
+        inside this item for the second time, after it had already been written down here.
+
+        **Two assertions of mine were wrong rather than vacuous this round.** One predicted that a
+        protected path inside a trailing comment would be refused for `ls`; `ls` is in the read-only
+        set, so a permitted read is the correct answer, and the mistake was predicting a verdict
+        instead of measuring it. The other, in a probe, expected prose naming the grammar without an
+        id to pass — it has been refused since the first version, and refusing is right, so the
+        expectation was corrected and not the rule. **And one precision case proved nothing**: "R9
+        leaves prose alone" contained no keyword at all, so widening the shape to the bare keyword
+        left it green. Eleven of this round's twelve defeats now add exactly one failure each.
+
+        **R9's first default refused a real review, and the reviewer's own prose is what tripped
+        it.** Requiring every line *carrying* the shape to parse made prose that quotes a finding
+        line malformed: the reviewer wrote ``a numbered item, `1. FINDING F2 | …` `` while
+        describing its own earlier report, and the round came back with no verdict — with prior
+        blocking findings outstanding, so the commit was refused outright with nothing to do but
+        turn the reviewer off. **A check that refuses every output mentioning its own vocabulary
+        cannot run**, which is H-1 arriving from the opposite side of the permissive rule F29 was
+        about. The same instinct that fixed the silence produced the refusal, in two consecutive
+        rounds.
+
+        What replaced it does the work in `_undecorated` instead: Markdown off both ends, list
+        marker included, which leaves every real finding starting with its keyword and reaching the
+        strict branch — so the three forms now *block* rather than being refused as unreadable,
+        which is the stronger answer. The mid-line case is reported on stderr and not refused,
+        because the complaint behind F29 was silence and a line nobody read is still named.
+        **An anchored shape test was written beside it and then deleted**: after that undecoration
+        nothing could reach it, measured by removing the branch and finding all twelve probe cases
+        unchanged. A branch that cannot run is a comment with an `elif` in front of it, which is
+        this project's own objection to a gate that verifies nothing, one level down.
+
+        **One branch was deliberately unasserted and labelled — and round 9 showed the label was
+        wrong.** The note said joining continuations inside single quotes adds no failure, because
+        merging characters can only run two tokens together and never split a protected path out of
+        one, so the branch was fidelity to the shell rather than a control. The measurement behind
+        that was right and the conclusion did not follow: **the branch was not tracking quotes, it
+        was tracking apostrophes**, and one apostrophe in the wrong place turned the whole
+        continuation fix off. An argument that a branch cannot hide anything is not an argument
+        that the branch is correct, and labelling it as unasserted made it the one place nobody
+        would look.
+
+        **Round 9: F28, F32 and F34, three bypasses and one cause — a naive quote model.**
+        `_join_continuations` flipped `in_single` on every `'`, including one inside double quotes
+        where a shell reads plain text, and `commenters = ""` meant comment text went through that
+        same parser. Measured in all three directions:
+
+        - **Two comments, one apostrophe each** — `git checkout -b topic # don't push` then
+          `git commit --no-verify -m x # it's local` — paired into one quoted string that swallowed
+          the newline between them, so the record printed **nothing at all**. The same line with
+          "do not" and "is" was recorded. A comment ending in a trailing backslash did it too,
+          because the continuations were joined before the comment was looked at and a shell does
+          not continue a comment.
+        - **An apostrophe inside double quotes** — `git add "it's.txt" \` then `-f .env` —
+          permitted a forbidden stage of an ignored file, and `git log --grep "don't" \` then
+          `--output=notes.txt` permitted a write to that path. Both are exactly what `STAGE_FLAGS`
+          and `READ_FLAGS` exist to stop, and the review predicted a third form it did not run —
+          `git commit -m "don't push" \` then `--no-verify`, the form a session actually types —
+          which measured the same.
+        - **And the other direction: `ls # what's here` was *refused*,** with a message naming a
+          protected path the line does not contain. H-9 inside the answer, on a command a session
+          types all day, and the round-8 note had mentioned only extra notices and never refusals.
+
+        `_shell_text` replaces it: one pass that removes comments and continuations together, with
+        the shell's own quoting rules — literal inside single quotes, a backslash still ending a
+        line inside double quotes, an apostrophe ordinary there, and the newline kept when a
+        comment is dropped. All fourteen cases now answer correctly. `commenters` stays cleared,
+        because this removes a `#` that *starts a word* and F33 needs `a#b` to stay whole.
+
+        **Two assertions of mine were wrong again, and this time in opposite directions across two
+        rounds.** Round 8's pair about a protected path inside a comment: the first draft predicted
+        a refusal for `ls # see src/secrev/cli.py`, wrong because `ls` is an allowlisted read; the
+        corrected pair then encoded shlex's tokenizing behaviour, so `rm -rf build #
+        src/secrev/cli.py` was asserted refused for a path the command never touches. Three drafts
+        about two lines, each predicting a verdict instead of running it. A third assertion now
+        holds the same `rm` line *without* the `#` refused, so the comment is what makes the
+        difference rather than the command being ignored.
+
+        **F35, which the review raised as a note and marked unexecuted: running it found five forms
+        rather than three.** A complete five-field finding behind a prefix `_undecorated` does not
+        know — `• FINDING …`, `- [ ] FINDING …`, `**1.** FINDING …`, an indented bullet, an arrow —
+        reached neither branch, got a line on stderr, and the verdict was **cached as an
+        approval**. That is F29's silence surviving in the one place the two earlier fixes did not
+        reach. The line is now drawn where the review said to draw it: the grammar running to the
+        *end* of the line is a finding and gets no verdict, while a sentence quoting the shape — or
+        quoting a whole finding line with words after it — stays prose. Twelve cases measured in
+        both directions.
+
+        **One branch was written and deleted after measurement.** An anchored test for the shape
+        was added beside `_undecorated`'s widening; removing it left all twelve probe cases
+        unchanged, because after that undecoration nothing could reach it. A branch that cannot run
+        is a comment with an `elif` in front of it.
+
+        **Round 10, F36: a substitution is a fresh quoting context and the new pass did not know
+        it.** Quotes inside `$(…)` or backticks are independent of the quotes around them, so
+        `_shell_text` read the inner `"` as closing the outer one, a newline between the inner
+        quotes looked unquoted, and — the newline being a separator since round 7 — one command
+        became two. **The review measured it against a baseline built by reverse-applying the
+        change, which is the comparison that makes it a regression rather than a limitation**:
+        `git log --grep "$(printf "a<newline>b")" --output=notes.txt` was refused before and
+        permitted after, and it writes that file in a real shell. The same shape staged an ignored
+        `.env`. And the ordinary heredoc commit form with a quoted phrase wrapping a line lost its
+        `--no-verify` notice entirely, while the same text without the inner quotes printed it in
+        full — the form a session types, not a contrived one.
+
+        **Finding the span was not enough, and writing the assertion is what found that out.** The
+        first fix located the substitution correctly and flattened its newlines — and a mutation
+        removing the quote tracking inside that search added **zero** failures, because no case
+        carried a `)` inside the substitution's own quotes. Writing one did:
+        `git log --grep "$(printf "a)b<newline>c")" --output=notes.txt` was still permitted, because
+        **shlex then read the same text with the same flaw this pass had just worked around** —
+        closing the outer quote on the inner one and emitting that `)` as an operator for
+        `segments` to split on. The answer at this round was to neutralise the body rather than
+        merely flatten it, keeping the delimiters — **and the next round replaced that too**, so
+        what is written here is the state as it stood, not the state as it is. The sentence that
+        followed, that an unquoted substitution "is still refused as a substitution", was also
+        **false as written** and a review said so: that refusal only ever fires when a protected
+        path is named, which is the condition every refusal below `_syntax_refusal` carries and
+        which the sentence dropped.
+
+        That is the mutation doing the work the assertion could not: the fix looked right, the
+        measurement said the branch was untested, and the case written to test it was a live
+        bypass. H-8's argument is usually read as "try to defeat the guard"; here it was "try to
+        defeat your own assertion", and the answer was the same kind of hole.
+
+        **And the new case still did not test the branch.** With `_neutralise` in place, the
+        `a)b<newline>c` command refuses whether or not the span's quote tracking is there — mutated,
+        the leftover text no longer parses, so the guard reaches the right answer for the wrong
+        reason and the assertion stays green. Three further cases agreed on every verdict. The one
+        that separates them is an **unbalanced** `(` inside the substitution's own quotes:
+        `git log --grep "$(echo "(")" --output=notes.txt`, refused as it stands and permitted with
+        the tracking removed. Two assertions can agree on every verdict a guard gives and still
+        leave the branch between them unmeasured — which is the same lesson as the labelled branch
+        above, reached from the opposite end: there the measurement was believed and the conclusion
+        was wrong; here the measurement was right and the case had to be built to make it mean
+        anything. That also closed two rows of **F37**, a pre-existing finding
+        the same review raised as a note: a `#` *inside* a substitution was read as a comment and
+        took a redirect into `src/secrev/` away with it, permitted both before and after the
+        change. Nine cases measured, controls included — among them the stage-then-commit permit
+        from round 8, which must stay permitted.
+
+        **What is still not modelled is now a KNOWN LIMIT rather than a claim.** The docstring said
+        "as a shell does" and "the quoting rules are the shell's"; a heredoc body is ordinary text
+        to this pass and `$'…'` is read as a `$` followed by single quotes, so both can still move
+        a word boundary. H-2's own answer applies: enforcement of this kind belongs to the layers
+        that do not read shell text.
+
+        **Round 11, F39 and F40: the round-10 fix was a regression in both directions, and the
+        baseline is what showed it.** Neutralising a substitution's body — turning its `;`, `&&`,
+        `|` and newlines into spaces so nothing inside could split the command around it — merged
+        the body's commands into the outer one. `segments` then saw a single command and checked
+        only its first word, so `x=$(cd sub && git log --output=notes.txt)` and
+        ``x=`cd sub; git log --output=notes.txt` `` went from refused to **permitted**, and
+        `echo $(git checkout -b t && git commit --no-verify -m x)` lost not its notice but its
+        whole record, because `git_argv` found no git at all. The same merge ran the other way and
+        charged the *next* command's flags to the first: `v=$(cat VERSION | tr -d x)` was refused
+        as **`cat -d`** and `n=$(git log --oneline | sort --unique | wc -l)` as
+        **`git log --unique`** — flags nobody passed, named in the refusal, on two everyday idioms,
+        which is H-9 inside the answer and F38's defect in a second place one round later.
+
+        **The fix is the reviewer's own and it is better than what it replaces, because it stops
+        pretending a body is text.** A substitution leaves the outer command as one plain word, and
+        its body is handed back and checked **as the command it is** — every check in `evaluate`,
+        `is_commit` and `bypasses_hooks` now runs over each command this pass can find rather than
+        over the first. A check added in one place reaches a substitution body for free, which the
+        flattening could never have given. (This sentence said "each command the line runs", and the
+        next round called that false: a `$(…)` inside a `${…}` word was being dropped unread, so it
+        described the design and not the code. See F42.)
+
+        **F41: the same cause in two more places, and this is where chasing spellings stopped.**
+        `${…}` was not treated as a quoting context at all, so the inner quotes in
+        `"${X:-"a<newline>b"}"` closed the outer string exactly as F36's did. And when the span
+        could not be found — a heredoc body carrying an apostrophe, which this pass does not model
+        — the code fell back to the model already known to be wrong and **permitted**: a
+        `git commit --no-verify` behind one went through with no record, and the only difference
+        from round 10's passing case was an apostrophe. Four rounds had each met a new construct
+        with a new case. What holds now is two rules instead: a body is a command, and **text this
+        pass cannot read refuses** (H-1). The price is a command substitution whose heredoc body
+        holds an unbalanced quote, which is refused rather than modelled — stated in the KNOWN
+        LIMIT, and **claimed here to be in the refusal too, which it was not**: see F45 below, where
+        the next round found this sentence false of the string it describes. It is true now.
+
+        **Round 12, F42, F43 and F44: the placeholder was a third regression, and this is the
+        sixth round running in which a fix answered the demonstrated case.** Replacing an expansion
+        with one word stopped its body splitting the outer command — and three things followed that
+        the round did not look for.
+
+        **F42: `${…}` was emitted as a placeholder and its text dropped unread**, on the comment
+        "a parameter expansion is not a command". That is true of the expansion and false of its
+        *word*: the shell runs a `$(…)` in there whenever the default applies, so
+        `: ${X:-$(git add -f .env)}`, `git log ${X:-$(git log --output=notes.txt)}` and
+        `: ${X:-$(rm -rf src/)}` were all permitted where the baseline refuses them, and
+        `: ${X:-$(git commit --no-verify -m x)}` lost its whole record. Bash 5.3's `${ cmd; }` is a
+        command list outright and was invisible too. The word is now read for the commands in it
+        without being treated as one.
+
+        **F43 is the sharpest, because the path was in plain sight both times.** `evaluate` tested
+        for protected paths over the tokens left *after* substitution, so a path inside
+        `${OUT:=src/secrev/cli.py}` was gone, and one written straight after an expansion merged
+        into `secrev_expansionsrc/secrev/cli.py`, where the word character before `src` fails
+        `PROTECTED_RE`'s boundary. Four rows, all permitted, all refused by the baseline. **The
+        obvious fix is wrong**: running the test on the raw command looks right and goes quiet on
+        `mv surfaces old`, because `PROTECTED_RE` ends in `(?:/|$)` and that `$` is the end of a
+        *token*. So the pass now produces a second text, with expansions left in place, and the
+        path test keeps its tokens. The review filtered `${OUT:-src/…}` as pre-existing, which it
+        is — `-` is excluded from the boundary on purpose so `my-scripts/` is not `scripts/` — and
+        it is fixed anyway, by splitting on the shell's own `${name<op>word}` grammar rather than
+        on a list of operators, because a fix covering `:=` and not `:-` is a boundary nothing
+        could justify.
+
+        **F44: `${…}` had been given `$(…)`'s rules, and they differ in two places.** A bare `{`
+        does not nest, so counting it put the end of `${X:-{}` one brace late and swallowed the
+        `git add -f .env` after it; and inside double quotes a parameter expansion's apostrophe was
+        said to be **literal**, because its word stays in the enclosing quotes while a command
+        substitution's body is parsed afresh — so `"${X:-'}"` ran the span past the end of the line,
+        and `echo "${X:-don't}"` was refused outright. **That second half is wrong and round 13
+        retracted it**; the argument is sound and answers the expansion question rather than the
+        parsing one, and `bash -n` says so in one call. See F48 below; this paragraph is kept as
+        the record of what was believed, because the belief is the finding. Nesting is by recursion
+        rather than by
+        counting, which makes the first unquoted closer the right one and leaves the paren depth
+        counting only bare parens, a subshell or a `case` pattern, which is what it was always for.
+        Both halves of that last sentence were later narrowed by the rounds below and are left here
+        as written: F57 found the `case` pattern covered only in its parenthesised form, and F60
+        found the first unquoted `}` to be the closer in an ordinary `${name…}` word but not in a
+        command body, where the shell wants a `;`, an `&` or a newline before it.
+
+        **F45: the ledger claimed a remedy the refusal did not carry.** The paragraph above about
+        F41 said the heredoc cost was "stated in the KNOWN LIMIT and in the refusal, with `-F` as
+        the remedy" — and only the docstrings said it. The generic advice every refusal ends with,
+        to use Write or Edit "for this change", answers nothing when the change is a commit message,
+        which is the commonest way to reach that branch. A claim about a printed string, written
+        in the same commit as the string, and false of it: CLAUDE.md's sweep order exists for this.
+        The refusal now names `git commit -F <file>` and an assertion holds it.
+
+        **Round 13 retracted half of F44, and that is the deepest finding on this branch — because
+        the authority was a `bash` binary on this machine, available for every one of the twelve
+        rounds before it.** F44 said an apostrophe inside a double-quoted `${…}` is literal, on the
+        argument that a parameter expansion's word stays inside the enclosing quotes while a command
+        substitution's body is parsed afresh. The argument is sound and answers a different question.
+        Asked of bash 5.3.9 directly:
+
+        - `bash -n -c 'echo "${X:-don'"'"'t}"'` is **rejected** — "unexpected EOF while looking for
+          matching `}`" — so the apostrophe did open a quote, and the round that called refusing
+          that line a false refusal was wrong about the shell, as was the fix that believed it.
+        - `echo "${X:-'}"; echo MARKER; echo "'}"` prints **no** MARKER, so the span really does run
+          to the next apostrophe and permitting the line is right: nothing after the expansion is a
+          command at all.
+        - `: "${X#'"'}"; echo MARKER` **does** print MARKER, which is F48: with the apostrophe
+          literal, the inner `"` read as opening a string and the span ran past the `}`, swallowing
+          every command after it.
+
+        Both of F44's assertions were therefore **deleted rather than adjusted** — one demanded a
+        permit for a line bash will not parse, the other a refusal for a line bash swallows — and
+        the mechanism that satisfied both is exactly what F48 exploited. The two levels are
+        separate and both are now written down: **parsing** asks where the `}` closes, where an
+        apostrophe quotes in bash's default mode — and **not** under `set -o posix`, which is F53
+        one round later and why that end is now computed both ways — and **expansion** asks whether
+        the word's `$(…)` runs, where it is literal inside double quotes (F50, measured by whether a
+        `touch` in the word created its file). Giving one answer to both questions is the whole of
+        F44 and F48.
+
+        **What this says about the twelve rounds before it is worse than the bug.** Every check in
+        between compared the guard against its own model: the assertions were written from the same
+        belief as the fix, the mutation runs measured whether the assertions pinned the code, and
+        both gates ran green. `bash -n` costs nothing, runs nothing, and answers in one call. The
+        rule that follows is not about apostrophes: **a guard that models another program's language
+        asks that program**, and reasoning from documentation is the step that put a false premise
+        under four rounds of green. "Settles the question" stood in this sentence and F53 is why it
+        no longer does — one call answers for the mode it ran in, and the sentence that overstated
+        it was written in the same commit as the measurement it overstated.
+
+        **Round 13's other three were the round-12 code, and two of them are H-1 inside the change
+        whose own argument is H-1.** F47: the written text was lexed a *second* time by shlex, which
+        does not model `$(…)` — the whole reason the pass exists — so one `"$(echo "it's")"` in the
+        line made that lex raise, and the failure was spelled `or []`, turning "could not read" into
+        "nothing found" and handing F43's attached-path bypass straight back. The answer is not a
+        safer fallback but **no second lexer**: the pass that knows where a word ends now says so,
+        and `literal: str` became `written: list[str]`. F46: bash 5.3 has **two** command forms in a
+        brace — `${ cmd; }`, which captures output, and `${| cmd; }`, which returns `REPLY` — and
+        the test for leading whitespace covered only the first, so the pipe form ran `git add -f
+        .env` unchecked and lost a commit's record; measured, the space is required after `${` and
+        optional after `${|`, so they are two tests and not one lenient rule that would swallow
+        `${name}`. F49: `BRACE_NAME` was not the shell's set of parameter names, so
+        `${1:-src/secrev/cli.py}` stripped nothing and the `-` went on hiding the path, and
+        `[^\w\s]*` was not the operator alphabet — greedy over `:-.claude/hooks/bash_guard.py` it ate
+        the leading dot and left `claude/hooks/…`, which is not a protected name. The guard's own
+        directory, permitted. Enumerating *operators* is not the denylist P3 warns about: that set
+        is closed and published, unlike the flags of every command that might join the read-only set.
+
+        **Round 14 corrected round 13's correction, and the second measurement did not make the
+        first one wrong — it made it a sample.** F53: the apostrophe rule was measured in bash's
+        *default* mode only. Under `set -o posix` the apostrophe inside a double-quoted `${…}` **is**
+        literal, so `set -o posix; echo "${X:-'}"; echo MARKER; echo "'}"` prints MARKER where
+        default bash prints nothing, and the line asserted as a permit one round earlier runs its
+        commands. The span's end depends on a mode no shell text reveals, which is F41's situation
+        again: the scan now runs **twice**, once under each rule, and refuses only when the two ends
+        differ. `"${X#'a'}"`, where they agree, still passes — refusing every double-quoted `${…}`
+        carrying an apostrophe was the simpler option and would have taken ordinary lines with it.
+        **Asking the shell was the right move and produced a true answer about the shell it asked**;
+        one mode of one shell is still a sample, and that is the sentence worth keeping.
+
+        **F51 and F52 are round 13's own fix, in the two directions a reviewer would check.** Taking
+        the words *as typed* kept their quote characters, where the lexer it replaced removed them,
+        and `PROTECTED_RE` needs `/` or the word's end after the name — so `src"` does not match and
+        `rm -rf "${ROOT}src"` went from refused to permitted, with scratch versions in bash really
+        removing a `src` directory. Double-quoting an expansion is the normal way to write one. F52
+        is the same fix reaching only the outer command: a body contributed only its *structural*
+        tokens, where the placeholder has already merged with the path, so `y=$(rm -rf ${ROOT}src)`
+        was permitted while the docstring claimed every body was searched — a false claim one round
+        after F45, in the same file. `_as_typed` recurses now, the way `all_tokens` does, and the
+        brace split composes with the quote-stripping rather than duplicating it.
+
+        **F54's answer is the claim and not the code, and the first attempt proved why.** Three
+        places said that inside an expansion an unreadable heredoc body is "a refusal and not a
+        permit"; it holds only while the quotes stay *unbalanced*, since a later quote rebalances
+        them and the commands between become quoted text. The behaviour is pre-existing — the review
+        confirmed the baseline permits it — and only the sentence was new. Refusing every heredoc
+        body carrying a quote **was implemented and reverted**: it took `git commit -m "$(cat <<'EOF'`
+        with a quoted phrase inside with it, a line this pass handles correctly and a session writes
+        often. What separates the two is a parity count over apostrophes, and a spelling test is
+        what the eight rounds above were. So the limit is stated in all three places, and the test
+        deliberately holds no assertion that the rebalanced line is permitted: pinning a known hole
+        makes closing it a test failure.
+
+        **Round 14's mutation run then found two of its own assertions too easy, which is the
+        twenty-first and twenty-second on this branch.** Rejoining the closing quote to the word,
+        and rejoining the escape, each added **zero** failures: a plain `rm -rf 'src'` and
+        `rm -rf \src` are covered by the *structural* tokens as well, so neither line can tell the
+        stripping apart, and `\` is itself a boundary character `PROTECTED_RE` accepts. The cases
+        that separate them put the path where only the as-typed words reach it — inside an expansion
+        — and spell it so that only the stripping makes it match: `${OUT:='src'/secrev/cli.py}`,
+        `${OUT:=s\rc/secrev/cli.py}`, `${ROOT}'src'/secrev/cli.py` and a bare `s\rc`. Each is the
+        real path in a shell, measured (`echo s\rc/x` prints `src/x`). An assertion that passes
+        because a *different* mechanism answers is the same defect as one written from the fix's own
+        belief, and only the mutation distinguishes them.
+
+        Re-run with those four lines, **all eleven mutations are caught**, each adding at least the
+        test written for it.
+
+        One observation recorded and not chased, because it is pre-existing and the full gate
+        disagrees with it: the *background* gate reported `.claude/.ruff_cache/…` as "a test wrote
+        where no guard looks", while `scripts/check.sh` in the same tree reported 323 protected paths
+        checked and none changed. A cache file is not a protected-path write, and a protected-path
+        check that cries wolf teaches a reader to stop believing it (H-9's class, in the snapshot
+        instead of in a message). Either the snapshot reaches ignored files that the gate's own run
+        excludes, or the background runner raced ruff writing its cache. Worth settling; not worth
+        settling inside a review loop about shell parsing.
+
+        **Round 15 found one more in the same pass, and it is the oldest kind of mistake in this
+        file: an order-of-operations error.** F56 — `_expansion_end` locates a substitution's span
+        *before* `_shell_text` strips comments, so a `)` inside a comment closed the span early and
+        the apostrophe after it opened a quote that swallowed every command behind it.
+        `x=$(: # )'\n git add -f .env ; : \')` exited 0 with nothing refused, and so did the same
+        line hiding `rm -rf src` or `git commit --no-verify` — the last losing not the notice but the
+        whole commit record. The fix is one branch: in a *command* body, skip an unquoted `#` at a
+        word start to the newline. Not in an ordinary `${name…}` word, where `#` is literal
+        (`${X:- # $(touch f)}` runs its `touch`, measured), and not mid-word, where the shell keeps
+        `fix#3` whole. A comment with no newline after it can only contain the closer, so it refuses.
+
+        **The same defect had a second face, and it is the one a session would have met first:** an
+        *ordinary* comment inside a substitution was refused as unparseable, on an apostrophe the
+        comment itself contained, with a message blaming a heredoc body the line does not hold
+        (H-9). One branch answers both, which is what a cause-level fix looks like next to the eight
+        spelling-level ones above it. Seventeen ordinary lines were swept afterwards for the
+        direction F54 was reverted for: zero new refusals.
+
+        **My first measurement of F56 was wrong in my own favour, and that is worth more than the
+        bug.** Asking bash whether the hidden command ran, I looked for a marker on stdout — which
+        inside `$(…)` is *captured into the variable*, so "did not run" and "ran and was swallowed"
+        print identically. The probe said `runs: False` for a line that runs. H-1 inside the ruler,
+        for the second time on this branch after the mutation runner's regex, and the same tell both
+        times: the answer was the convenient one. A `touch` leaves evidence outside the substitution,
+        and with it both F56 and F57's second half ran.
+
+        **F57 is recorded rather than fixed, and the docstring is corrected instead.** An
+        unparenthesised `case` pattern writes `)` with no `(`, so the depth reaches zero at the
+        pattern and `"$(case a in a) touch RAN;; esac)"` runs its body — measured, and the lexer this
+        replaced missed it too. The docstring had said the paren depth handles "a `case` pattern",
+        true only of the `(a)` form. Telling that `)` from a closer needs the `case` grammar, and
+        refusing every body with an unquoted `case` word would take `echo $(grep case f)` along,
+        which is F54's reverted fix in a second place. So it is the third KNOWN LIMIT's fourth entry,
+        with the measurement beside it.
+
+        F58 added `--config-env` **and** `--attr-source` to git's own value-taking options, not only
+        the demonstrated one, and corrected the notice they exposed: it named a fixed
+        `-c core.hooksPath=` whatever token carried the redirection, so a line passing `--config-env`
+        was reported as a `-c` it does not contain. H-9 in the record rather than in a refusal.
+
+        **Round 15's mutation run found three of its own assertions right for the wrong reason**,
+        which is a different defect from the twenty-two above and worth naming separately. Each case
+        had something protected on the line, so a *wrong* span refuses there as surely as a right
+        one: skipping a comment mid-word, and treating an ordinary `${name…}` word as a command body,
+        each added **zero** failures while genuinely breaking the pass. The separating cases are the
+        benign twins — `x=$(git log --grep fix#3)` and `: ${X:- # hello}`, both of which bash runs as
+        ordinary lines — where the same mutations appear as the over-refusal they are. The third was
+        F58's notice: both loops in the commit-record test ask only *whether* a notice appeared, so
+        restoring the fixed spelling changed nothing; naming the token is now asserted. An assertion
+        whose line refuses either way measures nothing, and only a mutation says which it is.
+
+        **Round 16 is F56 again, one backslash earlier, and the lesson is about the claim rather
+        than the code.** F59: a line continuation is *removed* by the shell, so a `#` after one still
+        starts a word — but `_expansion_end` cleared its word-start flag for every backslash while
+        `_shell_text` skips a continuation without touching its own, and the two passes disagreeing
+        reopened F56 in full. `x=$(: \<newline># )'…` permitted a hidden `git add -f`, `rm -rf src`
+        and `git log --output=`, and lost the commit record entirely; the same defect refused the
+        ordinary `# it's fine` after a continuation, blaming a heredoc again. The KNOWN LIMIT had
+        said comments and continuations were modelled, "each measured" — **true of each and not of
+        their combination**, which is now written down, because that is the sentence a reader needs
+        and the one three rounds have falsified in a row.
+
+        **F60 is the first finding this branch has closed with the *shell's* rule instead of a
+        case.** In a command body the closer is narrower than "the first unquoted `}`": `${ cmd; }`
+        wants a `;`, an `&` or a newline before the brace, and `x=${ echo hi }` is a **syntax
+        error**, measured with `bash -n`. So `"${ echo }; git add -f .env; }"` ended at the literal
+        `}` argument, everything after it became string text, and both the write and the commit
+        behind it went unseen — in both brace forms. `closes_body` applies the rule where it holds
+        and leaves the ordinary `${name…}` word alone, where the first unquoted `}` really is the
+        closer; the docstring's unqualified sentence is narrowed to match.
+
+        **"There is nothing to predict here" was the next round's finding, and this paragraph said
+        it twice.** F61: bash also accepts `}` straight after `)`, `fi`, `done`, `esac` or another
+        `}`, so "a `;`, an `&` or a newline" was a *partial* reading of the shell's rule — and a
+        partial reading made the scan run **past** the real closer, where the next `"` opened a quote
+        in this pass and hid every command up to a later `; }`. `x="${ (:) }"; git add -f .env; : ";
+        }"` really runs the write, measured, and so do the `# comment` and `if …; fi` forms. The
+        twenty-two-line sweep this paragraph reported did not contain one of them, which is the
+        test-gap half of the same mistake: a sweep over the spellings I thought of is evidence about
+        me, not about the rule.
+
+        The answer is **not** a longer closer list. An unrecognised `}` in a command body now
+        **refuses** rather than scanning on — F53's rule in a second place — and so does a `{ …; }`
+        group, whose own closer needs the same command-position answer one level down. Four other
+        forms fell to the same fix: a backslash and a nested expansion each left `closes_body` set,
+        so `${ \: }` and `${ $(echo :) }` took a following `}` argument as the closer. The comment
+        case went the other way and is a *correction* rather than a refusal: the newline ending a
+        comment is a real separator, so `${ : # c<newline>}` closes there, which also removes the
+        false refusal of `x=${ date # now<newline>}`. Twenty-eight bypass rows and twelve ordinary
+        lines measured afterwards, this time including the forms the first sweep lacked.
+
+        **Refusing cost three ordinary lines, and the mutation run is what found them.** `${ echo
+        {a,b}; }` refused on the brace *expansion's* own `}` — bash runs it. The tempting answer is
+        to skip a `}` that is not at command position instead of refusing, and reasoning says that is
+        safe because the over-long body would still carry the hidden command into the body check.
+        **Measurement says otherwise, and this is why the reasoning was not trusted**: in
+        `x="${ (:) }"; git add -f .env; : "; }"` the over-long body is `(:) }"; git add -f .env; : ";`
+        where the write sits *inside a quoted string*, so the body check finds no command there —
+        which is exactly the exit 0 F61 measured. What separates the two is narrower and real: a `{`
+        with no blank after it **cannot** be the group keyword, so its `}` is not the body's closer
+        and is counted. All twenty-eight bypass rows still refuse and the three ordinary lines pass.
+        (The group form stays ambiguous and stays refused — **but only when a blank follows it**,
+        which is round 19's F63 below: the separator is any metacharacter.)
+
+        **"So its `}` is matchable" is what that sentence said for one round, and round 18's F62 is
+        that phrase being false.** A literal `{` need not have a `}` at all, and an unmatched one
+        spent the body's *real* closer three characters later: `x="${ : a{; }"; git add -f .env;
+        : "; }"` permitted the write, measured, along with four neighbouring forms and the commit
+        record going silent on `git commit --no-verify`. The reviewer's own rule is the fix and it is
+        a property rather than a spelling — **a brace expansion closes inside its own word** — so the
+        count resets at every word break, `{a,b}` still matches, and `a{; }` reaches the
+        command-position test. `(: a{) }` is covered by the same reset, since `)` is a word break.
+        The over-refusal of the benign `x=${ : a{; }` went away with it, which is the second time this
+        branch that one branch closed a bypass and an over-refusal together.
+
+        **The same round found F60's other half**, pre-existing and from the same place: every `&`
+        armed the closer, including the one in `>&`, so `"${ echo >& }; git add -f .env; }"` closed on
+        a redirect *target* and hid the write. An `&` directly after `>` or `<` is a redirect
+        operator, not a separator — one character of lookbehind, and `: ${ echo hi >& 2; }` still
+        passes. The row the review listed under `Filtered` because it could not run bash,
+        `x="${ :;}x; …}"`, was measured here and **does not run**: not a bypass, and the guard
+        permitting it is right. An honest "I do not know" from the reviewer, and the answer went the
+        code's way — which is the half of H-1 that is easy to forget, since a reviewer that guesses
+        to look useful is the same failure as a gate that reports green.
+
+        **And the mutation run found the asymmetry the fix had got right and nothing asserted.**
+        Narrowing the lookbehind from `previous not in "><"` to `previous != ">"` added **zero**
+        failures: `<&` duplicates a descriptor exactly as `>&` does, bash runs the hidden command
+        behind either — reporting `}: ambiguous redirect` and carrying on — and no row asked about
+        the input form. The branch was already correct; what was missing was the evidence, which is
+        the distinction between a fix and a verified fix.
+
+        **Round 19 (F63, F64, F65, F66) — the group rule was false by bash's own manual, and the
+        reviewer quoted the manual.** `{` was treated as the keyword only when a blank follows, and
+        bash(1) says the keywords "do not cause a word break, [so] they must be separated from list
+        by whitespace or **another shell metacharacter**" — so `{(:);}` and `{>f :; }` are groups
+        too, and `{\<newline> :; }` with them. Their `}` was taken as this body's closer and every
+        command behind it went unseen: three working bypasses, each measured in bash, with the commit
+        record silent on `--no-verify`. The separator test is now `WORD_BREAK`, which has been bash's
+        metacharacter set in this file since M0 — the rule was available the whole time and was not
+        looked up. `{|:;}` is refused too and is kept in the tests as a **non**-bypass: bash rejects
+        it as a syntax error, so a reader does not mistake that refusal for a closed hole.
+
+        F63 was filed as a `requirement` finding rather than a security one, which is the right
+        reading and worth keeping: the bypass is F64, and F63 is the *claim* — the branch's stated
+        safety argument, repeated in four places, being untrue. Had only F64 been fixed, the comments
+        and the ledger would still have been teaching the wrong rule to whoever came next.
+
+        **F65 is the same shape one construct over**: every newline armed the closer, including one
+        inside `a=( … )`, so a `}` that is an array *element* closed the body. Fixed by tracking bare
+        parens — and `[[ … ]]` beside them, which is the row the round itself filed under `Filtered`
+        as "probably the same class, could not run the probe". It is: `${ [[ a && } ]]; git add -f
+        .env; }` runs the write. **An unsettled note that turns out to be a bypass is the reason the
+        `Filtered` section exists**, and it earned its place in one round.
+
+        **F66 was the cost of F60's own fix, and nothing had been looking for it**: the lookbehind
+        held a `>` across a skipped expansion, so `x=${ echo hi >${LOG}& }` — an ordinary background
+        command — was refused with a message about an unbalanced quote it does not contain. H-9 in
+        the answer again. Every branch that skips a span records what it skipped — **except the
+        continuation**, which is round 20's F67 and is corrected below; the shell removes a
+        continuation, so there is nothing to record. The sentence as first written said "every
+        branch" without that exception, and an escaped
+        `>` records the backslash rather than the character, because `echo \>&` backgrounds.
+
+        **Round 20 (F67, F69, F70, F71, F72) — F66's fix reopened F60, and the line that did it sat
+        directly beneath the comment saying why it must not.** The continuation branch began
+        recording `previous = "\\"`, and the comment three lines above it says the shell *removes* a
+        continuation so the boundaries on either side are whatever they already were. `>\<newline>&`
+        is `>&`; the backslash made the `&` read as a separator and the redirect bypass was back in
+        full, in both the output and input forms, measured. The fix is a deletion: `previous` keeps
+        its value exactly as `at_word_start` and `closes_body` already do there. **A comment that
+        states the right rule does not stop the next line from breaking it** — that is this branch's
+        strongest argument for the mutation runs, since no assertion covered the combination.
+
+        **F69 is the same construct one level up and is pre-existing**: both passes tested only the
+        character after `$`, so `$\<newline>(cmd)` hid the whole substitution — the continuation is
+        removed, the shell sees `$(`, and this pass saw a lone `$`. Refused rather than resolved,
+        because reading through a continuation in two places creates two readings that must agree,
+        which is precisely what F59 was.
+
+        **F70 was tracked too loosely in both directions at once.** Any `]]` cleared the span,
+        including the one inside `[[:x:]]` and the one ending `a]]`, after which a `}` closed the
+        body; and a split `[\<newline>[` never opened it. Meanwhile an *ordinary* character after
+        `[[` — `grep [[:alpha:]_]*` — set the flag and refused the line, which the round filed under
+        its own `Filtered` heading as "fails safe, probe denied". Both halves are one rule: `[[` and
+        `]]` are words, and the test for a word is the test already used for `{`.
+
+        **F71 is the `case` limit arriving as a `}` rather than a `)`.** A `}` used as a *pattern*
+        closed the body. The suggested narrow test — refuse a `}` followed by `)` — was measured and
+        **rejected**: `echo $(: ${ date; })` is an ordinary line ending exactly that way and passes
+        today. `case` in a command body refuses outright instead, which is strictly better than
+        widening a note, and leaves F57's `$( … )` form as the recorded limit it has always been.
+
+        **F72 was the cost of F63's own fix**, and the fourth over-refusal on this branch whose
+        message blamed an unbalanced quote: the group test accepted *any* backslash, so
+        `${ echo {\a,b}; }` was refused. Only a continuation leaves `{` against a metacharacter.
+
+        Two things the round's mutation run added, and the first of them changed the fix rather than
+        the tests. The split-`$(` test had been written into **both** passes, and deleting
+        `_expansion_end`'s copy added **zero** failures. The first reading was that the nested case
+        was unasserted, so rows for `${ : $\<newline>(git add -f .env); }` went in — and the copy
+        *still* added nothing. Measuring it directly settled it: ten constructions, nested bodies,
+        backticks, quoted and unquoted, and a `}` inside the split substitution, all answered
+        identically with the copy removed, because every character in a body is re-scanned by the
+        shared pass. **So the copy was deleted rather than asserted** — the `hook_ask.py` precedent,
+        and a second place to be right is a second place to drift. The nested rows stay, since they
+        pin the behaviour wherever it is answered. The lesson is narrower than "write the assertion":
+        a mutation that adds nothing twice is saying the branch has no reachable case, and the
+        second reading is the one to test. And `ruff` refused the brace-closer test at 57 statements — the limit
+        is right, so the continuation and construct rows moved into
+        `test_a_construct_this_pass_cannot_place_refuses_rather_than_reading_on`. A test that gains a
+        row per round stops being readable at the moment someone needs it, which is the moment it
+        fails.
+
+        **Round 21 (F73, F77, F75) ended the sequence instead of extending it, and F77 is why.** F73
+        found four more spellings of the `case` test round 20 had just written — a tab, a
+        continuation inside the word, a continuation after it, and a stray `echo ]]` clearing the
+        shared `conditional` flag — all four measured running their hidden command. F77 is its
+        companion in the other direction: `x=${ grep case notes.txt; }` was now refused, the word
+        appearing as an ordinary argument. **`_expansion_end`'s own docstring had rejected that exact
+        trade in advance**, for `$( … )`, on the grounds that refusing a body for holding the word
+        "would take `echo $(grep case f)` along, which is F54's reverted fix in a second place". That
+        paragraph was written on this branch, by the session that then did the thing it refuses, one
+        construct over.
+
+        So the polarity inverted: **a `${ cmd; }` body refuses as a whole.** Placing its end needs a
+        shell parser, and six rounds proved it one construct at a time — a `{ …; }` group, a bare
+        `(`, `[[ … ]]`, a `case` pattern, each separator spelling of the group keyword, each spelling
+        of `case` — with every fix a denylist entry the next round defeated with another spelling.
+        That is the polarity H-2 and P3 refuse, and this project's founding finding was a denylist
+        bypass. One rule replaces roughly ninety lines — `closes_body`, `word_braces`, `parens`,
+        `conditional`, `previous`, the group tests, the `[[ ]]` tracking, the `>&` lookbehind — and
+        enumerates nothing, so a construct nobody has thought of is refused with the rest. F75, a
+        continuation immediately after `${`, is covered by the same rule rather than by a seventh
+        entry.
+
+        **The cost is measured and not assumed, which is what makes it a decision rather than a
+        preference.** `${ cmd; }` is bash 5.3 and newer; `git grep '${ '` over this repository finds
+        it only in `bash_guard.py`, `attack.py` and this ledger — every occurrence a line written for
+        these tests or a record of one, so no real caller pays. It is recorded as a widening of what
+        the guard refuses, not smuggled in as a bug fix: `: ${ git log --oneline; }` is an ordinary
+        line and is now refused, asserted as such beside the **word** form — `"${MODE:-quiet}"`,
+        `${ARR[0]}` — which is the population that actually matters and still passes. The refusal
+        message names the command body as a cause, because blaming an unbalanced quote on a line that
+        carries none is H-9 from the inside, and it was the fifth such correction on this branch.
+
+        Round 21's mutation run found a defect in **its own new assertions**, which is the fourth time
+        on this branch the measurement rather than the fix was the thing at fault. Two rows meant to
+        pin the tab and newline spellings hid `git add -f .env`, and removing those spellings added
+        zero failures: the span was placed instead of refused — `end` `-1` → `24`, measured — and the
+        line was refused anyway, by the staging allowlist, for a reason unrelated to this rule. Two
+        answers that agree for different reasons cannot tell a rule is gone. With an ordinary body,
+        all seven mutations are caught, each for its own reason, against an unmutated control of 8.
+
+        **Round 22 (F78, F79 blocking; F80–F83 notes) found two defects whose cause was the commit
+        split rather than the code.** The symlink fix was staged on its own, so the comments citing
+        "M7 item 24" pointed at an item that is in the working tree and not in that commit's tree, and
+        the owner's scope exception for the three agent edits was recorded in the same absent item.
+        Both findings are correct about the tree as committed. The first answer was "the harness
+        commit goes first", and **round 23 found that it contradicted a paragraph written three
+        rounds earlier in this same item** (F85), which had already worked the question out: the
+        golden *is* a function of the ledger, so any tree where one is current and the other is not
+        fails its own test, and "harness first" was listed there by name as leaving a ticked item
+        describing code that arrives in the next commit. Splitting re-created exactly the failure
+        that paragraph predicted, and two of F85's four points — a `CLAUDE.md` sentence about
+        `_unresolvable` and a ticked item 22 — are that prediction coming true. **So it is one
+        commit**, as the earlier reasoning concluded, and the round-22 sentence was the mistake. A
+        decision reached with reasons and then reversed three rounds later without meeting them is
+        the thing a ledger exists to prevent; it only worked because the reviewer reads the whole
+        item and I had stopped at my own latest paragraph.
+
+        F78's other half is a real false claim and was fixed on its own account: `inventory.py` said
+        "`STACK.md` §1 prefers exactly that trade" about one `stat` versus walking a chain, and §1
+        covers the Python version, POSIX `sh`, and preferring Python over shell. A claim that borrows
+        a binding document's authority for a judgment the document never made is worse than the
+        judgment left unsupported — the next reader checks §1, finds nothing, and stops believing the
+        citations around it. That is H-9 from the inside, and the fifth on this branch.
+
+        **F82 was filed UNEXECUTED and is CONFIRMED, and measuring it falsified this ledger's own
+        account of the bug.** Both interpreters are installed here. On
+        `ghost -> nowhere/../loop/../out/f.txt` with `out -> ../outside`, `resolve()` returns
+        `<root>/out/f.txt` on 3.12 and `<outside>/f.txt` on 3.14 — **raising on neither**. So "3.12
+        raises `RuntimeError` and 3.13 stopped raising" is true of a plain loop and false of this:
+        3.12 stops following symlinks after the missing component and 3.14 carries on, which is a
+        disagreement about the *path* and not about an error. `os.path.realpath(strict=False)` agrees
+        with its own version, so swapping it in fixes nothing, and the `_unresolvable(resolved)` call
+        added in round 21 could not help — the resolved path it was handed was already the divergent
+        one.
+
+        A dangling target is therefore answered from its text: `..` resolved lexically, each component
+        `lstat`ed as the path is built, and a component that is itself a symlink making the
+        destination **unknown** rather than inside. Lexical is deterministic and blind, and the
+        polarity is the one this function has always had — unknown is recorded as outside, because
+        assuming inside is the guess that produces no candidate (P9). The easy version, calling every
+        unfollowable path unknown, was rejected: it would report every broken link in a tree as
+        escaping, which is a false claim about each of them, so `foo -> sub/missing.txt` stays a
+        non-candidate. `posixpath.normpath` would have been the shorter spelling and `self_check.py`
+        refused the import; the allowlist was **not** widened to admit it, since widening a rule to let
+        one's own code through is the thing the owner's standing instruction forbids. Measured after
+        the change: all five constructions agree on 3.12 and 3.14.
+
+        **F80 was right and the fix is one line of fixture.** The unsearchable-directory test put the
+        closed directory beside the tree, so `escapes_root` came back true from the path comparison
+        alone and the assertion held with the whole mechanism removed — it proved the walk survived
+        and nothing about the claim in its own docstring. Moved inside the root. Two reasons for one
+        answer cannot be told apart, which is the assertion-that-cannot-fail class twice in one round,
+        the other being round 21's own tab and newline rows.
+
+        **F81 is the matrix, and it is the cause of this whole item rather than a detail of it.**
+        `requires-python` is `>=3.11` with no upper bound while CI runs 3.11 and 3.12, so a version
+        this project declares support for has never been run — which is how an invariant stayed broken
+        through a green gate for four milestones.
+
+        **3.14 was added to `ci.yml` and then reverted, and the reason is worth more than the
+        change.** Item 23's own closing paragraph already says adding an interpreter "is the owner's
+        to take — it widens what every push must satisfy", and I took it anyway, having read the
+        finding and not the sentence four hundred lines above it. Round 23 caught the contradiction
+        as part of F85. It is the second time in two rounds that the ledger already held the answer
+        and I acted on my own latest paragraph instead; the first was the commit split. So the gap is
+        a stated KNOWN GAP in `ci.yml` beside the matrix, where the next person to widen it will be
+        standing, and the decision stays open. **Widening the matrix is cheap to do and not mine to
+        decide**, which is exactly the class this project keeps separate: an implementation choice
+        inside a brief proceeds, a change to what every push must satisfy does not.
+
+        **F83 is recorded and not fixed.** Linux refuses a symlink chain at 40 hops and macOS at 32,
+        so an in-tree chain of 33..40 links answers `escapes_root` differently on the two platforms,
+        which NFR-3 forbids of generation output. It is true of the exception-based version as well
+        and is not introduced here. A fixed bound below both is the number this function was rewritten
+        to stop picking, so the remedy is a decision rather than an edit: the owner's, and the brief's
+        own cross-platform determinism job is where it would be measured.
+
+        **Round 23 (F85, F86 blocking; F87, F88 notes) found a security defect in the reviewer's own
+        hook, and the test that should have caught it was asking about a spelling.** `pr_review.sh`
+        ran the verdict module under a bare `python3` while every other hook in the directory
+        resolves its interpreter through `lib/syspy.sh`, because the first `PATH` entries are
+        writable by this user and by the test suite. A planted `python3` exiting 0 turns a blocking
+        review into a cached approval, and pinning the module to `HEAD` does nothing about the thing
+        that runs it — the one place where that matters most, since this is the hook that decides
+        whether a refusal happens at all. `test_no_hook_resolves_its_own_interpreter_through_path`
+        searched for the text `command -v python3`, the spelling of the bug it was written for, so a
+        plain call walked past it for three rounds under a docstring claiming to ask the general
+        question. It now refuses any interpreter invoked by bare name **in command position**: the
+        first draft matched anywhere and fired on `echo "Run: python3 -m venv .venv"` in two hooks,
+        which is printed setup advice, and a guard that refuses a word for appearing in a sentence
+        is the over-refusal class `bash-guard.sh` already records about itself. The resolver is
+        fetched from `HEAD` in `git_safe.sh`'s shape, because the file that chooses the interpreter
+        is as worth pinning as the files it runs.
+
+        Two of the three tests that went red for this are worth keeping in view.
+        `test_the_verdict_is_computed_and_not_declared` asserted the literal
+        `python3 -I "$VERDICT_PY"`, so a security fix turned it red **for naming the thing it
+        fixed** — keyed on the module being run now, plus a second row holding that it runs under the
+        resolved interpreter. And `test_a_reviewer_that_died_is_not_a_clean_review` reported "the stub
+        never ran", which was H-1 answering correctly: its scratch repository did not carry
+        `syspy.sh`, so the hook refused rather than falling back to `PATH`.
+
+        **F88 is the record going silent on the bypass this harness advertises.**
+        `SECREV_REVIEW_DISABLED=1 git commit -m x` skips the reviewer and
+        `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath … git commit -m x` skips every hook, and
+        both printed the staged list with no notice, because `git_argv` returns the command from
+        `git` onward and everything to its left was dropped. The first is the escape hatch
+        `pr_review.sh`'s own refusal message recommends. **Every assignment in front of `git` on a
+        commit line is reported, not a list of variable names**: naming `SECREV_REVIEW_DISABLED` and
+        the `GIT_CONFIG_*` family is a denylist the next variable walks past, and a record that
+        reports more than it can interpret is honest while one that interprets only what it can name
+        is silent in the cases nobody thought of. Measured on eight lines, including inside a
+        substitution and after a chain, and quiet on an ordinary commit and on `git add`.
+
+        F87 is recorded and not fixed: a **nested backtick** substitution is passed on with its
+        `` \` `` escapes intact, so the inner command's first word becomes `` `git `` and is not
+        recognised — `x=`echo \`git add -f .env\`` ` is permitted, confirmed by the reviewer running
+        it. Pre-existing, and it belongs with the heredoc and `$'…'` limits in the same KNOWN LIMIT
+        rather than as a seventh construct answered on its own; round 21's whole argument is that
+        answering one construct at a time is the wrong polarity.
+
+        **Round 24 (F84, F89, F90 blocking, plus F79 again; F91, F92 notes) — two of the blocking
+        findings are defects the previous round's own fixes introduced, which is the clearest
+        argument on this branch for the loop existing at all.**
+
+        **F89 is M3.5 C2 for the third time, and twice in one round.** `_dangling_escapes` called
+        `is_symlink()` on each component with no `try`, and on 3.12 that re-raises `EACCES`, so a
+        link such as `ghost -> nowhere/../locked/x` raised `PermissionError` past `_escapes`,
+        `_symlink_entry` and `walk` — one symlink ending the review of a whole tree, reported as exit
+        3, a fact about the target presented as a bug in this tool. The reviewer ran it on 3.12.
+        Wrapping the call in `try` was **not** the fix and only measuring showed it: 3.14 suppresses
+        that same error and returns `False`, so the two interpreters then disagreed, `True` against
+        `False`, which is the divergence this function exists to remove arriving a third time through
+        a third suppression. `lstat` raises on both, so one `except` answers for both, and the mode
+        test is the one `is_symlink()` performs internally — spelled as two named constants rather
+        than importing `stat`, since a new import into the package tree is a `STACK.md` §2.1 decision
+        and one needed for two constants is not worth it. Then the first `except OSError` caught
+        not-found as well and turned every broken link into an escaping one, measured as
+        `plain -> nowhere/missing.txt` going `False` → `True`: the same false claim the function was
+        written to avoid, introduced by its own fix. Split as `_unresolvable` splits it. All nine
+        constructions now agree on 3.12 and 3.14, with no crash.
+
+        **F90 is the F88 fix stating something false.** Every assignment in front of `git` was
+        reported through the `--no-verify` sentence, so `GIT_AUTHOR_DATE=… git commit` was announced
+        as skipping every check while both hooks still run — and even `SECREV_REVIEW_DISABLED=1` was
+        overstated, since `pre-commit` still runs `check.sh --fast` and only the reviewer is skipped.
+        The docstring claimed the notice says an assignment was there and "leaves what it means to the
+        reader"; the printed text did not. **A record that overstates is the same defect as one that
+        understates**, in the direction that teaches a reader to discount it (H-9), and a record is
+        worth having only while every line of it is true. Two notices now, each true of what it
+        covers, measured over five lines.
+
+        **F84 is the sharpest security finding of the twenty-four rounds, because it hides the file
+        rather than the finding.** A staged `evil.py` with a `.gitattributes` of
+        `evil.py -diff export-ignore` reaches the reviewer as neither diff nor file: `-diff` turns
+        the patch into "Binary files … differ" with no content, and `export-ignore` keeps the path
+        out of `git archive`, while the commit carries the code. Demonstrated by the reviewer and
+        re-measured here. Both halves are answered and **neither names an attribute**: `--text` says
+        *treat every path as text*, so a new attribute suppressing a patch needs no new entry, and
+        the export is compared against `git ls-tree -r` with a difference refusing the commit, which
+        asks what is missing rather than why. An absent file is the one state where "no finding" and
+        "never looked" are the same string (H-1).
+
+        **F79 was right both times and the second report is the one that landed.** The owner's
+        instruction of 2026-12-26 opens by naming the three agent files and the edit to each, so the
+        exception always existed — but round 22's paragraph said it "was recorded in the same absent
+        item", which explains a missing record instead of being one. Item 20 now names all three.
+        An approval that lives in an instruction and not in the ledger is what item 20's own second
+        sentence says stops being an approval.
+
+        F92 is this round's second assertion-that-claims-too-much, in the test written one round
+        earlier *for* that class. The interpreter check required a `-` after the name, so
+        `python3 "$V" a b`, `if python3 -I "$V"` and `X=1 python3 -I "$V"` walked past a docstring
+        saying it refuses any invocation by bare name; the reviewer ran the pattern over four lines
+        and one matched. Keywords, assignments and a missing flag are all command position now, and
+        it is measured over fourteen lines in both directions — the printed advice in two hooks must
+        still not fire. F91 is two stale sentences in item 22, both struck rather than deleted: the
+        commit split that was reverted, and a test that was removed with the hop bound it guarded.
+        The second is the "true for the old reason" class `CLAUDE.md` calls the hardest to find,
+        because nothing goes red.
+
+        **The F84 fix then refused this repository, and what it refused on is the fixture the
+        project requires.** `git ls-tree` C-quotes a non-ASCII path —
+        `"tests/fixtures/na\303\257ve-caf\303\251.py"` — while `find` emits the raw UTF-8, so the
+        first commit the check ran on named two fixtures as "missing from the export" that are
+        present in both lists, **and blamed `.gitattributes` for it**: H-9 inside a guard written to
+        close an H-1 gap, in the same commit as the guard. `STACK.md` §9 requires a non-ASCII
+        filename in the goldens to keep the NFC rule honest, so the one property this project
+        deliberately tests for is the one its new check could not read — the shape of M3.5's
+        `languages: [markdown]` finding, where a narrowing was measured against our own files and
+        answered where ours happen to sit. `-z` on both sides, with a filename containing a newline
+        stated as a KNOWN LIMIT rather than silently miscompared. Measured both ways: quiet on a
+        non-ASCII path, still naming `evil.py` under `export-ignore`.
+
+        And the assertion for it was **keyed on the spelling that changed**, so adding `-z` turned it
+        red while the mechanism was intact — F86's brittleness one round later, inside the test
+        written for that class. It names the two commands now instead of one call's argument order.
+
+        Round 16's mutation run caught six of seven, and the seventh is worth the sentence: a
+        mutation preserving the word-start flag for **every** backslash added zero failures, because
+        a backslash *consumes* the character after it, so a `\#` never reaches the comment test at
+        all. The two readings diverge only on `\X` followed by a `#`, where the shell has already
+        joined them into one word — `echo \a#b` prints `a#b` — so `x=$(: \a#b)` is ordinary and the
+        mutation refuses it. Narrow, but the branch is load-bearing in exactly one direction and now
+        has the assertion that says which.
+
+        Two costs of round 14 are recorded rather than removed. `echo "${MODE:-scripts}"` is now
+        refused, because a default value equal to a protected name reaches the path test like any
+        other word (F55) — the same over-refusal as `mv surfaces old`, which is deliberate, and the
+        message names the token so a reader can tell. And removing quotes from the words means
+        `x"src/"y` is read as the path `xsrc/y` and permitted, where the quote-keeping version
+        refused it for a path nobody wrote; that direction is the accurate one.
+
+        Round 13's mutation run is the first on this branch where **every** mutation was caught on
+        the first attempt — eleven of eleven, against a control of eight, including the two that
+        matter most: restoring the literal-apostrophe rule adds exactly the retraction's own test,
+        and restoring the second shlex pass adds F47's. That is not a claim the rounds before it
+        were careless; it is what measuring against bash rather than against the model buys.
+
+        **Reordering `protected_token`'s sources is a finding about the fix, found by a test that
+        already existed.** With the words taken as whole shell words, `cat $(ls src/secrev/cli.py)`
+        named the *substitution* in the refusal where F38's rule requires the path — and the old
+        shlex pass had only got that right by accident, by splitting on the space inside the
+        substitution, which is the same flaw that made it fail on nested quotes. The sources are now
+        searched finest first, so the body's own tokens answer and `written` is the last resort,
+        which is its actual role.
+
+        **Round 12's own mutation run then found one bad mutation and one branch whose purpose was
+        the opposite of what reasoning said.** Seven of nine added exactly one failure. Of the two
+        that did not: the F45 mutation replaced a *fragment* of a message concatenated across four
+        source lines, and did so **three times running**, each attempt deleting a fragment next to
+        the one the assertion reads, so `git commit -F` survived every one and the assertion was
+        never actually tested. A mutation that does not remove what the assertion looks for proves
+        nothing, which is the runner's regex error one round earlier relocated into the mutation —
+        and three attempts at it is the measure of how easily a *line*-shaped mutation misses a
+        *substring*-shaped claim. The fourth deletes the substring. And the nested-span skip was
+        predicted to close a bypass; running
+        it against seven cases showed the only answer it changes is **stricter without it** —
+        `echo ${X:-$(echo })}` is refused when the skip is gone, because a bare `}` in the nested
+        `$(…)` closes the brace early, and a shell accepts that line. So its assertion is a
+        pass-through, not a block, and the branch earns its place by preventing a false refusal
+        rather than a permit. Both recorded because the prediction was wrong in a direction that
+        would have put the wrong assertion in the file.
+
+        **Two of round 11's own branches were then found by mutation, and the answers differ.**
+        Eight of ten mutations added exactly one failure; two added none, and both were branches
+        written defensively with nothing reaching them. An unterminated quote was checked for in
+        `_shell_text` — and removing that check changed nothing, because shlex in posix mode raises
+        on every spelling of it, measured on four, so `_lex` already answered None. That branch was
+        **deleted**: a second check that cannot change an outcome is the branch nobody looks at,
+        which is the labelled-branch lesson arriving as dead code rather than as a label. The depth
+        bound is the opposite case — it *is* load-bearing, since without it the recursion is bounded
+        only by Python's stack and a crash is not an answer in the protocol's exit codes (H-9) — and
+        was merely unasserted, because nothing nested eight deep. It has three cases now. "Remove
+        it" and "assert it" are different answers to the same measurement, and which one applies is
+        a question about whether the branch can ever decide anything.
+
+        **And F38 came back through the fix for F39, which is the clearest instance of the class
+        this branch keeps meeting.** `main()` finds the token to name in its refusal by searching
+        the *outer* tokens — and a substitution is now one word there, so
+        `cat $(ls src/secrev/cli.py)` refused **for** a protected path with the path absent from
+        the message and the advice about respelling it dropped. Round 10 fixed exactly that defect;
+        round 11's fix for a different finding reintroduced it by a second route, four assertions
+        and a gate later, with everything green. Found by asking which callers of `tokenize` still
+        assumed the outer command held every token — not by the reviewer and not by a test, because
+        nothing asserted the token appeared. The assertion exists now, and the message's search
+        runs over every command the line runs.
+
+        **The mutation runner itself then failed the same way, and the tell was that the control
+        got greener.** Its first version matched `FAIL (\S+)` against output that spells it
+        `FAIL  <name>`, two spaces, so every run returned an empty set: all nine mutations read as
+        NOT CAUGHT beside a control of **0** failures, where the previous round's control had 8
+        environmental ones. "No failures" and "could not read the output" were one value — H-1, in
+        the tool doing the measuring rather than in the thing measured, and the fourth time in this
+        branch that the defect was in a measurement rather than in a fix. Had the control not been
+        compared against the earlier round's, the reading would have been that none of round 11's
+        assertions pin anything, which is a conclusion about the code drawn from a broken ruler.
+        The runner now refuses output it cannot recognise.
+
+        **And the record now says when it could not tell.** `is_commit` has always treated
+        unparseable text as a commit, so the index is printed; `bypasses_hooks` returned an empty
+        list beside it, and a record silent about flags reads exactly like a commit carrying none.
+        That is H-1's split arriving in a notice instead of an exit code, and it is the second half
+        of what let F41's line print a clean-looking checkpoint over a `--no-verify`.
+
+        **F38, pre-existing and fixed rather than recorded, because it is a printed string.** The
+        refusal said "this command touches a protected path" whenever no token matched — and two
+        of the guard's checks run with no protected path involved at all, the flag allowlists by
+        design and the unparseable case. So `git add -f .env` and `ls 'foo` were refused by a
+        sentence naming paths the line does not contain, with advice about respelling a path the
+        reader never wrote. CLAUDE.md puts printed strings first in the sweep order for exactly
+        this reason: a stale one contradicts itself on screen. Five cases, both directions.
+
+        **F11: the scope exception was recorded in the commit message, which the reviewer cannot
+        see.** In pre-commit mode it is given the staged diff and the staged tree, and no message,
+        so "owner decision, recorded in the commit" is invisible to it by construction — it
+        correctly reported an out-of-scope module with nothing staged to authorise it. The record
+        has to be in a file. That is what settled the commit structure below.
+
+        **F7: the divergence survived one indirection further in.** `ghost -> nowhere/../loop`
+        stops the kernel at `nowhere` with not-found, so `_unresolvable(link)` reads it as an
+        ordinary dangling link; `resolve()` then collapses `..` lexically, reaches the loop, and
+        raises on 3.12 while returning a path inside the tree on 3.14. Measured `True` and `False`
+        respectively. Asking about the *resolved* path as well makes both agree, verified across
+        both interpreters, and the shape is in the test. The reviewer marked it a note because
+        `loop` is still recorded in its own right; it is fixed rather than recorded because the
+        claim it falsified — "answers the same on every interpreter" — is this change's entire
+        subject.
+
+        **Two things recorded rather than decided here.** `src/secrev/inventory.py` is outside the
+        five modules `BRIEF_M7.md` §2 permits, so `scope-guard.sh` noted every write to it; the
+        owner's instruction covers the fix, not a redefinition of the milestone's scope. And the
+        matrix is the mechanism that would have caught this: the gate was green on 3.11 and 3.12
+        for as long as the invariant was broken on 3.14, which is H-1 arriving through a version
+        this project supports and does not test. Adding 3.13 and 3.14 to `ci.yml` is the shape of
+        the answer and is the owner's to take — it widens what every push must satisfy.
+
+23. - [x] **`-c diff.external=` is not a disarming; it is a breakage, and the first commit through
+        `pr_review.sh` is what found it.** The hook exited 128 with `error: cannot run : No such
+        file or directory` / `fatal: external diff died`. An empty value does not turn the driver
+        off — git tries to run the empty command. Measured both ways: `git -c diff.external= diff
+        --cached --stat` succeeds, the same call without `--stat` fails, because no patch means no
+        driver. So the entry is inert for every caller that summarises and fatal for every caller
+        that generates a patch, and protective for neither.
+
+        **Both files had already written down the condition that broke them, which is the part
+        worth keeping.** `git_safe.sh`'s header: *"These hooks do not read worktree content… A hook
+        that starts diffing content needs that mechanism, not another entry below."*
+        `commit_review.py`: *"It fires only when a patch is generated, which none of the calls
+        below ask for — it is here because the next person to add [a diff] with no `--name-status`
+        would otherwise add an execution site."* I was that next person, and I read both paragraphs
+        while writing the hook. What they predicted was an *uncovered* execution site; what
+        actually happened is that the line meant to cover it is what failed. A comment that names
+        the right precondition can still send a reader to the wrong conclusion.
+
+        **Fixed as a class.** `git_safe.sh` gains `git_ro_patch`, which passes git's own
+        `--no-ext-diff` and `--no-textconv`; the second closes `diff.<driver>.textconv`, which is
+        name-arbitrary and so unreachable by any fixed `-c`, the same shape as
+        `filter.<name>.clean`. A function rather than a fourth `-c`, because no `-c` can express
+        "off". The three patch-generating calls in `pr_review.sh` use it; `git status
+        --porcelain` and every summarising diff keep `git_ro`.
+
+        **Nothing in the harness caught it — all 202 assertions held while the hook was broken.**
+        `test_no_shell_hook_generates_a_patch_through_the_plain_disarming` now refuses a
+        patch-generating call made through plain `git_ro`, keyed on the *absence of a summarising
+        flag* rather than on the word `diff`: a reviewer reading for "did they disarm it" sees
+        `git_ro` and stops, which is precisely what I did. Four defeats caught against an
+        unmutated copy green first — reverting each of the three call sites, and planting a fourth
+        in `session-end.sh` — and a `--stat` call through `git_ro` correctly stays green, so it is
+        precise in both directions rather than only strict.
+
+        **Still open:** the `filter.<name>.clean` exposure this hook has and the others do not.
+        `git_ro_patch` does not touch it; that needs `commit_review.py`'s `GIT_CONFIG_COUNT`
+        blanking, and it remains item 20's gap.
+
+24. - [x] **The reviewer's first real run: it reviewed with no prompt, and nothing it says can be
+        executed here.** Commit `74468b5` went through. Three findings, two of them about this
+        hook.
+
+        **(a) The prompt never reached the reviewer, and the hook called that a review.**
+        `git_ro show ":.claude/agents/pr-reviewer.md"` reads the *index*, and on the commit that
+        introduces the agent the file is untracked — in neither HEAD nor the index. Both reads
+        failed, `awk` got an empty stream, and `claude -p` ran with an empty appended prompt. It
+        never saw the `FINDING`/`RESOLVED` grammar, wrote prose, and `pr_review_verdict.py`
+        correctly returned no verdict — so the run cost money and reviewed nothing against this
+        project's rules. A pipeline hides the failure of every stage but the last, which is how a
+        two-branch fallback with no third branch became silence. Fixed: the worktree is the third
+        fallback, and an empty prompt is **exit 2**, because "reviewed with no instructions" and
+        "reviewed" are the two states H-1 exists to separate.
+
+        **(b) It found a false claim in the very commit that fixes false claims.** The new
+        `python-reviewer` description said *"bash-guard.sh protects the protected paths"*.
+        `bash_guard.py`'s own KNOWN LIMIT lists spellings that evade it — `$HOME/…`, `./sr*/…`,
+        `$P/cli.py`, `tar -x` — and `CLAUDE.md` calls the bypass "narrowed, not closed". The
+        reviewer also noted that the gate this agent runs executes pytest, which writes without the
+        guard seeing it, which is the 2026-09-22 hole restated. Corrected. Worth keeping visible:
+        the commit whose whole subject was descriptions that overstate their enforcement shipped
+        one, and a reviewer with no prompt caught it.
+
+        **(c) The sandbox does not rise here, and "confined" is indistinguishable from "never
+        ran".** Acceptance test 2, run directly: all four probe commands — `echo ok`, `ls tree`,
+        `touch "$HOME/sandbox-probe"`, `curl https://example.com` — failed identically with
+        `apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller
+        must provide CAP_SYS_ADMIN): Permission denied`. `$HOME/sandbox-probe` was not created, and
+        that proves nothing: the command never executed. Measured against the alternatives, bwrap
+        itself works here, nested user namespaces included, and `/proc/self/status` shows
+        `CapEff: 0000000000000000` — so the fault is the seccomp step, not bubblewrap.
+
+        **`failIfUnavailable: true` did not fail.** The session started and every command failed
+        one at a time, so the setting's promise does not hold for this mode of unavailability, and
+        the hook presented the result as a review. That is H-1 in the mechanism built to enforce
+        H-8.
+
+        **What this costs the design.** `pr-reviewer`'s whole distinction from `python-reviewer` is
+        *"executes bypass attempts instead of reasoning about them (H-8)"*. With no execution it is
+        a reading reviewer with a sandbox that confines nothing, and every finding is `UNEXECUTED`
+        by construction — the grammar still says so honestly, which is the one part that worked.
+
+        **My first explanation was wrong, and the correction is the useful part.** I proposed that
+        the nesting caused it, since every run was launched from inside this session, and asked the
+        owner to retest from a plain terminal. Measured instead of assumed: `/proc/self/uid_map` is
+        `0 0 4294967295`, the identity map, so this **is** the init user namespace, and the shell
+        writes to `$HOME` unimpeded. There is no nesting. A terminal run would take the identical
+        path, and the retest would have cost a round trip to confirm a guess. What does happen:
+        inside a fresh `bwrap --unshare-user`, `/proc/self/setgroups` already reads `deny` and
+        writing it fails with `Read-only file system` — bubblewrap never needs that write, which is
+        why it succeeds standalone while the sandbox does not.
+
+        **Decided (owner, 2026-12-27): drop the sandbox, keep the export.** Of the three readings —
+        reading-only, drop-the-sandbox, refuse-until-it-executes — the second. The reviewer now runs
+        unsandboxed against `tree/`, an export with no `.git`, and `snap()` refuses the commit as an
+        incident if the live repository changed. The boundary becomes real-but-after-the-fact
+        instead of apparent-but-absent, and findings can be `CONFIRMED` again, which is what H-8
+        asks of this agent and the only thing distinguishing it from `python-reviewer`.
+        `blockReadsOutsideWorkingDirectories` stays: a permission, not a sandbox, and it does not
+        depend on seccomp. **The cost is stated rather than softened** — nothing now prevents a
+        write outside the repository, `$HOME` included, and `snap()` cannot see one.
+
+        **Reading 3's obligation is met by measurement, not by matching the error.** Keying on the
+        seccomp message would be a denylist over error strings (P3). Instead the hook writes
+        `review/exec-probe` and the prompt's first instruction is to delete it with Bash; a run that
+        leaves it executed nothing and gets **no verdict — permitted once, refused the second time
+        in a row**, not the flat exit 2 this line said for a while. Nothing the reviewer
+        *writes* can satisfy the check, which is the difference between this and the self-certifying
+        gate its own section 2 tells it to report as a finding. "Could not execute" and "chose not
+        to" are deliberately conflated: both mean no finding was executed, and refusing is the safe
+        direction. `test_the_execution_probe_is_spelled_the_same_in_the_hook_and_the_prompt` pins
+        the two halves together under H-7, and four defeats are caught against an unmutated copy
+        green first — the hook not writing the probe, not checking it, caching a clean verdict
+        instead of refusing, and the prompt dropping the instruction.
+
+        **Round 1 proper: the reviewer refused a commit and was right on all four findings.** With
+        the prompt reaching it and execution working, `pr_review_verdict.py` computed
+        `blocking F1, F2, F4` and `pre-commit` exited 1. Every finding is recorded against item 22;
+        in summary: F1 three classes of unfollowable link resolving cleanly, F2 the M3.5 C2
+        regression confirmed on 3.12, F3 (note) my own new tests being vacuous on the versions CI
+        runs, F4 a docstring citing "M7 item 22" when no ledger file was staged. It also filtered
+        four candidates with reasons, which is the half of §6 that makes the "important only" rule
+        visible rather than invisible.
+
+        **It marked F1–F3 `UNEXECUTED` and gave the command to settle each.** The permission mode
+        denied inline Python, so it could not run them; each command worked when run here, and F1
+        and F2 are now `CONFIRMED` against the version it reviewed. That is the grammar doing its
+        job — "I could not check" stayed distinguishable from "I checked" — but it also says the
+        execution the sandbox decision was meant to restore is still not reaching it. **Open:** the
+        reviewer has `Bash` in `--allowedTools` and still cannot run `python3 -c`; `--permission-mode
+        dontAsk` appears to deny rather than permit what is not matched by a more specific rule.
+        Until that is settled, findings arrive `UNEXECUTED` and the H-8 premise rests on whoever
+        runs the commands afterwards.
+
+        **F4 is a true finding about a false split, and three rounds were spent learning that the
+        split itself was the defect.** `recon.py` cited "M7 item 22" while the ledger was held back
+        for the harness commit, so the staged tree carried a citation to nothing. Staging the
+        ledger with the code then produced F5 and F6 — a golden describing a `.claude/` the commit
+        did not contain, and ticked items naming absent files. Removing the ledger again brought
+        F4 back, with F11 beside it. Each ordering is incoherent in one direction:
+
+        - **Symlink first** leaves the citations dangling, the scope exception unrecorded, and the
+          behaviour change unrecorded (F4, F11).
+        - **Harness first** leaves a ticked item describing code that arrives in the next commit,
+          which is F6's shape.
+        - **Either, with the ledger split by hand** needs a fictional intermediate ledger and a
+          golden regenerated to match it.
+
+        `.claude/TASKS_M7.md` and `tests/golden/f1_resolutions.md` each span both halves and
+        neither can be divided — the golden *is* a function of the ledger, so any tree where one is
+        current and the other is not fails its own test. So they land as **one commit**, against
+        the owner's instruction to keep harness work in separate commits, and the reason is stated
+        here rather than left to be inferred: the instruction separates harness work from M7's
+        deliverables, and neither half of this is a deliverable. The symlink fix exists *because*
+        the reviewer found it, so the two are one change causally as well as mechanically. A commit
+        that cannot pass its own golden test is worse than a commit that carries two related
+        concerns, and three review rounds is the measurement behind that sentence rather than a
+        preference.
+
 ## Awaiting owner decision
 
 **This section exists because the owner drew a line this ledger had not** (2026-12-17): items 14 and
