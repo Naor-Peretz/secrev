@@ -1029,9 +1029,41 @@ def test_a_link_with_many_components_does_not_cost_work_per_component(
     real_init, real_os_lstat = PurePath.__init__, os.lstat
     real_relative = Path.is_relative_to
 
+    # **`PurePath.__init__` only takes the segments from 3.12.** Before that
+    # `__new__` did the parsing and `__init__` is `object.__init__`, which
+    # accepts nothing beside the instance — so forwarding the segments raises
+    # `TypeError` on *every* `Path` built while the patch is live. Measured on
+    # 3.11.13, 3.12 and 3.14 rather than read off a changelog.
+    #
+    # It surfaced as a pytest `INTERNALERROR` and not as a failure, because the
+    # patch is still installed while pytest formats the report and its own
+    # `Path(...)` calls raise in turn — so the gate said "gate failed" with no
+    # test named. Worth knowing before the next patch of a dunder: the blast
+    # radius is the whole interpreter, not the function under test.
+    #
+    # **KNOWN LIMIT, and it is a class rather than a case: on 3.11 this counts
+    # only an explicit `Path(...)`.** `/`, `joinpath` and `.parents` build
+    # through `_from_parsed_parts`, which never reaches `__init__` there, so
+    # `list(p.parents)` counts 0 on 3.11 against 2 from 3.12. Three per-prefix
+    # builds with the base `Path` hoisted out of the loop — `BASE / join(...)`,
+    # `BASE.joinpath(*...)`, and `.parents` per prefix — **pass here on 3.11
+    # with every assertion below holding**, including `relative == []`, and
+    # redden on 3.12 and 3.14. A `cur = cur / part` loop in `_collapsed` is an
+    # ordinary way to write exactly that, so what pins this rule on 3.11 is the
+    # 3.12+ CI legs and not this test. Counting `_from_parsed_parts` as well is
+    # not portable: different signature on 3.11, and it double-counts from 3.12.
+    #
+    # Stated because the ledger first claimed the opposite (item 35, round 2
+    # F1): one mutation was measured, `str(Path(*prefix))`, which carries the
+    # one construction 3.11 *does* see.
+    takes_segments = real_init is not object.__init__
+
     def counting_init(self: PurePath, *a: object, **k: object) -> None:
         built[0] += 1
-        real_init(self, *a, **k)  # type: ignore[arg-type]
+        if takes_segments:
+            real_init(self, *a, **k)  # type: ignore[arg-type]
+        else:
+            real_init(self)
 
     def counting_os_lstat(path: object, *a: object, **k: object) -> os.stat_result:
         os_lstats.append(str(path))

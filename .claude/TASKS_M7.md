@@ -463,6 +463,112 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         requirements, **and** a permission mode that lets the review run it. Either alone is no fix,
         and the second half is the same question as **item 33**, the container.
 
+36. - [ ] **A pytest run that crashed is indistinguishable by exit code from one that found a bug**
+        (measured 2026-12-28, round 2 F2; pre-existing in `scripts/check.sh`; **owner milestone M8**,
+        with the other gate work, since `check.sh` is the product gate and M7 is writing `verify`).
+        `_gate_script` — which the pytest stage reaches through `sys_gate_script` — is explicit that
+        "anything outside {0, 1, 2} is *could not run*, not *ran and found something*", and names 3
+        (internal error), 4 (usage) and 5 (nothing collected) as arriving intact. That is H-1
+        enforced in the one place the gate can enforce it. **It depends on pytest reporting 3, and
+        pytest does not always.** Restoring item 35's broken wrapper on 3.11 gives exit **1**, with
+        `INTERNALERROR` printed and **no summary line at all** — no "N passed", because the suite
+        never finished. The gate recorded a crash as a finding, which is the collapse the comment
+        above that mapping says it prevents.
+
+        The tell is the **absent summary**, not the status, and nothing reads it. The shape of an
+        answer is for the pytest stage to require a summary line in the output and exit 2 when there
+        is none — a check on the *evidence that the stage ran*, which is what H-1 is about, rather
+        than a wider status table that pytest can walk past again.
+
+        **Two corrections to this entry, both from the round that opened it** (F3, F4). It first
+        named `run()` as the function with the mapping. `run()` is the opposite: `"$@" || fail=1`
+        flattens *every* non-zero status, and it is what the ruff and mypy stages use — so the entry
+        sent whoever takes this to the wrong function and, worse, told a reader those two stages
+        separate the states when they do not. **That flattening is a second instance of this same
+        gap**, pre-existing, and belongs with the fix: a ruff that could not start and a ruff with
+        findings are one state today.
+
+        And "nothing asserts the existing behaviour" was half wrong.
+        `test_the_childs_own_status_reaches_the_caller` already pins the *wrapper's* pass-through
+        over `(1, 3, 4, 5)`, and its docstring states the distinction in as many words. What is
+        unasserted is `_gate_script`'s **mapping** of those statuses to exit 2 — nothing under
+        `tests/` reaches it. The missing cases belong to the mapping, not to the pass-through.
+
+35. - [x] **`PurePath.__init__` takes the segments only from 3.12, and patching it broke the whole
+        suite on 3.11** (CI, 2026-12-28, introduced by `98cba51` on this branch). The construction
+        counter in `test_a_link_with_many_components_does_not_cost_work_per_component` wrapped
+        `PurePath.__init__` and forwarded `*a, **k`. Before 3.12 the parsing is in `__new__` and
+        `__init__` is `object.__init__`, which accepts nothing beside the instance — so **every**
+        `Path` built while the patch was live raised `TypeError`. Fixed by forwarding only what the
+        real initialiser accepts, measured on 3.11.13, 3.12 and 3.14 rather than read off a
+        changelog.
+
+        **It surfaced as a pytest `INTERNALERROR`, with no test named.** The patch is still installed
+        while pytest formats the report, so pytest's own `Path(...)` calls raised in turn and the
+        gate printed `gate failed` after every *later* stage — self-application, gitleaks, licences,
+        determinism, the audit — had printed its own success. A reader scanning the tail of that log
+        sees five green stages and a bare failure. Worth knowing before the next patch of a dunder:
+        the blast radius is the interpreter, not the function under test.
+
+        **And the exit code was 1, which is the H-1 collapse in a place `check.sh` believes it has
+        covered** — measured on 3.11 by restoring the broken wrapper (round 2, F2, the reviewer
+        asking how the later stages ran at all). `_gate_script`, which the pytest stage reaches
+        through `sys_gate_script`, turns any status above 2 into `exit 2` with "the check did not
+        run, so this is not a result", and pytest's documented status for an internal error is 3 —
+        so the described log should have been impossible. It is not: pytest returned **1**, with
+        `INTERNALERROR` printed and **no summary line at all**, no "N passed". So a suite that
+        crashed arrives as a suite that found something. The tell is the absent summary rather than
+        the code, and nothing reads it. Recorded as **item 36**; pre-existing in `check.sh`, and only
+        this failure made it visible. (This paragraph said `run()` for one round — that is the
+        *other* helper, which flattens every non-zero status and is what ruff and mypy use. F3.)
+
+        **The local gate cannot see this class, and that is the part to carry.** It runs one
+        interpreter — 3.14 here — so a version-specific break is invisible until a push. Ten commits
+        were built against an interpreter this project supports and this machine does not have.
+        Ruling 7 widened the matrix to 3.13 and 3.14 and **the version that broke was 3.11**, which
+        had been in the matrix all along: widening it is not what found this, pushing is. `uv python
+        install 3.11` is a one-command answer for the next time a CI-only failure needs reproducing,
+        and `STACK.md` §3 permits `uv` (the recorded objection is to its advertised install method,
+        not to the tool).
+
+        **Measured on 3.11 as a result, which is coverage the branch did not have**: the whole
+        product suite passes there, including `test_destination_names_how_the_answer_was_reached`
+        and `test_a_resolved_path_over_path_max_is_unknown_not_inside`, both of which had only ever
+        been run on 3.12 and 3.14. Two tests fail in a stripped copy —
+        `test_notes_are_not_tracked` and `test_git_identity_reads_a_real_checkout` — and fail
+        identically on 3.14, so they are the absent `.git` and not the interpreter.
+
+        **The limit this leaves on 3.11, after one wrong account of it** (round 2, F1
+        **CONFIRMED**). The counter sees only constructions routed through `__init__`. An explicit
+        `Path(...)` is counted there; `/`, `joinpath` and `.parents` are not, because they go through
+        `_from_parsed_parts`, so `list(p.parents)` counts 0 on 3.11 against 2 on 3.12+. That hook is
+        not portable — different signature on 3.11, double-counts on 3.12+ — so the limit is stated
+        rather than closed.
+
+        **What it costs is a class of regression, not one case, and the 3.12+ legs are the only thing
+        pinning them.** Three per-prefix builds measured, each with the base `Path` hoisted out of
+        the loop:
+
+        | mutation of `_as_text` | 3.11 | 3.12 | 3.14 |
+        |---|---|---|---|
+        | `str(BASE / "/".join(prefix[1:]))` | **survives** | red, 311 | red, 311 |
+        | `str(BASE.joinpath(*prefix[1:]))` | **survives** | red, 311 | red, 311 |
+        | `list((BASE / …).parents)` per prefix | **survives** | red, 47,573 | red, 47,573 |
+
+        Every assertion holds on 3.11 for all three, `relative == []` included — so the claim this
+        entry first made, that `relative == []` backstops what the counter misses, is **false**. A
+        `cur = cur / part` loop in `_collapsed` is an ordinary way to write the regression the test's
+        own docstring says must not come back, and 3.11 would not see it.
+
+        **The first version of this paragraph was the branch's recurring error inside a paragraph
+        about limits.** It measured *one* mutation — `str(Path(*prefix))` — found it red on 3.11, and
+        concluded the test kept its teeth there. That mutation contains an explicit `Path(...)`,
+        which is the one construction 3.11 does count. Verifying the reviewer's claim, I then wrote
+        four more and all four reddened — because every one of them also wrote `Path(prefix[0])`
+        inside the loop. Four mutations testing the same thing read as breadth and were not, which is
+        round 11's broken-ruler lesson arriving in the check on a finding rather than in the fix.
+        Hoisting the base is the whole difference.
+
 34. - [ ] **Three review findings were carried to M8 with item 25 as their only home, and ticking it
         left them in a closed box** (round 42, F2 **CONFIRMED**). Each was correctly recorded with an
         owner and with "`BRIEF_M8.md` must name it", which is the form F19 taught this ledger — and
