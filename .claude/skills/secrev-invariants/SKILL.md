@@ -44,8 +44,16 @@ file that looked like something else; the last round was walked past by
 (`.claude/TASKS_M3.5.md`). Naming what may be **skipped** puts the burden of
 enumeration on us, which is P3 applied to our own tooling.
 
-Symlinks are never followed; one that escapes the root is itself a candidate
-(P9).
+Symlinks are never followed to read and never followed to classify, and are
+followed to **place** only where the link's own text does not already say the
+destination is outside (`STACK.md` §5 states the remainder); one that escapes
+the root is itself a candidate (P9). The clauses are spelled out, and the last
+one qualified, because for a long time the first was the only one that held:
+`os.walk` classifies each entry with `DirEntry.is_dir()`, which resolves the
+link, and deciding whether one escapes called `stat()`. Reach for `lstat` or
+`follow_symlinks=False` whenever code asks *what* a directory entry is — and
+note that `lstat` does not follow its last component while it does walk the
+earlier ones, so asking about a path outside the tree reaches it.
 
 Verify, don't assume: `python3 scripts/determinism_check.py`.
 

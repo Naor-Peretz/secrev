@@ -929,7 +929,12 @@ wrong invalidates everything above.
   exclusions applied, never silently. Binary = more than 5% non-text bytes in the first 8 KiB,
   inventoried but not swept — **not** a single NUL, which was a one-byte scope evasion until M3.5
   (`STACK.md` §5 carries the measurements behind the threshold).
-  Symlinks never followed; one escaping the root is itself a candidate — `STACK.md` §5 states it
+  Symlinks never followed to read and never followed to classify, and followed to **place** only
+  where the link's own text does not already say the destination is outside — §5 spells the clauses
+  out, and qualifies the last, because for a long time the first was the only one that held: the
+  traversal classified each entry with a call that resolves the link, and deciding whether one
+  escapes resolved it too (owner decision,
+  2026-12-28). One escaping the root is itself a candidate — `STACK.md` §5 states it
   unconditionally and **`closure.py` implements it since 2026-12-16**, as one
   `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
   `link-target`. It went unimplemented from M1 to M7, which is five milestones of a binding sentence

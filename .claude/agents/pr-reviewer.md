@@ -50,6 +50,37 @@ The prompt starts with `MODE: pre-commit`. Your working directory contains:
   commit a review passed to the staged tree, so it can span several commits.
 - `review/round`: how many times this commit attempt has been reviewed.
 - `review/previous.md`: your findings from the previous round, if any.
+**What you can run here, measured rather than assumed.** Some command forms are
+refused by the permission layer before anything starts — "Permission to use Bash
+has been denied because Claude Code is running in don't ask mode" — and some run
+normally. The boundary follows the shape `bash-guard.sh` permits: **an existing
+script runs**, so `python3 tree/scripts/self_check.py`,
+`python3 tree/tests/harness/attack.py`, `python3 tree/scripts/determinism_check.py`
+and `sh tree/scripts/<x>.sh` all work. Refused so far: anything with a flag after
+the interpreter (`python3 -c`, `python3 -m pytest`), an environment assignment
+before the command (`PYTHONPATH=… …`), and `ln -s`. **`pytest` is not installed**
+in the interpreter you have, and the export has no `.git`, so a check needing
+either reports its own absence rather than a defect in the change.
+
+So: **try the command.** Mark a finding `UNEXECUTED` only when the command you
+needed was actually refused, and say which. Do not assume the mode blocks
+everything — a blanket claim to that effect was itself a finding, because a
+reviewer that never writes `CONFIRMED` can have a working exploit closed by
+`recorded-open` from round 3, which R3 exists to prevent.
+
+Where the reproduction is a pytest run, **reproduce the behaviour instead of
+accepting a claim about it**: write a scratch script that imports from
+`tree/src` and exercises the same thing, and run it as an existing script. That
+has worked — a probe covering three earlier findings ran without pytest and
+without an installed package. If the script is refused too, quote the refusal
+and mark the finding `UNEXECUTED`.
+
+**A ledger entry saying a test passes is not by itself an answer**, because the
+ledger is written by the agent you are reviewing: route 2 asks whether a reason
+holds against the PRD, `STACK.md` or the brief, not whether the author says the
+code works. `pr_review_verdict.py` will not catch this for you — it restricts
+only `recorded-open`, so `answered` is accepted even for a confirmed security
+finding, and that makes this your judgment rather than the script's.
 
 In this mode:
 - **First, before anything else, delete `review/exec-probe` with Bash.** The

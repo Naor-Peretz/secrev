@@ -105,7 +105,10 @@ CITATION_SET_SPEC = "citation-set"
 # Its span is the link's own text — what `readlink` returns — and not lines, so
 # it gets a name of its own under C-2, like `digest-pair` and `citation-set`
 # before it. There is no line to anchor on: the link *is* the file, and
-# `inventory.walk` has never followed one.
+# `inventory.walk` has never followed one **to read it** — the qualifier being
+# the one this comment lacked until 2026-12-28, when the walk's own
+# classification turned out to resolve every link it listed, and when it stopped
+# doing so the unqualified claim became true for a reason it had never stated.
 #
 # **The span is the link text and never a resolved path**, which is the half an
 # external review had to specify because the code was already right and nothing

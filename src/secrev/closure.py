@@ -634,8 +634,12 @@ _QUESTIONS = {
         "the ones this record groups."
     ),
     RULE_ESCAPING_LINK: (
-        "This symlink points outside the target root. Nothing here followed it, "
-        "so what is on the other side has not been reviewed: is it read at load "
+        "This symlink's own text leaves the target root, and its content has not "
+        "been read. The destination may lead back inside: the text is answered "
+        "wherever it can be, because confirming it would mean touching a path "
+        "outside the tree, so a link through an outside component is reported "
+        "here whether or not the kernel ends up elsewhere (STACK.md §5). What is "
+        "on the other side has not been reviewed either way: is it read at load "
         "or run time, and is it inside the artifact's control? A link is also a "
         "write path — a loader that writes through it writes outside the target "
         "(P7, G-4)."
@@ -661,9 +665,15 @@ _PRECISIONS = {
     # A document naming a path it does not load is the normal case, which is the
     # whole reason these are grouped.
     RULE_CITATIONS: "low",
-    # The filesystem answered this one. `escapes_root` is not a guess about what
-    # a line meant — the link exists, its text is read, and the join either
-    # leaves the root or it does not. What stays for the reader is whether the
+    # `escapes_root` is not a guess about what a line meant — the link exists and
+    # its own text is read, which is why this is the one rule here above
+    # `medium`. It is **not** "the filesystem answered this one", which this
+    # comment claimed until 2026-12-28: since `inventory` answers from the link's
+    # text wherever the text can answer, an escaping link is often reported with
+    # the destination never touched, and `STACK.md` §5 accepts two shapes where
+    # the kernel in fact lands inside. So the precision is in reading the link
+    # rather than in resolving it, and a reader checking one of these may find the
+    # path leads back into the tree. What stays for them either way is whether the
     # escape matters, which is judgment rather than precision (FR-3.2).
     RULE_ESCAPING_LINK: "high",
 }
@@ -1271,10 +1281,14 @@ def _pending_records(
                 rule_id=RULE_ESCAPING_LINK,
                 reference=target,
                 reason=(
-                    f"this symlink points to {target!r}, which is outside the target root. "
-                    "Nothing here followed it: inventory.walk does not follow symlinks, so "
-                    "neither the link's destination nor anything it would pull in has been "
-                    "read. The text is the link's own, as readlink gives it — never a "
+                    f"this symlink's text is {target!r}, which leaves the target root. "
+                    "The destination may lead back inside: the text is answered wherever "
+                    "it can be, since confirming it would mean touching a path outside the "
+                    "tree, so a link through an outside component is reported whether or "
+                    "not the kernel ends up elsewhere (STACK.md §5). Its content was not "
+                    "read, and neither was anything it would pull in — the content never "
+                    "is, whatever the destination turns out to be. The text is the link's "
+                    "own, as readlink gives it — never a "
                     "resolved path, which would be absolute and name the reviewer's machine"
                 ),
                 window_spec=LINK_TARGET_SPEC,

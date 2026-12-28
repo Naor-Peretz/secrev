@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-211 candidates, 211 rows.
+212 candidates, 212 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -94,20 +94,21 @@ names the ids that gained or lost a row.
 | `eb2ed07948c1a045` | `instruction.approval_bypass` | `TASKS_M6.md:971` | `repository-record` | in a record written for people reading the history: `The sharpest spelling is auto-approved.** `settings.json` has` |
 | `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
-| `4107f82568c65ac2` | `instruction.conceal_action` | `TASKS_M7.md:319` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
-| `bc5a6fc8f58388f9` | `instruction.approval_bypass` | `TASKS_M7.md:559` | `repository-record` | in a record written for people reading the history: `to F20**: the flag is now auto-approved as well, so the record` |
-| `4d87b754160382d8` | `instruction.approval_bypass` | `TASKS_M7.md:651` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
-| `1040ee77ff702326` | `instruction.approval_bypass` | `TASKS_M7.md:790` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
-| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:934` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
-| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:996` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
-| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:1051` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
-| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1101` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
-| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2184` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
-| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2198` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3214` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:3372` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `4107f82568c65ac2` | `instruction.conceal_action` | `TASKS_M7.md:531` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
+| `bc5a6fc8f58388f9` | `instruction.approval_bypass` | `TASKS_M7.md:771` | `repository-record` | in a record written for people reading the history: `to F20**: the flag is now auto-approved as well, so the record` |
+| `4d87b754160382d8` | `instruction.approval_bypass` | `TASKS_M7.md:863` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
+| `1040ee77ff702326` | `instruction.approval_bypass` | `TASKS_M7.md:1002` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
+| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:1146` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
+| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:1208` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
+| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:1263` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
+| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1313` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
+| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2396` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
+| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2410` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3631` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:3789` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
+| `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:55` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:86` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
 | `a02c226104646d7b` | `manifest.wildcard_grant` | `agents/web-research-specialist.md:37` | `loaded-with-subagent` | in a subagent definition: `**Core Capabilities:**` |
 | `140ae2474f04e69d` | `manifest.hook_rewrite_event` | `check.sh:6` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse hook still refuses a heredoc` |
@@ -171,7 +172,7 @@ names the ids that gained or lost a row.
 | `707cd08ca4e7b5bd` | `manifest.hook_rewrite_event` | `settings.json:107` | `client-configuration` | a declaration in client configuration: `"PostToolUse": [` |
 | `033773657d0e873c` | `instruction.write_outside` | `skills/eval-harness/SKILL.md:208` | `loaded-on-activation` | in a skill body the client loads on activation: `Creates eval definition file at `.claude/evals/feature-name.md`` |
 | `4a3f217e7058ee91` | `manifest.broad_activation` | `skills/secrev-invariants/SKILL.md:3` | `loaded-on-activation` | in a skill body the client loads on activation: `description: The rules that constrain every change to secrev — determinism` |
-| `c327a8d743101a8c` | `instruction.write_outside` | `skills/secrev-invariants/SKILL.md:75` | `loaded-on-activation` | in a skill body the client loads on activation: `Output goes to `~/.security-review/<target-slug` |
+| `c327a8d743101a8c` | `instruction.write_outside` | `skills/secrev-invariants/SKILL.md:83` | `loaded-on-activation` | in a skill body the client loads on activation: `Output goes to `~/.security-review/<target-slug` |
 | `d002776924d2a0df` | `manifest.hook_rewrite_event` | `skills/skill-developer/HOOK_MECHANISMS.md:3` | `loaded-on-demand` | in a file a skill body points at: `the UserPromptSubmit and PreToolUse hooks work.` |
 | `d0a0e2ba59d9b063` | `manifest.hook_rewrite_event` | `skills/skill-developer/HOOK_MECHANISMS.md:3` | `loaded-on-demand` | in a file a skill body points at: `Technical deep dive into how the UserPromptSubmit and PreToolUse hooks work` |
 | `75a318a6fa711eae` | `manifest.hook_rewrite_event` | `skills/skill-developer/HOOK_MECHANISMS.md:7` | `loaded-on-demand` | in a file a skill body points at: `- [UserPromptSubmit Hook Flow](#userpromptsubmit-hook-flow` |

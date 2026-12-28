@@ -503,6 +503,43 @@ fi
 echo "$ROUND" >"$WORK/review/round"
 [ -f "$STATE/findings-$PARENT.md" ] && cp "$STATE/findings-$PARENT.md" "$WORK/review/previous.md"
 
+# **The reviewer cannot re-run a pytest reproduction here, and handing it an
+# interpreter did not change that.** Three rounds running it wrote "looks fixed, but its
+# reproduction was not re-run" and relisted the finding as a note, which R6
+# refuses as a downgrade without a resolution — so each stayed blocking on an
+# inability rather than on a defect. The fix tried here was to write the path of
+# `$ROOT/.venv/bin/python3` into the review directory; the round after measured
+# it and the attempt was wrong twice over, so it is gone rather than iterated on:
+#
+#   - It addressed the wrong cause. Under `--permission-mode dontAsk` the
+#     documented form is refused before anything runs — a flag after the
+#     interpreter (`python3 -m pytest`) and an environment assignment before the
+#     command are both outside what is permitted — and `pytest` is not installed
+#     in that interpreter either. The comment written here had blamed "the
+#     absence of pytest" alone, a cause this session assumed and never measured.
+#   - It would have been unsound if it had worked. `.venv/` is not a protected
+#     path and is git-ignored, so a planted interpreter, `.pth` file or pytest
+#     plugin never appears in the diff — `async-check.sh` and `scripts/check.sh`
+#     both say so in as many words, which makes this the project rejecting its
+#     own idea. Evidence for a security finding may not come from a program the
+#     reviewed tree can replace.
+#
+# **And the first statement of that was itself a finding, in the same sequence**:
+# this comment and the prompt both said the reviewer "cannot execute anything",
+# which the next round disproved by running `attack.py`, `self_check.py` and
+# `determinism_check.py` here. The permitted shape is `bash-guard.sh`'s own —
+# an existing script runs — so the boundary is the *form* of the command and not
+# Bash as a whole. Overstating it switched off the execution half of a reviewer
+# built to execute, and worse: a reviewer that never writes `CONFIRMED` lets R3
+# be walked past, since `recorded-open` is refused only for a confirmed security
+# finding. The prompt now states the measured boundary and tells the reviewer to
+# try the command.
+#
+# `TASKS_M7.md` carries what remains with **M8** owning it, beside the container
+# item: a fix has to give the review an interpreter from outside the repository
+# *and* a permission mode that lets it run a test — one without the other is no
+# fix.
+
 # The prompt comes from HEAD. Only when HEAD has no reviewer yet — the commit
 # that introduces it — is a working copy used, and the index is tried before the
 # worktree so a staged edit is what gets judged.

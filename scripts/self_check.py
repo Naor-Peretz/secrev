@@ -47,12 +47,29 @@ BANNED_ATTRS = {
 # anyway, through two passes, because each round of bypasses was answered by
 # widening the list that had just failed.
 #
-# The package calls exactly two `os` members — `os.replace` in `cli.py` and
-# `os.walk` in `inventory.py`. `os.sep` is here for completeness and is never a
-# call, so it never reaches the test below. Two permitted names against a module
-# with several hundred is the difference between guessing at what is dangerous
-# and stating what is used.
-ALLOWED_OS_ATTRS = frozenset({"replace", "walk", "sep"})
+# The package calls exactly three `os` members — `os.replace` in `cli.py`, and
+# `os.scandir` and `os.lstat` in `inventory.py`. (It said two until 2026-12-28,
+# when the paragraph admitting `lstat` was added below without the count above it
+# being touched: a second place stating the same thing, which is the defect this
+# file keeps finding elsewhere.) `os.sep` is here for completeness and is never
+# a call, so it never reaches the test below. A handful of permitted names
+# against a module with several hundred is the difference between guessing at
+# what is dangerous and stating what is used.
+#
+# `scandir` replaced `walk` on 2026-12-28, and `walk` is kept because this list
+# is not the place to decide that: it is read-only enumeration either way, and
+# `os.walk` is *implemented* on `scandir`, so permitting the wrapper while
+# refusing the primitive it wraps would be a rule about spelling. The package
+# stopped calling `walk` because `walk` classifies each entry with
+# `DirEntry.is_dir()`, which **follows symlinks** — `STACK.md` §5's "never
+# followed", defeated by the traversal rather than by anything in the catalog.
+#
+# `lstat` joined on 2026-12-28 with the rest of that change: it answers about the
+# name rather than the destination, which is the one property every symlink rule
+# here depends on, and `Path.lstat` cost a parsed `Path` per prefix where
+# `os.lstat` takes the string (`inventory._as_text`). Same syscall, same
+# exceptions, no path object.
+ALLOWED_OS_ATTRS = frozenset({"lstat", "replace", "scandir", "walk", "sep"})
 
 # Mappings that hold callables by name, where a subscript is a member lookup
 # rather than an element access. `__dict__` is matched by suffix so it catches

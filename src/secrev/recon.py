@@ -312,11 +312,16 @@ def _entrypoints(root: Path, found: frozenset[str], unreadable: list[str]) -> di
     # its declared entry points copied into `recon.json` — a quiet leak, since
     # the entry points simply appear and nothing records where they came from.
     #
-    # `inventory.walk` has never followed a symlink. These two files, and the
+    # `inventory.walk` never followed a symlink **to read one**, which is what
+    # this comment used to say without the qualifier — and the qualifier matters,
+    # because until 2026-12-28 the walk's own classification resolved every link
+    # it listed. These two files, and the
     # `.git` pair above, are reached *by name* rather than found by the walk,
     # so containment held for every file the tool discovered and failed for
     # every file it went looking for. That is the shape worth remembering: the
-    # exception to a rule is wherever the rule is not the thing doing the work.
+    # exception to a rule is wherever the rule is not the thing doing the work —
+    # and the walk turned out to be a second instance of it, in the direction
+    # nobody checked, since the attention had all gone to what it *reads*.
     # A key that is present with the wrong shape is recorded as unreadable, not
     # read as absent. The first version guarded the type with `isinstance` and
     # stopped there, which stopped the crash and made the case silent: `project

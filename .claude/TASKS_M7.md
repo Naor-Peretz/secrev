@@ -196,6 +196,218 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
 ## Raised during M7, not fixed here
 
+26. - [ ] **An in-root symlinked component is still followed to its destination** (the recorded
+        remainder of owner decision 3, 2026-12-28). `_escapes` answers from the link's text where the
+        text can answer, and touches nothing but our own root in doing so. Text that stays *inside*
+        the root, or that crosses a symlinked component, falls through to the resolution that
+        follows. So `sub/viacomp -> ../out/f.txt`, with `out -> ../outdir`, is still `stat`ed — and
+        if `out` pointed at an autofs mount, the review would still reach it.
+
+        **The bound this entry first claimed is false, and review found it the same round** (F7):
+        "the destination is touched only when the text names no path outside the root" is denied by
+        the paragraph above it, since crossing a symlinked component is exactly what makes the text
+        decline. `l -> comp/../../../../outside`, with `comp` an in-root link, is followed however
+        plainly it points away. A stated bound is worse than none — a reader checks the bound rather
+        than the code — and this one contradicted its own first sentence. §5 now says it the other
+        way round.
+
+        Closing the rest needs a resolver that stops at every component and asks about each — which
+        is reimplementing path resolution, the abstraction that produced three separate defects
+        earlier in this milestone (item 24, F1). **`STACK.md` §5 states the remainder** rather than
+        describing the narrowing as a fix, so a reader is not told the class is closed.
+
+        **The first version of this entry gave the remainder as the only one and was wrong twice,**
+        both found by `pr-reviewer` in round 25 and both since fixed. The traversal followed *every*
+        link before `_escapes` was asked anything, because `os.walk` classifies an entry with
+        `DirEntry.is_dir()`; and the lexical answer was unsound in the direction this entry called
+        safe, because `..` after a symlinked component is applied by the kernel to the destination.
+        A guarantee stated in a binding document on the strength of one function, while a second one
+        upstream of it did the thing the guarantee forbids, is the H-1 shape — and the reviewer
+        found both by reading the traversal this entry never mentioned.
+
+27. - [ ] **An unreadable directory leaves the review with no trace** (round 28, F12; owner
+        milestone **M8**, with the `recon` coverage work). `_scandir_walk` catches `OSError` and
+        yields nothing, which is `os.walk`'s own behaviour with no `onerror`, so no entry is built —
+        and `recon.json`'s `unreadable` is filled from entries, so it cannot name a directory. A
+        directory at mode 000 hides everything under it and no `coverage_gaps` line says so, which is
+        the H-1 collapse the four "present but not read" fields exist to prevent, in the one case
+        they cannot see.
+
+        The skip itself is pre-existing — `TASKS_M3.5.md` records it for `exclusions_applied` — and
+        what was new was a docstring saying `recon.json` reported it. That claim is removed. Fixing
+        it properly needs an entry kind for something that is not a file, or a second channel from
+        the traversal to `recon`, which is a shape decision and not a line.
+
+28. - [ ] **`pr-reviewer` cannot re-run a pytest reproduction in pre-commit mode** (round 29, F13
+        **CONFIRMED** and F14; round 30, F20 **CONFIRMED**; owner milestone **M8**, in the same box
+        as the container). Under `--permission-mode dontAsk` the documented command is refused
+        before anything starts, and `pytest` is not installed in the interpreter the review has
+        either. It produced a deadlock worth recording: three rounds running, the reviewer wrote
+        "looks fixed, but its reproduction was not re-run" and relisted the finding as a `note`,
+        which R6 refuses as a downgrade without a resolution — so F5 through F8 stayed blocking on
+        an inability rather than on a defect, while being fixed and measured here.
+
+        **The first statement of this was itself a security finding, and it is the sharpest of the
+        **Five rounds of mutation reported a branch as caught while its mutation no longer applied**
+        (round 33). `drop the prefix symlink test` had gone stale against the refactor, and the
+        runner printed `caught -> <did-not-apply>` beside it — a false green behind a stale pattern,
+        which is the quietest form this branch's instrument defect has taken. Repairing it showed the
+        branch genuinely unpinned: nothing covered round 25's F2, the case the branch exists for.
+        `d -> sub/deep/dir` with `l -> d/../../real.txt` collapses by text to a path *above* the
+        root while the kernel lands inside it, so text crossing an in-root symlink cannot say where
+        the link leads and the pre-check must decline. Without that, an ordinary in-root link is
+        reported as escaping — a false claim about the target, in the direction that costs a reader
+        their trust. Now pinned by
+        `test_text_crossing_an_in_root_symlink_declines_rather_than_answering`, and the repaired
+        mutation is caught by it and two others.
+
+        Six stale patterns in all were repaired this round, and **the runner itself was wrong a
+        second time**: it matched only `FAILED` lines, so a mutation that breaks the syntax produces
+        collection `ERROR`s and zero `FAILED`s and read as *not caught*. It now matches both and
+        falls back to the exit code.
+
+        **A target could stall the review by writing one file, and only a cost measurement found
+        it** (round 32, F24, **CONFIRMED**). `_prefix_role` called `root.resolve()` — a `realpath`,
+        one syscall per component — **once per prefix**, so the walk was quadratic in the length of
+        a link's text. Measured through the public `walk()`: one dangling link naming a 2 KiB path
+        cost 10.8 seconds, five cost 9.3, ten cost 18.0, against 0.01 for ten short ones. Cost is
+        linear in the number of links, so a thousand 2 KiB links extrapolates to about half an hour
+        — a denial of service from a file a target writes, which is precisely what decision 3 exists
+        to prevent and what this module already bounds for file *contents* via `--max-file-bytes`.
+        Neither `STACK.md` §5 nor this ledger mentioned the cost, and the loop reads as cheap, which
+        is why five rounds of review over the same function did not see it.
+
+        **The first fix was the wrong half, and the benchmark that cleared it is why** (round 33,
+        F24 again and F26). Resolving once per call was right and was not the cost: `resolve` is one
+        call per *link* either way, while the cost grows with the **number of components**. The
+        round-32 benchmark used 48 components of 40 characters and reported 0.02 seconds with the
+        defect fully present; at 1,000 one-character components the same text still cost
+        1.8 seconds, and ten such links 17.8. (The 10.8-second figure recorded for "a 2 KiB link"
+        was a 4,079-byte one; corrected here rather than left to read as a measurement of something
+        else.) The ledger's "0.02, 0.03 and 0.01 seconds" was
+        therefore about a different input, and the test written beside it counted `resolve` calls,
+        which are identical under both shapes — **a fix measured against a shape that does not
+        exercise the defect, and a test that passes while it is present.** That is this branch's
+        instrument defect arriving in a benchmark, after arriving in a mutation runner's regex and
+        in a recorder watching the wrong call.
+
+        Three per-prefix costs, found by profiling rather than by reading, and each fixed:
+        `Path.is_relative_to` rebuilds each path's parents, so the role test was quadratic — 1.03 of
+        1.29 seconds on 3.14 and 1.32 of 1.55 on 3.12 for a 500-component link — and now compares
+        component tuples, measured at 1,000 components as 1.674 seconds against 0.001 with every
+        role identical; `_collapsed` built a `Path` per prefix and now yields tuples, a caller
+        materialising one only for a prefix it will `lstat`; and a dangling target whose first
+        component is missing had every later prefix `lstat`ed anyway, so the shortest missing prefix
+        is remembered and anything extending it is skipped, which is sound because what is not there
+        cannot be a symlink, and only the *shortest* is kept because a `..` makes the next prefix
+        shallower. Ten links of 1,000 components: **17.8 seconds to 0.071**.
+
+        **That bound was false too, and in the same way: it measured only missing components**
+        (round 34, F24 and F26 again). The skip fires when a component *is* missing; a target that
+        **ships the directories** is skipped nothing and every prefix is reached. 1,900 real
+        directories and one link naming the deepest cost 2.0 seconds, five cost 7.9 — against a
+        0.034-second "worst a target can write" recorded here one round earlier. Two more costs, both
+        in prefixes that exist:
+
+        - `Path(*prefix)` parses and allocates per component, so **deferring** the build was not
+          enough when every prefix reaches it. `os.lstat` on a joined string (`_as_text`) took 0.106
+          seconds over 1,903 prefixes against 0.679, and 0.072 against 0.995 on 3.12, with identical
+          answers — the reviewer's measurement. `lstat` joined `ALLOWED_OS_ATTRS` for it.
+        - Both loops walked the same prefixes and the second learned nothing. `_lexically_outside`
+          now reports how many leading prefixes it confirmed plain and `_dangling_escapes` starts
+          there. **That is also the principled form of F5's fix**: the old conflation was "declined"
+          silently becoming "inside", and an index that says *where* the first loop stopped is what
+          distinguishes them.
+
+        Measured after both: **2.0 seconds to 0.49 for one link, 7.9 to 0.87 for five**, on a tree
+        whose own walk costs 0.31. `_collapsed` still copies its stack per prefix, which is
+        quadratic; its mutation stays in the suite as **not pinned** rather than being removed,
+        because no assertion claims that cost is gone.
+
+        The test now carries **both shapes** — a target naming components that do not exist, and one
+        that ships 300 of them. **And it counts `Path` *constructions*, which is round 35's
+        correction**: counting `Path.lstat` saw a build only where `.lstat()` was called on the
+        object, so the reviewer put the per-prefix build back inside `_collapsed` and inside
+        `_as_text` and every assertion still held, at 18 times the cost. "Each of the five has a
+        mutation caught by that test alone" was therefore false in the commit that wrote it — the
+        second time this item has recorded coverage it did not have, and the reason the claim is now
+        stated as a count rather than as a property.
+
+        Counted per `_escapes` call the figures are **9 against 924 and 311**, and the 9 is constant
+        at any depth. Getting there removed the last per-prefix object churn: `_inside_root` used
+        `Path.is_relative_to`, which iterates `self.parents` and so builds a `Path` per level — 101
+        of the 110 constructions in a 100-component call. It compares component tuples now, which is
+        `_prefix_role`'s fix one level up, and nothing in either loop reaches that method at all.
+
+        The counts are taken **below the root only**, because the root's own depth is not the
+        target's doing: `root.resolve()` costs about three `lstat`s per level of wherever the
+        temporary directory sits, and a whole-walk limit failed on correct code at a root ten levels
+        deep while passing at nine (round 35, F29). A default pytest path is about five, so the
+        assertion was one directory from failing for a reason that had nothing to do with the code.
+
+    - **Three more from round 35, all recorded and two fixed.** `//<root>/real.txt` was reported as
+      escaping (F28): `Path` keeps `//` as a *distinct* anchor while Linux opens the same file
+      through either, so no prefix of the root matched and the role came back `away`. That is an
+      ordinary in-root link called an escape, and `STACK.md` §5's accepted over-report does not cover
+      it — that one is about text which genuinely leaves the tree. `_collapsed` now folds a `//`
+      anchor to `/`. A second count was false in the same shape as the first (F27): `self_check.py`
+      said the package "calls exactly two `os` members" while the paragraph admitting `lstat` sat
+      directly below it, unread by the sentence above.
+
+      **The third is not fixed and is a cost that went up** (F30). A link whose destination *exists*
+      pays for both the text check and the resolver, where before the change it paid only the
+      resolver: five links to the deepest of 1,900 directories cost 2.017 seconds against 0.735 on
+      3.14, and 2.306 against 1.219 on 3.12. It is recorded rather than removed because the worst
+      case per link **fell** — the most expensive link measured before the change was dangling at
+      about 0.8 seconds — and because the text check is what the escape-reporting rule needs. The
+      figures above cover dangling links; this one is the existing-destination case, stated here so
+      the record is not read as covering both.
+
+        **It was then too broad a second time, one round later** (F23), which is this milestone's
+        own case-versus-class lesson inside a prompt. The replacement said that where a
+        reproduction was a pytest run the finding should be settled through the ledger — and the
+        reviewer answered it by writing a scratch script that imported `tree/src` and reproduced
+        F5, F6 and F17 without pytest and without an installed package. So a pytest reproduction is
+        not unreproducible; only `pytest` itself is absent. Worse, "settle it through the ledger"
+        hands the resolution to a record the reviewed agent writes, and
+        `pr_review_verdict.py` restricts only `recorded-open` — `answered` is accepted even for a
+        confirmed security finding — so nothing mechanical would have caught it. The prompt now
+        says to reproduce the behaviour with a scratch script and to quote the refusal if that is
+        refused too, and says in as many words that a ledger entry claiming a test passes is not an
+        answer. **Both corrections came from the reviewer confirming something about its own
+        instructions**, which is the one thing in this loop neither gate can check.
+
+        **The first statement of this was itself a security finding, and it is the sharpest of the
+        thirty rounds** (F20). The fix above said the reviewer "cannot execute anything" — in the
+        prompt, in the hook and in this item — and the next round disproved it by running
+        `attack.py`, `self_check.py` and `determinism_check.py` inside the export. The permitted
+        shape is `bash-guard.sh`'s own: an existing script runs, while a flag after the interpreter
+        (`python3 -m pytest`), an environment assignment before the command, and `ln -s` are
+        refused. So the boundary is the *form* of the command and not Bash as a whole.
+
+        Overstating it switched off the execution half of an agent built to execute (H-8) — and
+        worse, it walked past R3. `recorded-open` is refused only for a finding that is `security`
+        **and** `CONFIRMED`, so a reviewer told it can never confirm anything would let a working
+        exploit be closed by recording it from round 3, which is the one rule the owner made
+        unconditional. A general claim inferred from one refused command, written into the
+        instrument that acts on it: the measurement defect of this branch arriving in the prompt
+        rather than in a test runner. The prompt now gives the measured boundary and says to try
+        the command.
+
+        **The attempt to fix it was wrong twice and is reverted rather than iterated on.** It wrote
+        the path of `$ROOT/.venv/bin/python3` into the review directory, and (a) addressed a cause
+        this session had assumed and never measured — the comment blamed "the absence of pytest" —
+        while the actual blocker is the permission layer; and (b) would have been unsound had it
+        worked, because `.venv/` is not a protected path and is git-ignored, so a planted
+        interpreter, `.pth` file or pytest plugin never appears in the diff. `async-check.sh` and
+        `scripts/check.sh` already say that in as many words, which makes this the project
+        rejecting its own idea — and the comment had called it "the same standing as `claude`
+        itself", which is false: `claude` is not inside the reviewed tree.
+
+        A fix needs **both** an interpreter from outside the repository, built from the pinned
+        requirements, **and** a permission mode that lets the review run it. Either alone is no fix,
+        and the second half is the same question as the container item.
+
 6. - [ ] **Nothing asserts that a brief's named ledger exists** (carried from M5 through M6, still
         unfixed). `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full commit before the file did.
         M6 and M7 both created the ledger first, which answers the instance and not the class: the
@@ -2262,10 +2474,215 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         (the verdict cache — F93 and the review rounds that followed it, **below in this item**, not
         in item 21 or 24, which the first version of this line named) and **decision 2** (the stale
         permission claims and the second sweep — in item 21, where the sweep it corrects lives,
-        rather than copied here; this list points, it does not duplicate). Still to come:
-        3 the lexical symlink narrowing and `STACK.md` §5, 4 measuring what the reviewer can read,
+        rather than copied here; this list points, it does not duplicate) and **decision 3** (the
+        lexical symlink narrowing and `STACK.md` §5 — below). Still to come:
+        4 measuring what the reviewer can read,
         5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
         M8's first box, 7 the CI matrix, 8 the three-state `destination` field in §7.
+
+        **Decision 3 — the link's text is judged before the destination is touched.** The review was
+        right that `STACK.md` §5's "symlinks never followed" was untrue of the code: `_escapes`
+        called `_unresolvable` first, and that calls `stat()`, which follows the whole chain — so a
+        link naming an autofs mount or a FUSE path was followed to its destination before anything
+        asked whether that destination was in scope. The owner accepted the finding **and** the
+        caveat offered with it, that the remedy is a narrowing rather than a fix. `_escapes` now
+        collapses the text lexically and answers from it when it already leaves the root; text that
+        stays inside still resolves, so an in-root component that is itself a symlink is still
+        followed. **The remainder is recorded, and a test asserts it is still there** — a test that
+        quietly grew to cover it would hide the gap §5 now states.
+
+        Measured on nine link constructions under **3.12 and 3.14**, which agree on every row, and
+        the paths `stat` was called on were recorded rather than reasoned about: for escaping text
+        the only path touched is the root, which is ours. **Not "no `stat` at all"**, which the first
+        draft of the docstring claimed and measuring disproved — `root.resolve()` stats the root on
+        3.12 and not on 3.14. A sentence saying "nothing is asked of the filesystem" beside a call
+        that asks is the H-9 shape, in the function written to end one.
+
+        **Three further defects came out of sweeping the change rather than from the review.** A
+        relative root made **every** dangling link escape, because the collapsed text stayed
+        relative while the root it was compared against was absolute: `plain -> missing.txt`
+        measured `True`, the exact false claim `_dangling_escapes`'s docstring says it avoids.
+        `cli.py` resolves the target, so no command reached it. Then the refactor that shared one
+        collapse between two consumers read the landing off the end of the prefix list, which is a
+        **different path** whenever the text ends in `..`: `sub/../..` answered `<root>/sub` —
+        inside — while the text lands two levels above the root, a *missed* escape, the direction
+        with no symptom. And the prefix list carried the anchor, which the old call site sliced off,
+        a correction at the call site for a decision taken in the function; the slice went missing
+        in the move. The second and third were both caught by a unit test written for an unrelated
+        clause, which is the argument for pinning a primitive's contract directly.
+
+        **The mutation runner was measuring the wrong tree, and this is the fourth time on this
+        branch that the defect sat in the instrument.** Every mutation of `src/secrev/` on this
+        branch copied the repository to a temporary directory and ran `.venv/bin/python3 -m pytest`
+        there — but the venv holds an **editable install**, whose import finder points at
+        `/home/naor/secrev/src`, so the copy's mutated module was never imported. The first run of
+        decision 3's suite printed a control of zero and *every* mutation uncaught, which is the
+        shape to be suspicious of: a result that flatters nothing and explains nothing. Confirmed by
+        adding a marker to a copy and printing `secrev.__file__` — a bare run imports the original,
+        a run with `PYTHONPATH=<copy>/src` imports the copy. The runner now asserts the import
+        resolves inside the copy and **discards the result otherwise** (H-1), the same rule as its
+        `!! mutation did not apply` signal. Any earlier claim on this branch that a `src/secrev/`
+        mutation was caught by that method is unsupported; decision 3's ten mutations were re-run
+        under the fixed instrument and each is caught by the test that claims it, control zero.
+
+        **Round 25 then refused the commit twice over, and both findings were mine.** `os.walk`
+        classifies each entry with `DirEntry.is_dir()`, which follows the link —
+        `followlinks=False` only stops it *descending* — so the traversal had already touched every
+        destination before `_escapes` was asked anything, and `exclusions_applied` did it a second
+        time. §5's guarantee was therefore true of the function the decision changed and false of
+        the tool. Measured: a link to a directory sits in `dirnames` while its destination exists
+        and moves to `filenames` when it is removed, so its classification *is* a fact about the
+        destination. `_scandir_walk` replaces both traversals and classifies with `lstat`.
+        `ALLOWED_OS_ATTRS` gained `scandir` for it, and `walk` is kept — `os.walk` is implemented on
+        `scandir`, so permitting the wrapper while refusing the primitive would be a rule about
+        spelling.
+
+        And the lexical answer was **not sound in the direction this ledger had called safe**. The
+        kernel applies `..` to a symlinked component's destination rather than to its name, so with
+        `d -> sub/deep/dir` and `l -> d/../../real.txt` the kernel opens and reads
+        `<root>/sub/real.txt` — inside — while the collapsed text lands above the root. Measured
+        `True`: a false `escapes_root`, a false `closure.escaping_symlink`, and a regression against
+        the resolving code the pre-check was put in front of. **The polarity is what hid it** — an
+        extra candidate is the safe direction, so nothing went red and nothing went quiet. Each
+        popped component is now `lstat`ed and crossing a link means the text declines to answer.
+
+        Three things about those two are worth keeping. **The records are identical either way**, so
+        no record-level test could see the traversal change: measured by reinstating `os.walk` and
+        finding every assertion green. What pins it is an assertion on `_scandir_walk` itself, plus
+        the one record that does differ — a symlink *named* like an excluded directory, which the
+        old traversal classified by its destination, matched against the exclusions and dropped with
+        no record at all. **I duplicated the collapse loop one edit after writing `_collapsed` to
+        prevent exactly that**, and a mutation caught the copy drifting; the symlink test now lives
+        in `_collapsed` and the callers read a flag. And **"cannot tell" counts as crossed**, which
+        a unit test asserting the opposite is what established: for text naming nothing, no resolver
+        can answer either, and the dangling path takes it.
+
+        **Round 26 then refused it again, four blocking findings, all four mine, and one of them a
+        missed escape.** `_dangling_escapes` ended by calling the lexical pre-check, so a dangling
+        target crossing a *missing* component inherited "ask the resolver" where there is no
+        resolver — `ghost -> nowhere/../../outside.txt` went from `True` to `False`, and prefixing
+        any escaping link with `nowhere/../` hid it (F5). The sentence directly above, "the dangling
+        path takes it", is what the code stopped doing. The two now share `_inside_root` and nothing
+        else, which is the narrowest thing they can share.
+
+        And the new traversal **recursed per directory level** (F6), so about a thousand one-letter
+        directories — a path well inside Linux's 4096-byte limit — exhausted CPython's recursion
+        limit, and `RecursionError`, being neither `OSError` nor `ValueError`, left `walk`, reached
+        `cli.py` and became exit 3. One directory's depth would have ended the review of every other
+        file: M3.5's C2 class, reintroduced by the traversal written to fix a different breach of
+        the same rule, and a regression against `os.walk`, iterative since 3.12. The stack is
+        explicit now. The test reads its depth from `sys.getrecursionlimit()` rather than writing a
+        number down, and had to build the tree with `os.mkdir` in a loop, because
+        `mkdir(parents=True)` recurses in pathlib and the fixture hit the limit before the code
+        under test could.
+
+        **F7's two routes and F2's remaining case are the same shape as this entry's own first
+        bound**, and both are now stated instead of bounded. `lstat` does not follow the last
+        component and does follow the earlier ones, so asking about a prefix *below* a symlink
+        reaches through it — the collapse now stops at the first crossing, which removes that route
+        and costs nothing. The over-report in the other direction is accepted, decided here under
+        the owner's standing instruction because the alternative follows more links:
+        `l -> ../alias/real.txt` with `alias` pointing back at the root is reported as escaping when
+        the kernel lands inside, since `crossed` is set only for components a parent step *removes*.
+        An extra candidate costs a paragraph and P4 resolves it; declining would send those
+        destinations back to the resolver. What would make that wrong is a target able to flood the
+        ledger with false escaping candidates cheaply enough to bury the real ones.
+
+        **Round 27 found that the pre-check itself made the call decision 3 exists to prevent**, in
+        two places, and the fix inverted where the question lives. `lstat` does not follow its *last*
+        component and does walk the earlier ones, so asking about `/net/host/x` triggers the autofs
+        mount whatever the question was: `l -> /net/host/x/../y` needs no symlinked component at all,
+        and the target controls it by appending `/x/..` to an escaping link (F8). The same loop in
+        `_dangling_escapes` did it for every prefix. And the round-26 guard was the case rather than
+        the class a third time (F7): it stopped `lstat`s made *after* a popped component was found to
+        be a link, while `out/x/../../../y` pops `x` first, so `<root>/out/x` — reached *through*
+        `out` — had already been asked about before `out` itself was looked at. The ledger claimed
+        that route was removed.
+
+        `_collapsed` is now purely lexical and asks the filesystem nothing, because deciding which
+        prefixes may be touched **needs the root and that function does not have it** — which is why
+        putting the test there could not be made sound by a further condition. The two callers share
+        `_prefix_role`, which answers `ancestor`, `inside` or `away`: the root's own parentage is
+        skipped untested (testing it would make every link under a root in a symlinked `/tmp`
+        decline, which is what `_inside_root` exists to prevent being read as a finding), paths
+        inside are `lstat`ed as they are *reached*, and a path outside the tree is **not touched at
+        all**, the answer coming from the text. That last one is the over-report accepted above,
+        now also the only thing keeping the pre-check from reaching out of the tree.
+
+        **Four of those mutations were invisible because the test recorded `stat` and not `lstat`**,
+        which is F8's own observation about the test rather than about the code: every row in it
+        pops the root or its own ancestors, so the prefix `lstat`s they triggered were all on paths
+        we may touch, and nothing watched them anyway. With `lstat` recorded too, the four — an
+        outside prefix touched by either loop, a prefix tested only when popped, and the root's own
+        ancestry tested — each fail on the row that names them. One mutation is **equivalent** under
+        the refactor rather than uncaught, and is labelled that with the argument: the `away` clause
+        answers before `_dangling_escapes` reaches its tail, and a dangling target can only land
+        outside by having an away prefix, so the tail runs only when the landing is inside, where
+        both spellings agree. `_inside_root` stays there because the function should answer for
+        itself rather than rest on that coincidence.
+
+        **Round 28 then found the over-report's own statement had gone stale twice** (F10, F11), and
+        the correction is a rule rather than a third mechanism: *any text that leaves the tree is
+        answered outside*. Two shapes reach it — `l -> ../alias/real.txt` with `alias` pointing back
+        at the root, and `l -> ../sib/../tree/x` with `sib` an ordinary directory beside the root,
+        where the text and the kernel both land inside. The earlier wording, "`crossed` is set for a
+        component a parent step removes", named a variable that round 27 deleted *and* covered only
+        the first shape, so the second arrived in review as a new breach rather than as the cost
+        already accepted. A statement of mechanism goes stale the next time the mechanism changes; a
+        statement of the rule does not — which is the whole-tree sweep rule arriving inside a
+        milestone that had just written it down and not run it on its own change.
+
+        **And the cost turns out to be forced rather than accepted**, found while writing the
+        mutation for it. The obvious refinement — skip the outside prefix without touching it, then
+        compare the landing — fixes the `sib` shape and **loses an escape**:
+        `l -> ../awaylink/../tree/x` with `awaylink` pointing **below the root's own parent** lands
+        at `<root>/x` by the text while the kernel reads a different file outside the tree, and
+        separating the two means asking whether
+        `<parent>/awaylink` is a link, which is the one thing we may not do. The test therefore pins
+        that case and not the over-report, because a test asserting only the `sib` row is satisfied
+        by the design that loses this one. The first mutation written here was wrong rather than
+        uncaught — it asked about the *prefix*, which is outside under either design — and working
+        out why is what produced the argument.
+
+        **"Anywhere outside" was wrong and the fixture written to show the escape did not escape**
+        (round 29, F17). With `awaylink` pointing at a plain sibling directory, the kernel's `..`
+        returns to `<parent>` and `tree/x` from there *is* the file inside the root — so the row
+        asserted `True`, passed, and demonstrated nothing, while the docstring beside it claimed the
+        kernel left the tree. One deeper level (`elsewhere/deep`) makes it true, and the test now
+        says so in the kernel's own terms — `read_text` and `resolve()` on both rows — rather than
+        leaving the claim to the prose. A fixture that passes for a reason other than its claim is
+        the shape this milestone has met six times; this is the first time it was in a fixture built
+        to *demonstrate* rather than to guard. §5 had three such
+        sentences and `inventory.py` four, including `_collapsed`'s summary line still describing a
+        third return value it no longer has.
+
+        **F10's sharpest half is downstream**: `closure.py` rated an escaping-link candidate `high`
+        on the words "the filesystem answered this one", and since round 27 it often has not — the
+        answer comes from the link's text, and for the two accepted shapes the kernel lands inside.
+        A confidence stated on a premise the code stopped meeting is worse than a lower one.
+
+        **F12: a docstring said `recon.json` reports unreadable directories, and nothing does.**
+        `_scandir_walk` yields nothing for such a directory, so no entry is built and `unreadable` —
+        filled from entries — cannot name it; a directory at mode 000 leaves the review without a
+        trace. The skip is pre-existing and `TASKS_M3.5.md` records it for `exclusions_applied`. The
+        claim was new, and a claim that an H-1 gap is closed is the one thing worse than the gap.
+        Carried as item 27 rather than fixed here.
+
+        **What was measured here, for F5 through F8**, since the reviewer cannot run a test and has
+        relisted them for three rounds on that basis (item 28). Each fix is pinned by a named test
+        and each is caught by a mutation that removes exactly it, run as a delta against an
+        unmutated copy that is green first: F5 by
+        `test_a_dangling_target_is_answered_from_text_on_every_interpreter`, via the `hidden` row;
+        F6 by `test_a_deep_tree_does_not_end_the_walk`, whose depth comes from
+        `sys.getrecursionlimit()`; F7 and F8 by `test_the_prefix_test_never_reaches_outside_the_tree`,
+        which records `lstat` as well as `stat` — the recorder's blind spot being how all three
+        stood while every earlier row passed. Twenty-one mutations, all caught but one labelled
+        equivalent with its argument. Both gates green throughout.
+
+        One smaller correction from the same round: `_inside_root`'s two-spelling comparison is
+        reachable only by a library caller, because `cli.py` resolves the target first, so for every
+        command the two names are the same string. The docstring had offered the macOS `/tmp` case
+        as its justification without saying that no command reaches it.
 
         **The box was ticked and the claim was "each is recorded here", with one of eight present**
         — caught by the reviewer on the commit that wrote it (F11). A ledger overstating its own
