@@ -35,6 +35,57 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         What the call does **not** license is a second one. `BRIEF_M7.md` §1 names item 36 in the
         exclusion table rather than letting it be inherited, for exactly that reason.
 
+29. - [x] **Eight rulings on the external review of PR #42** (owner decision, 2026-12-28), taken
+        after a review raised three security findings, a false `CLAUDE.md` claim, a commit-scope
+        objection, a deferral with no owner, and two decisions that had been taken in code. They are
+        recorded here as a group because they were given as one, and each **lands in** its own
+        commit on this branch. **This box records that they were decided, not that they are done** —
+        landing is tracked in item 25, where rulings 4 to 8 are still to come, and that is the
+        distinction the ledger has got wrong twice before: a box ticked with one of eight present,
+        and an obligation reading as discharged the moment it is written in the past tense. The
+        number is 29 and not 2, because 2 is live in **items 12 and 19** and in `BRIEF_M7.md`'s box
+        **E3**, and this ledger keeps numbers fixed so every such reference stays true. Cited by
+        item, not by line: the first version gave three line numbers, two of which the same edit had
+        already moved — a pointer that goes stale at the next insertion, inside the sentence
+        arguing that references must not go stale.
+
+        The standing instruction for this work was explicit — work to the end without
+        coming back, decide in the safe direction where something does not hold as described, record
+        the decision **and what would make it wrong**, and stop only for a CONFIRMED security
+        finding with no available fix.
+
+        1. **The forged cache is fixed** rather than recorded: a cache hit recomputes the decision
+           from the stored output and `commit_review.py` reports a cache-served verdict at the level
+           it reports `--no-verify`. Item 25 carries the mechanism and the KNOWN LIMIT it does not
+           close.
+        2. **`CLAUDE.md`'s `git commit` claim is corrected in its own commit**, code and prose kept
+           apart, and the mechanism sweep is **run again** because the first run missed one. Items
+           12 and 21 carry both, below this one.
+        3. **The symlink narrowing is accepted as a narrowing**: the link's text is judged lexically
+           against the root before the destination is touched. **The bound is not restated here** —
+           item 26 carries exactly which text still reaches a `stat`, and it carries it *because*
+           the first version of that entry stated a bound which was false. Repeating it under the
+           owner's name would put a retracted claim back. `STACK.md` §5's "never followed" is
+           corrected to say when a `stat` follows and why.
+        4. **The reviewer's reach outside its working directory is to be measured, not assumed**,
+           and the measurement goes in `pr_review.sh`. The container becomes an open item with a
+           milestone.
+        5. **`f2ff362`'s mixed scope is an approved exception**, not a history rewrite: it is to be
+           recorded with the owner's reasoning and with what that reasoning does not cover.
+        6. **The CI reviewer becomes M8's first box**, before any other work there, and finding 4's
+           container goes in the same box. `BRIEF_M8.md` must name both.
+        7. **`ci.yml` gains 3.13 and 3.14.** A 3.13 failure is a finding to fix, not a reason to
+           drop the version.
+        8. **`escapes_root` is D-4 and the ruling is to add a field**: §7 gains
+           `destination: inside | outside | unknown` while `escapes_root` stays as it is, `true` for
+           unknown too, so the safe direction is kept and existing consumers do not break. The PRD
+           change goes through spec-guard **in its own commit, before the code**.
+
+        **What would make ruling 8 wrong**: if any consumer ever branches on `destination` without
+        handling `unknown`, the field becomes a second place to get the same question wrong — which
+        is the objection to `escapes_root` arriving one field over. The mitigation is that
+        `escapes_root` remains the exit-bearing answer and `destination` is a reason, never a gate.
+
 ## Carried from M6, open
 
 2. - [x] **Whether `src/secrev` is held to importing no process module** (M6 item 11, which carried
@@ -541,9 +592,16 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
 12. - [ ] **M7 opens `scripts/self_check.py` in the same milestone it opens `src/secrev/`**
         (review S2), so the work being checked can change its own check, and since H-10 the only
-        remaining control is the approval `commit-review.sh` asks at every commit. Box E3 now
+        remaining **control** is `pr-reviewer`'s refusal — the staged set `commit-review.sh` prints
+        is a **record** beside it, which this file says of that notice in as many words: "Both are
+        records. Neither is a control." (This line said "the approval `commit-review.sh` asks at every
+        commit" until 2026-12-28, and the sweep that corrected eleven other places missed it —
+        a *live* claim sitting in the same file as the record of its own correction, which is why
+        the owner asked for the sweep to be run again rather than taken as done. Its replacement
+        then called the printout a control, which the reviewer caught in the same round: a weaker
+        word for the same conflation.) Box E3 now
         requires it to land **as its own commit, before any `src/` change, with the test in the same
-        commit** — ordering is what makes that approval useful, since the strengthened check is then
+        commit** — ordering is what makes that record useful, since the strengthened check is then
         in force and visible in its own diff before there is any package change for it to be
         weakened around. Not a narrower permit: M7's business in `scripts/` genuinely is that file,
         and refusing it would refuse item 2.
@@ -888,6 +946,48 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         historical records in `TASKS_M5.md`, `TASKS_M6.md`, `receipts.md` and `BRIEF_M4.md` are
         **left alone** — they record what the rule was and why, which is the third category and must
         not be "fixed".
+
+        **Run again on 2026-12-28 by owner decision, because the first run missed one**, and the one
+        it missed is in this file: item 12 said "the only remaining control is the approval
+        `commit-review.sh` asks at every commit" — a live claim sitting beside the record of its own
+        correction. The identifier search had hit it; it was read as a record because of where it
+        was. **That is the sweep's own blind spot and not a missing grep**: a ledger holds both
+        categories, so position says nothing about which one a line is, and only reading the tense
+        does. The re-run also swept the *concept* rather than the identifier — "the commit
+        checkpoint", "one dialog per commit", "only commit asks", "asks at every commit", each from
+        the root with no pathspec. **The rule applied to what survives, with no count**: a hit is
+        left alone where it is a record of what the rule was, or where its claim holds of a mechanism
+        that prints — *shows*, *saw*, *notice*, *more often than*, or a test group's name. A count
+        was written here first and was wrong, which this same ledger has already recorded twice and
+        concluded with "state the rule": it said nine, which is the figure only if the historical
+        lines in `BRIEF_M4.md` and `receipts.md` are left out, and the sentence did not say they
+        were. The name is the superseded one and the claims beside it are not — the second category,
+        true for the old reason — and renaming them would be churn against `commit-review.sh:2`,
+        which states the supersession in one place.
+
+        **One hit did not pass that rule and is corrected**: `attack.py:2715` listed the checkpoint
+        among "every decision this harness makes about a write". It asked when that was written and
+        decides nothing now, so the enumeration counted a printout among the deciders — which is the
+        shape the sweep is for, found by the reviewer **inside the entry that certified the sweep**.
+        It is named there still rather than dropped, because a hijacked interpreter suppresses the
+        record, and that is a different loss from a defeated decision.
+
+        **And the first correction of it failed the same test**, which is why the pair is worth
+        recording rather than just the fix: it dropped the commit hook from the enumeration on the
+        grounds that it "decides nothing now" and left `scope-guard.sh` inside — a hook whose own
+        header says it reports and never refuses, since H-10. A sentence about one hook's change
+        applied to the one hook the finding named. It also overstated the silence: both report, and
+        both refuse when they cannot do their job at all (H-9), which `commit-review.sh` does on an
+        index it cannot read. The docstring now names `bash_guard.py` as the one hook that refuses on
+        content, and says owning the interpreter defeats it while merely silencing the other two.
+
+        **And the correction of the correction was wrong a third time**, which is worth the line
+        because the error moved each round rather than repeating: the history it added said the old
+        wording stood "until 2026-12-28, when all three asked". `bash_guard.py` has never asked — it
+        returns 0 to permit and 2 to refuse — and the other two changed on 2026-11-29 and 2026-12-26,
+        so one sentence of history contradicted the paragraph directly above it that had just got the
+        distinction right. Three rounds on one docstring, each fixing the previous round's sentence,
+        is what a claim about *several* mechanisms costs when it is phrased as one.
 
         **That sweep missed a second category of claim entirely, and no count is given for it.**
         The owner's review of PR #42 found the first on 2026-12-28; a sweep for it found two more

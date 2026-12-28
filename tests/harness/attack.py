@@ -2712,8 +2712,24 @@ def test_no_hook_resolves_its_own_interpreter_through_path() -> None:
     Every hook resolved its interpreter with `command -v python3`, which
     searches PATH in order — and a developer PATH begins with directories the
     user owns. A test creating `~/.cargo/bin/python3` would own `bash_guard.py`,
-    the scope guard and the commit checkpoint, which is every decision this
-    harness makes about a write. `skill-activation.sh` was worse: it *preferred*
+    which is the one hook that refuses a write on its content, **and** the scope
+    guard and the commit record, which only report — and which refuse just when
+    they cannot do their job at all (H-9), as `commit-review.sh` does on an index
+    it cannot read. So owning the interpreter defeats the first and silences the
+    other two, which are different losses and are worth naming as two.
+
+    This read "`bash_guard.py`, the scope guard and the commit checkpoint, which
+    is every decision this harness makes about a write" until 2026-12-28. It was
+    written when the scope guard and the commit hook still asked — until
+    2026-11-29 and 2026-12-26 — while `bash_guard.py` refused then as it refuses
+    now, and has never asked anything.
+    The first correction dropped the commit hook on the grounds
+    that it "decides nothing now" and left the scope guard inside the
+    enumeration — which fails the same test, since H-10 made it report, and
+    overstated the commit hook's silence besides. A sentence about one hook's
+    change, applied to the one hook named in the finding.
+
+    `skill-activation.sh` was worse: it *preferred*
     `.venv/bin/python`, writable by the suite and watched by nothing, on every
     prompt.
 
