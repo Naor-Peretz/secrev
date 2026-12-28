@@ -23,9 +23,9 @@
 # Do not describe this file as hash-locked until it is.
 
 # Direct
-mypy==2.4.0
-pytest==9.1.1
-ruff==0.17.2
+mypy==2.5.0
+pytest==9.2.0
+ruff==0.17.8
 
 # Transitive, pinned so the resolution is reproducible rather than merely
 # constrained. Generated from a working environment with `pip freeze`.
@@ -36,5 +36,5 @@ mypy_extensions==1.2.0
 packaging==26.4
 pathspec==1.1.1
 pluggy==1.7.0
-Pygments==2.21.0
+Pygments==2.21.1
 typing_extensions==4.16.0
