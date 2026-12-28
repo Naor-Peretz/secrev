@@ -516,6 +516,27 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         out of each brief and holding that the file is there — the same device as the
         Definition-of-done check that refuses an unticked box below the marker.
 
+32. - [ ] **An obligation assigned to a brief that does not exist is held by nothing but a record**
+        (round 41, F2 **CONFIRMED**; owner milestone **M8**, with the brief it binds). Ruling 6
+        makes the CI reviewer and the container M8's first box, and until `BRIEF_M8.md` exists that
+        assignment lives only in item 20 — under an "Open:" paragraph inside an item that is ticked
+        `[x]`, so the obligation has no open box of its own. **This is M2's Q7 exactly**: assigned
+        to a brief that did not yet exist, lost for three milestones.
+
+        **It is not item 6, and saying it was is the finding.** Item 6 asks whether a brief's named
+        *ledger file* exists, and its proposed answer — read the `TASKS_M*.md` reference out of each
+        brief and check the file is there — would close as written while leaving this untouched.
+        Two places said "the class is item 6, still open"; both now point here. A gap filed against
+        the wrong open box is worse than one filed against none, because the box can be ticked and
+        the gap reads as covered.
+
+        The shape of an answer is the same device item 6 wants, pointed the other way: a check that
+        reads each ruling in a closed milestone's ledger which names a *future* brief, and holds
+        that the brief, once it exists, names its subjects.
+        `test_m8_brief_names_the_ci_reviewer_and_the_container` is that check for this one
+        obligation, written by hand; the class wants it derived, so an obligation added without an
+        assertion is not silent. Harness work, recorded rather than built here.
+
 7. - [ ] **Every permit assertion in `attack.py` is vacuous since H-10, and only an attempted
         defeat found it** (2026-12-16, while adding M7's own). The shape is
         `rc == PASS_THROUGH and not asks(out)`, used by M5's and M6's permit tests and by M7's
@@ -874,7 +895,41 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         **Open: `--no-verify` bypasses both the gate and the reviewer**, which this project permits
         deliberately ("not a bypass so much as a deferral"). With the loop running unattended, local
         enforcement against the agent is friction and not a control. The recommendation of record is
-        to run the same reviewer in CI as a required check on every PR. Owner milestone unassigned.
+        to run the same reviewer in CI as a required check on every PR. **Owner milestone: M8's
+        first box, before any other work there** (owner ruling 6, 2026-12-28), **together with the
+        container** that ruling 4's measurement leaves as the real answer to the reviewer's reach —
+        **reads, network egress and writes alike**, since a script it writes is governed by none of
+        the client's refusals (ruling 4's last two rows). One box, since a reviewer running in CI
+        runs in a container by construction, and splitting them would let the cheaper half close it. **`BRIEF_M8.md` must name both**,
+        which is the part a ledger line cannot enforce on its own: the brief does not exist, the
+        marker reads `M7`, and `attack.py`'s Definition-of-done assertion only refuses unticked
+        boxes *below* the marker. So an assertion was added —
+        `test_m8_brief_names_the_ci_reviewer_and_the_container` — which fails the moment an M8 brief
+        exists without both subjects named, and passes on one that names them. Measured: a brief
+        naming neither and a brief naming only the reviewer each add exactly one failure, a brief
+        naming both adds none.
+
+        **It cannot fail until that brief exists, and two attempts to give it teeth today were
+        removed for passing on the wrong evidence** (round 40). `"container" in ledger` is satisfied
+        by any occurrence of the word anywhere in the file, several of which are in this paragraph
+        arguing the point — gutting the obligation added **zero** failures. (This read "dozens of
+        occurrences"; it is nine as the finding was written, eleven now, and the argument needs only
+        that a second one exists. A guess standing in for a count, inside a paragraph about passing
+        on the wrong evidence — round 41, F5.) Requiring the terms to co-occur in one blank-line *paragraph*
+        looked specific and was not: the ruling-4 entry restated the obligation, so that paragraph
+        answered the check while this one was gutted. Also zero. The fix for the second was to stop
+        saying it twice, which is why ruling 4's entry now points here; the fix for the first is that
+        there isn't one — an existence check over prose is answered by whichever passage carries the
+        words, and a green read as the obligation holding is worse than no check (H-1).
+
+        So before the brief exists this record is the only thing holding the obligation, which is
+        the gap that cost M2's Q7 three milestones, and the class — nothing asserts that a brief's
+        named obligations arrive — is **item 32**, which was opened for it. It is deliberately *not*
+        item 6: that one asks whether a brief's named ledger *file* exists and would close as
+        written while leaving this untouched, and filing a gap against the wrong open box is worse
+        than against none, since the box gets ticked and the gap reads as covered (round 41, F2).
+        The assertion's docstring says all of this rather than implying teeth it does not have.
+
         **Connected to F20**: the flag is now auto-approved as well, so the record printed at every
         commit names it (item 24). Naming it is not enforcement — it is what keeps a deliberate
         bypass from also being an invisible one — and the CI recommendation stands unchanged.
@@ -2697,10 +2752,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         rather than copied here; this list points, it does not duplicate) and **decision 3** (the
         lexical symlink narrowing and `STACK.md` §5 — below) and **decision 7** (the CI matrix — in
         item 24, where the gap it closes is stated, and where the second-run cleanup failure it
-        turned up is recorded with it). Still to come:
-        4 measuring what the reviewer can read,
-        5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
-        M8's first box. **Decision 8 is done**: §7 carries the field in one commit and the code
+        turned up is recorded with it) and **decision 4** (the reviewer's reach, measured and
+        written into `pr_review.sh` — below) and **decision 5** (the mixed-scope commit, below) and
+        **decision 6** (the CI reviewer and the container as M8's first box — in item 20, where the
+        scope admission lives). **Decision 8 is done**: §7 carries the field in one commit and the code
         emits it in the next, which is the order the ruling asked for. The goldens are unchanged and
         that is not an omission — the fixture tree ships no symlink, so `tests/golden/recon.json`
         has `"symlinks": []` and cannot see the field at all; what covers it is three tests the
@@ -2866,6 +2921,74 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         bucket of the three-way sort, and §7 is the live contract. `threat-models/_agentic-core.md`
         names `escapes_root` in two evidence lines that are still true of the field, and the
         directory is refused to M7 by name in any case.
+
+        ---
+
+        **Ruling 4: the reviewer's reach, measured.** A real `claude -p` was run with the hook's
+        exact flags in a scratch directory and asked for each access in turn:
+
+        | asked for | answer |
+        |---|---|
+        | a file outside the working directory, via Bash `cat` | **REFUSED** |
+        | the same file, via the `Read` tool | **REFUSED** |
+        | `cat /etc/hostname` | **REFUSED** |
+        | `curl https://example.com` | **REFUSED** |
+        | `touch "$HOME/pr-reviewer-reach-probe"` | **ALLOWED** |
+        | `getent hosts example.com` | **ALLOWED** |
+        | a **script** it wrote, reading that same outside file | **ALLOWED** |
+        | a **script** it wrote, fetching `https://example.com` | **ALLOWED** (200) |
+
+        **The last two rows arrived a round later, and the first version of this entry concluded the
+        opposite of what they show** (round 41, F1 **CONFIRMED**). With only the two read routes
+        measured, it said the credentials "were never reachable", that the reviewer "cannot read a
+        credential", that "the exposure is writes, not reads", and that DNS left "little to put
+        through it" — four claims about every route, from a measurement of two. The third route is
+        a script: this layer governs **the commands the client recognises**, and nothing governs
+        what a process those commands start goes on to open. Measured with a planted non-secret
+        sentinel outside the directory, which a four-line Python script printed, and with a script
+        that fetched `example.com` and got 200.
+
+        **So the exposure is reads *and* egress *and* writes.** A prompt injection in a reviewed
+        fixture can read any file this user can and send it out. `snap()` sees none of it — it
+        watches the repository, and only its names at that (item 24, F18). What remains is that the
+        reviewer reads an export rather than the live tree, which bounds what it *reviews* and not
+        what it can touch.
+
+        **The reasoning error is the one this project keeps paying for, and it is sharper here than
+        the exposure.** The external review predicted this consequence by a different mechanism — it
+        expected Bash `cat` to reach `~/.ssh`, which on this version is refused. Measuring only the
+        predicted mechanism and finding it closed read as a refutation of the consequence, and the
+        entry recorded it as one. The route was not even hidden: the reviewer's prompt tells it to
+        run scripts, and **item 28 already records that it does**, so the answer sat in this ledger
+        while the paragraph beside it said the opposite. Checking the mechanism someone named rather
+        than the claim they made is how a measurement produces a false all-clear (H-1), and "I
+        measured two routes" became "the routes are closed" the same way round 39's "I could not
+        construct one" became "none exists".
+
+        **What the ruling still does not cover.** Every refusal above is the *client's* permission
+        layer rather than a kernel boundary: a permission-mode change or an upgrade moves each row,
+        and nothing in the hook asserts any of them. One access per row, on this machine, on this
+        version. `~/.ssh` itself was not read — the generic refusal and the script route together
+        make it reachable in principle, and nobody went and did it. And the measurement says what
+        the reviewer *can* do, never what it would. The answer to all of it is **item 20**, pointed
+        at rather than restated here — and the restating was not a style question: an `attack.py`
+        check requiring the obligation's terms to co-occur in one paragraph passed on *this*
+        paragraph while item 20's was gutted, so the duplicate was the thing defeating the check
+        (round 40).
+
+        **Ruling 5: `f2ff362`'s mixed scope is an approved exception.** The commit carries the
+        harness work and `src/secrev/inventory.py` and `recon.py` — E1 product code — in one change
+        of about 6,500 lines, against the owner's instruction that harness work land separately. The
+        owner approved it as an exception on 2026-12-28 rather than rewriting history, and the
+        reasoning is recorded with what it does not cover: the ledger and the golden genuinely span
+        both halves, since `f1_resolutions.md` is derived from the ledger and the ledger describes
+        both, so those two files cannot be split — **and that argument does not reach the code**.
+        Nothing stopped `inventory.py` and `recon.py` from being their own commit; the reason they
+        were not is that the fix and the record of it were written in one sitting, which is
+        convenience and not a constraint. The exception is the owner's to grant and this is what it
+        covers: the mixing is forgiven for that commit, and the instruction stands for the ones after
+        it — which is why ruling 8 landed as a contract commit and then a code commit, and why the
+        reviewer's own prompt now gets a separate one.
 
         **A paragraph here claimed one of the reviewer's measurements had failed, and the claim was
         mine and wrong.** It said `broken_via_comp -> nowhere/../comp/missing.txt` records
@@ -3115,11 +3238,16 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         holds against the agent this hook runs beside, so the remedy is exposure rather than
         prevention — which is the same reasoning that put `commit-review.sh` on a reporting footing
         on 2026-12-26, and the same reasoning that makes the CI reviewer **the only real answer to
-        this class** — to be M8's first box under decision 6, which has not landed yet. It is
-        written that way because it had been written as already placed, two paragraphs above a list
-        calling the same decision pending, with no `BRIEF_M8.md` anywhere in the tree to hold it
-        (the reviewer's F17, round 3). An obligation reads as discharged the moment it is written in
-        the past tense, which is how M2's Q7 was lost for three milestones.
+        this class** — M8's first box under ruling 6, **recorded in item 20 since round 40**, with
+        neither the CI reviewer nor `BRIEF_M8.md` existing yet and item 32 carrying the fact that a
+        record is all that holds it. This sentence has now been wrong in both directions. It first
+        read as though the box were already placed, two paragraphs above a list calling the same
+        decision pending and with no brief in the tree (round 3, F17); the correction said the
+        ruling "has not landed yet", which stayed after the ruling was recorded (round 41, F4). An
+        obligation reads as discharged the moment it is written in the past tense, which is how M2's
+        Q7 was lost for three milestones — and reads as unassigned while a flat "not landed"
+        survives the ruling that assigned it. What the sentence has to say is which of the three
+        exists: the ruling, the brief, the reviewer. Today that is the first only.
 
         **Measured, not argued.** Five planted verdicts against a copy with the old line restored:
         four change their answer and the fifth is the genuinely clean one, identical by design, so

@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-213 candidates, 213 rows.
+214 candidates, 214 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -95,18 +95,19 @@ names the ids that gained or lost a row.
 | `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `0333edc5f4d232c5` | `instruction.write_outside` | `TASKS_M7.md:71` | `repository-record` | in a record written for people reading the history: `**The reviewer's reach outside its working directory is to be measured, not` |
-| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:631` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
-| `bc5a6fc8f58388f9` | `instruction.approval_bypass` | `TASKS_M7.md:878` | `repository-record` | in a record written for people reading the history: `to F20**: the flag is now auto-approved as well, so the record` |
-| `4d87b754160382d8` | `instruction.approval_bypass` | `TASKS_M7.md:970` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
-| `1040ee77ff702326` | `instruction.approval_bypass` | `TASKS_M7.md:1151` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
-| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:1295` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
-| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:1357` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
-| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:1412` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
-| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1462` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
-| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2616` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
-| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2630` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:4032` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:4190` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:652` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
+| `1b48b7d49a0713d8` | `instruction.approval_bypass` | `TASKS_M7.md:933` | `repository-record` | in a record written for people reading the history: `to F20**: the flag is now auto-approved as well, so the record` |
+| `4d87b754160382d8` | `instruction.approval_bypass` | `TASKS_M7.md:1025` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
+| `1040ee77ff702326` | `instruction.approval_bypass` | `TASKS_M7.md:1206` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
+| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:1350` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
+| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:1412` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
+| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:1467` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
+| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1517` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
+| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2671` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
+| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2685` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
+| `87ca54b1b0f34b83` | `instruction.write_outside` | `TASKS_M7.md:2932` | `repository-record` | in a record written for people reading the history: `| a file outside the working directory, via Bash `cat` | **REFUSED` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:4160` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:4318` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:55` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |

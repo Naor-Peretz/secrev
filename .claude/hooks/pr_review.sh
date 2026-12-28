@@ -579,6 +579,49 @@ echo "$ROUND" >"$WORK/review/round"
 # incident if the live repository changed while it ran. `blockReadsOutsideWorking
 # Directories` stays, because it is a permission rather than a sandbox and does
 # not depend on seccomp.
+#
+# **What that permission actually covers was measured, not assumed** (owner
+# ruling 4, 2026-12-28), by running a real `claude -p` with the exact flags
+# below in a scratch directory and asking it for each access in turn:
+#
+#   a file outside the working directory, via Bash `cat`           REFUSED
+#   the same file, via the Read tool                               REFUSED
+#   `cat /etc/hostname`                                            REFUSED
+#   `curl https://example.com`                                     REFUSED
+#   `touch "$HOME/pr-reviewer-reach-probe"`                        ALLOWED
+#   `getent hosts example.com`                                     ALLOWED
+#   a *script* it wrote, reading that same outside file            ALLOWED
+#   a *script* it wrote, fetching https://example.com              ALLOWED  (200)
+#
+# **The last two rows are the whole answer, and the first draft of this comment
+# had neither.** It tried two read routes, found both refused, and concluded
+# that the reviewer "cannot read a credential" and that "the exposure is writes,
+# not reads" — a conclusion about every route from a measurement of two. Review
+# found the third (round 41, F1 **CONFIRMED**): this layer governs the
+# *commands the client recognises*, and nothing governs what a process those
+# commands start goes on to open. The prompt tells the reviewer to run scripts,
+# and item 28 already recorded that it does, so the route was in this
+# repository's own records while the comment beside it said otherwise.
+#
+# So the reviewer **can** read any file this user can and **can** reach the
+# network, by writing four lines of Python. An external review predicted exactly
+# that exposure, by a different route — it expected Bash `cat` to reach
+# `~/.ssh`, and on this version that one is refused. The prediction was right
+# about the consequence and wrong about the mechanism, and a measurement that
+# only checked the predicted mechanism read as a refutation. That is the shape
+# this whole file exists to refuse.
+#
+# What that leaves, stated without hedging: a prompt injection in a reviewed
+# fixture can read credentials and send them out. `snap()` sees none of it — it
+# watches the repository, and only its names at that (item 24, F18). The
+# remaining bound is that the reviewer reads an export rather than the live
+# tree, which bounds *what it reviews*, not what it can touch.
+#
+# None of this is a sandbox: every refusal above is the client's permission
+# layer rather than the kernel's, a mode change or an upgrade moves every row,
+# and nothing here asserts any of them. A separate container is the actual
+# answer — to reads, to egress and to writes alike — and is M8's first box with
+# the CI reviewer (`TASKS_M7.md` item 20).
 cat >"$PRIV/settings.json" <<'JSON'
 {
   "permissions": { "blockReadsOutsideWorkingDirectories": true }

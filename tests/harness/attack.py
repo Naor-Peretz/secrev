@@ -2595,6 +2595,107 @@ def test_the_marker_may_not_pass_a_brief_with_open_boxes() -> None:
         )
 
 
+def test_m8_brief_names_the_ci_reviewer_and_the_container() -> None:
+    """Owner ruling 6, 2026-12-28: the CI reviewer and the reviewer's container
+    are M8's first box, and `BRIEF_M8.md` must name both.
+
+    **A ledger line cannot hold this and the assertion above is why.** That one
+    refuses an unticked box only in a brief *below* the marker, so it says
+    nothing about a brief that does not exist yet — and an obligation recorded
+    only in a closed milestone's ledger is the failure `TASKS_M4.md`'s absence
+    records: M2's Q7 was assigned to a brief that did not yet exist and was lost
+    for three milestones.
+
+    So this springs when the brief arrives, and says in its own failure message
+    what to replace it with — the device `closure.py` and `verify.py` both used,
+    minus their absence assertion, since a brief that names both subjects should
+    pass rather than force an edit. Both subjects are required rather than one,
+    because the box is one box on purpose: a reviewer running in CI runs in a
+    container by construction, and a brief naming only the cheaper half could
+    tick it while the reach ruling 4 measured is still open — reads, network
+    egress and writes alike, since a script the reviewer writes is governed by
+    none of them.
+
+    **This cannot fail until `BRIEF_M8.md` exists, and saying so is the honest
+    form.** Two attempts to give it teeth today were measured and both passed on
+    the wrong evidence, so both were removed rather than kept:
+
+    - `"container" in ledger` — the word occurs nine times in that file, several
+      of them inside the paragraph making this very argument, and any one of the
+      others satisfies the check. Deleting the obligation outright added
+      **zero** failures. (This said "dozens", which was a guess standing in for a
+      count in a paragraph about checks that pass on the wrong evidence; the
+      argument needs only that a second occurrence exists.)
+    - the same needles required to co-occur in one blank-line *paragraph*, which
+      looked specific and was not: the ruling-4 entry restates the obligation,
+      so that paragraph satisfied the check while item 20's was gutted. Also
+      zero. An existence check over prose is answered by whichever passage
+      happens to carry the words, and the fix for *that* was to stop restating
+      the obligation in two places, not to tighten the pattern.
+
+    A check that passes on the wrong evidence is worse than none, because the
+    green is read as the obligation holding (H-1). What holds it before the
+    brief exists is the ledger record and nothing else, which is the gap this
+    project has paid for before: M2's Q7 was assigned to a brief that did not
+    yet exist and was lost for three milestones. The class — nothing asserts
+    that a brief's named obligations arrive — is **item 32**, opened for it, and
+    deliberately not item 6: that one asks whether a brief's named ledger *file*
+    exists and would close as written while leaving this untouched. A gap filed
+    against the wrong open box is worse than one filed against none, since the
+    box gets ticked and the gap reads as covered.
+
+    **And once the brief exists this check takes weak evidence too, which is
+    measured rather than left for someone to find** (round 41, F3). Seven briefs
+    were tried:
+
+        absent                                   pass
+        naming neither                           FAIL
+        naming only the reviewer                 FAIL
+        naming both                              pass
+        "the pr-reviewer container is out of
+          scope for M8"                          pass
+        a container-images overlay, with
+          pr_review.sh mentioned in passing      pass
+        the box described correctly, with
+          neither file named                     FAIL
+
+    The three the ruling cares about are right, and the last three are not: a
+    *disclaimer* passes, an unrelated use of the word passes, and a correct
+    description that happens not to name the files is refused. Tightening it
+    means deciding what an M8 brief looks like before anyone has written one,
+    and a check that refuses a legitimate brief teaches a reader to stop
+    believing it (H-9). So the limit is written down instead: this says "no M8
+    brief mentions these, go and look", and never that M8 honours the ruling.
+
+    What it also cannot check is whether the brief puts them *first*, which the
+    ruling requires too. A position in a document is not something an assertion
+    reads without parsing the brief's structure, and guessing would be the same
+    defect again. The ordering stays the owner's.
+    """
+    brief = REPO / "BRIEF_M8.md"
+    if not brief.exists():
+        # Nothing to read yet. See the docstring: this is the state in which the
+        # test asserts nothing, named rather than disguised.
+        return
+
+    text = brief.read_text(encoding="utf-8")
+    missing = [
+        subject
+        for subject, needles in (
+            ("the CI reviewer", ("pr-reviewer", "pr_review")),
+            ("the reviewer's container", ("container",)),
+        )
+        if not any(needle in text for needle in needles)
+    ]
+    assert not missing, (
+        f"BRIEF_M8.md exists but does not name {missing} — owner ruling 6 "
+        "(2026-12-28) makes the CI reviewer and the reviewer's container M8's "
+        "first box, together. Name both in the brief, then replace this check "
+        "with one asserting the box itself, the way closure.py's absence "
+        "assertion was inverted when the module arrived"
+    )
+
+
 def _fsmonitor_repo(tmp: str) -> Path:
     """A repository with `core.fsmonitor` planted in its own `.git/config`."""
     git = shutil.which("git")
