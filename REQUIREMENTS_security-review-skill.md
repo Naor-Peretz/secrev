@@ -773,11 +773,12 @@ value as `inside` would convert an admission into a clean result, which is the d
 added to make visible. And `destination` is a **reason, never a gate**: it says how the answer was
 reached, and nothing may use `unknown` to drop a candidate that `escapes_root` raised.
 
-**The field is specified here and not yet emitted.** `recon.json` ships `path`, `target` and
-`escapes_root` only; this is stated rather than left to be discovered, the standard the
-`ruleset_version` paragraph above sets — an undisclosed mismatch is the same defect as code
-contradicting the contract, read from the other side. Ruling 8 orders the contract first, so the
-sequence is deliberate; `.claude/TASKS_M7.md` item 25 tracks the code that follows.
+**The field is emitted**, as of the commit after the one that specified it — ruling 8 orders the
+contract first, so for exactly one commit this paragraph disclosed the gap instead, which is the
+standard the `ruleset_version` paragraph above sets: an undisclosed mismatch is the same defect as
+code contradicting the contract, read from the other side. `escapes_root` is **derived** from
+`destination` rather than computed beside it (`inventory._destination`), so one traversal answers
+both questions and no record can carry a pair that disagrees.
 
 ```jsonc
 // findings.json

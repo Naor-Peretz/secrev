@@ -321,6 +321,22 @@ class FileEntry:
     escapes_root: bool
     sha256: str | None
 
+    # Where a symlink points, as PRD §7 defines it: `inside`, `outside` or
+    # `unknown`; `None` for anything that is not a symlink.
+    #
+    # **`escapes_root` is derived from this, not computed beside it**
+    # (`_destination`), because two functions answering two questions about one
+    # traversal are two places to state the same thing. The boolean is exactly
+    # "not `inside`", so no record can carry a pair that disagrees.
+    #
+    # It exists because the boolean cannot say *we could not tell*: a loop, an
+    # unresolvable component and a text that leaves the tree all record `true`,
+    # and so does a destination the kernel confirmed points away. Owner
+    # decision, 2026-12-28, ruling 8; it is additive, and `escapes_root` keeps
+    # its meaning and its values, since narrowing it to "known to escape" would
+    # turn every `unknown` into a non-candidate.
+    destination: str | None = None
+
     # False when the file is there and the tool was not permitted to read it.
     #
     # Recorded rather than skipped, and rather than raised. Raising was the
@@ -958,10 +974,43 @@ def _dangling_escapes(names: tuple[Path, Path], root: Path, target: Path, skip: 
 
 
 def _escapes(root: Path, link: Path) -> bool:
-    """True when a symlink resolves outside the target root.
+    """True when a symlink does not stay inside the target root.
+
+    **Derived from `_destination`, never computed beside it.** `escapes_root`
+    and `destination` answer two questions about one traversal, and two
+    functions would be two places stating the same thing — the defect this
+    codebase keeps finding in its own prose. The boolean is exactly "not
+    `inside`", which is what PRD §7 says it is, so the pair cannot disagree
+    whatever the finer value turns out to be.
+    """
+    return _destination(root, link) != "inside"
+
+
+def _destination(root: Path, link: Path) -> str:
+    """Where a symlink points: `inside`, `outside`, or `unknown` (PRD §7).
 
     The link is never followed to read content; this only asks where it points,
     which is a property of the closure rather than of the file (P9).
+
+    **The three values are about whether the filesystem was asked and
+    answered**, not about what is true of it, and `unknown` is the one the
+    boolean alone could not say. A loop, an unresolvable component and a text
+    that leaves the tree all record `escapes_root: true` — the safe direction,
+    since it makes the link a candidate rather than a silence — and so does a
+    link the kernel confirmed points away. One boolean therefore reported a
+    measurement and an admission identically, which is H-1 inside a data field
+    (owner decision 2026-12-28, ruling 8).
+
+    `outside` is reached only through the resolver, so it needs a link whose
+    text crosses an **in-root symlinked component**: the text check declines
+    there and hands the question on, and the kernel answers. Every text-only
+    answer *that the link escapes* is `unknown` instead — `STACK.md` §5,
+    "nothing reading such a candidate may present it as a resolved fact", and §5
+    names two shapes whose text points away while the kernel lands inside.
+    **The qualifier carries weight**: a dangling link whose text never leaves
+    the root is answered from its text too and is `inside`, so the rule without
+    it contradicts the branch below, and PRD §7 records exactly that correction
+    being made to its own wording.
 
     **The text is asked first, and nothing is `stat`ed when it already
     answers.** `_unresolvable` used to run first, and it calls `stat()`, which
@@ -982,15 +1031,24 @@ def _escapes(root: Path, link: Path) -> bool:
     names = _root_names(root)
     checked: list[int] = []
     if _lexically_outside(names, root, target, checked):
-        return True
+        # Answered from the text; the filesystem was never asked. `unknown`
+        # rather than `outside` even when the text points away unmistakably —
+        # see §5 above and the two shapes it names.
+        return "unknown"
     if _unresolvable(link):
-        return True
+        return "unknown"
     if _dangling(link):
         # **A dangling target is answered from its text**, because `resolve()`
         # disagrees with itself across supported interpreters here and no
         # resolution function does better. `_dangling_escapes` carries the
         # measurement that says so.
-        return _dangling_escapes(names, root, target, checked[0] if checked else 0)
+        #
+        # Broken is not escaping, so a dangling link whose text never leaves the
+        # root is `inside` — the one place a text answer is not `unknown`, and
+        # it is not an exception to the rule above: nothing was concealed from
+        # the text, the destination simply is not there.
+        escaped = _dangling_escapes(names, root, target, checked[0] if checked else 0)
+        return "unknown" if escaped else "inside"
     try:
         resolved = target.resolve()
     except (OSError, RuntimeError):
@@ -1012,7 +1070,7 @@ def _escapes(root: Path, link: Path) -> bool:
         # resolved is recorded as leaving the tree, which makes it a question
         # rather than a silence (P9); assuming it stays inside would be a guess
         # in the direction that produces no candidate.
-        return True
+        return "unknown"
     # **The resolved path can itself be unfollowable**, and asking once about the
     # link is not enough. `ghost -> nowhere/../loop` stops the kernel at
     # `nowhere` with not-found, so the call above reads it as an ordinary
@@ -1022,21 +1080,45 @@ def _escapes(root: Path, link: Path) -> bool:
     # divergence this whole change exists to remove, surviving one indirection
     # further in. Found by review (M7 item 24, F7); asking again about the
     # destination is what makes the two interpreters agree.
+    # **This branch stops a missed escape, and the shape is `PATH_MAX`.** Each
+    # path string handed to the kernel is bounded; the *expansion* is not. A
+    # link three components long whose directories expand past 4096 bytes is
+    # followed by the kernel without complaint — so `_unresolvable(link)` and
+    # `_dangling` both say no — while `resolve()` returns one absolute string
+    # over the limit, and `stat` on that fails with `ENAMETOOLONG`. Non-strict
+    # resolution keeps the unresolved tail as text, so the result tests
+    # *inside* the root: without this branch, a link the kernel follows out of
+    # the tree is recorded `escapes_root: false` and never becomes a candidate.
+    # `test_a_resolved_path_over_path_max_is_unknown_not_inside` pins both
+    # directions.
+    #
+    # The comment here claimed for one commit that nothing could reach it: the
+    # shape its predecessor described was built and did not reproduce —
+    # `resolve()` follows a symlinked component rather than collapsing `..`
+    # lexically on 3.12 and 3.14 — and "I could not construct one" was written
+    # up as "none exists". Review found this one (M7 item 30).
     if _unresolvable(resolved):
-        return True
-    return not resolved.is_relative_to(root.resolve())
+        return "unknown"
+    # The only path to `outside`: the kernel resolved it and the answer is away.
+    return "inside" if resolved.is_relative_to(root.resolve()) else "outside"
 
 
 def _symlink_entry(root: Path, link: Path) -> FileEntry:
+    # One call, both fields: `escapes_root` is derived here rather than asked
+    # for separately, so the traversal runs once and the pair cannot disagree.
+    # Calling `_escapes` as well would resolve the same link twice — and twice
+    # is where two answers come from.
+    destination = _destination(root, link)
     return FileEntry(
         path=normalise_path(str(link.relative_to(root))),
         size=link.lstat().st_size,
         is_binary=False,
         is_symlink=True,
         symlink_target=normalise_path(str(link.readlink())),
-        escapes_root=_escapes(root, link),
+        escapes_root=destination != "inside",
         sha256=None,
         os_path=str(link.relative_to(root)),
+        destination=destination,
     )
 
 

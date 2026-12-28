@@ -1336,6 +1336,182 @@ def test_a_dangling_target_is_answered_from_text_on_every_interpreter(tmp_path: 
     assert inventory._escapes(root, root / "deep") is False
 
 
+# One row per shape of PRD §7's `destination`, and the table is the contract:
+# `(link name, link text, destination)`. Keyed on the text so a reader sees what
+# produces each value, and ordered inside | unknown | outside.
+#
+# **The boolean cannot distinguish the last two**, which is the whole point of
+# the field and was the gap in the check that preceded this test: comparing
+# `(value != "inside")` against `escapes_root` passed `cross_up` while calling it
+# `unknown`, when the kernel had in fact answered `outside` (M7 item 29, F10).
+# So each row asserts the value itself, and the derivation is asserted beside it.
+_DESTINATIONS: tuple[tuple[str, str, str], ...] = (
+    ("docs/link", "../README.md", "inside"),
+    ("comp_link", "comp", "inside"),
+    # Broken is not escaping: the destination is absent, not concealed.
+    ("plain_broken", "missing.txt", "inside"),
+    ("broken_plain_comp", "nowhere/../comp/missing.txt", "inside"),
+    # Every text-only answer *that the link escapes*, however plainly it points
+    # away (`STACK.md` §5: "nothing reading such a candidate may present it as a
+    # resolved fact"). The qualifier matters, and the two rows above are why: a
+    # dangling link is answered from its text too, and stays `inside`.
+    ("absolute", "/etc/hostname", "unknown"),
+    ("really_out", "../sib", "unknown"),
+    # §5's forced over-report: the text points away, the kernel lands inside.
+    ("sib_shape", "../sib/../{root}/README.md", "unknown"),
+    # *Never leaves*, not *lands inside* — this one lands inside and still
+    # escapes, because the text left the tree on the way (round 38, F9).
+    ("lands_inside_but_leaves", "../sib/../{root}/missing.txt", "unknown"),
+    # Dangling *through a symlinked component*: the text cannot say where it goes.
+    ("broken_symlinked_comp", "nowhere/../comp_link/missing.txt", "unknown"),
+    ("loop", "loop", "unknown"),
+    # The only route to `outside` is the resolver, so it needs an in-root
+    # symlinked component: the text check declines there and the kernel answers.
+    # Without these two rows `outside` would be a value nothing produces.
+    ("through", "away/x", "outside"),
+    ("cross_up", "comp_link/../../outside.txt", "outside"),
+)
+
+
+def test_destination_names_how_the_answer_was_reached(tmp_path: Path) -> None:
+    """PRD §7's three-valued `destination`, one row per shape (ruling 8).
+
+    `escapes_root` is asserted to be exactly `destination != "inside"` for every
+    row, because the record carries both and the contract says one is derived
+    from the other. Two functions computing them separately would be two places
+    stating the same thing, so a disagreement here means they have come apart.
+    """
+    root = tmp_path / "tree"
+    (root / "docs").mkdir(parents=True)
+    (root / "comp").mkdir()
+    (root / "README.md").write_text("x\n", encoding="utf-8")
+    (tmp_path / "sib").mkdir()
+    (tmp_path / "outside.txt").write_text("x\n", encoding="utf-8")
+    outside = tmp_path / "outsidedir"
+    outside.mkdir()
+    (outside / "x").write_text("x\n", encoding="utf-8")
+    try:
+        (root / "comp_link").symlink_to("comp")
+        (root / "away").symlink_to(outside)
+        for name, text, _ in _DESTINATIONS:
+            if name == "comp_link":
+                continue
+            (root / name).symlink_to(text.format(root=root.name))
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+
+    for name, text, expected in _DESTINATIONS:
+        link = root / name
+        assert inventory._destination(root, link) == expected, (name, text)
+        # The derivation, asserted rather than assumed.
+        assert inventory._escapes(root, link) is (expected != "inside"), name
+
+    # And the record carries what the function said, for every symlink the walk
+    # produced — the entry builder resolves once and fills both fields from it.
+    by_path = {entry.path: entry for entry in inventory.walk(root)}
+    for name, _, expected in _DESTINATIONS:
+        entry = by_path[name]
+        assert entry.destination == expected, name
+        assert entry.escapes_root is (expected != "inside"), name
+    # A plain file has no destination at all: `None` says "not a symlink", which
+    # is not one of the three values and must not be confused with `unknown`.
+    assert by_path["README.md"].destination is None
+
+
+def test_a_resolved_path_over_path_max_is_unknown_not_inside(tmp_path: Path) -> None:
+    """A link the kernel follows happily, whose *resolved* path is too long to
+    `stat` — and without the branch that catches it, an escape goes unrecorded.
+
+    **`PATH_MAX` bounds each string handed to the kernel, not the expansion.**
+    `d1` and `d2` are in-root links to directories 18 and 6 components deep,
+    each component 200 bytes, so `out_deep -> d1/d2/e/x` is seven bytes of text
+    that resolves to about 4,850. The kernel follows it without complaint —
+    `_unresolvable(link)` and `_dangling` both say no — and then `resolve()`
+    returns the whole string, which `stat` refuses with `ENAMETOOLONG`.
+
+    The second link is the reason this matters rather than a curiosity. `e`
+    points out of the tree, so the kernel reaches a file outside it; non-strict
+    resolution keeps the unresolved tail as text, so the returned path tests
+    `is_relative_to(root)`. With the destination check removed, that link is
+    recorded `inside` / `escapes_root: false` and never becomes a candidate —
+    a link leaving the tree, silently, which is the one thing `STACK.md` §5
+    makes unconditional.
+
+    **Built with `dir_fd` throughout, including the cleanup**, because every
+    absolute path in this tree is longer than the limit: the components are
+    short and only the whole is not, so each step is given a directory
+    descriptor and a single name. Cleaned up for `_remove_deep`'s reason — a
+    tree left behind breaks a *later* run — and removable here only by the same
+    technique.
+
+    Found by review after the comment on that branch had claimed nothing could
+    reach it (M7 item 30). The claim came from one machine's failure to build a
+    shape, written up as none existing.
+    """
+    segment = "a" * 200
+    root = tmp_path / "tree"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x").write_text("x\n", encoding="utf-8")
+
+    def descend(fd: int, depth: int) -> list[int]:
+        """Make `depth` nested directories, returning the descriptor of each."""
+        opened = [fd]
+        for _ in range(depth):
+            os.mkdir(segment, dir_fd=opened[-1])
+            opened.append(os.open(segment, os.O_RDONLY, dir_fd=opened[-1]))
+        return opened
+
+    opened: list[int] = []
+    try:
+        opened.append(os.open(root, os.O_RDONLY))
+        try:
+            os.symlink("/".join([segment] * 18), "d1", dir_fd=opened[0])
+        except OSError:  # pragma: no cover - filesystem-dependent
+            pytest.skip("filesystem does not support symlinks")
+        opened += descend(opened[0], 18)[1:]
+        os.symlink("/".join([segment] * 6), "d2", dir_fd=opened[-1])
+        opened += descend(opened[-1], 6)[1:]
+        deepest = opened[-1]
+        os.close(os.open("f", os.O_CREAT | os.O_WRONLY, dir_fd=deepest))
+        os.symlink(str(outside), "e", dir_fd=deepest)
+        (root / "in_deep").symlink_to("d1/d2/f")
+        (root / "out_deep").symlink_to("d1/d2/e/x")
+
+        for name in ("in_deep", "out_deep"):
+            link = root / name
+            # The early checks do not fire: the kernel follows this link.
+            assert inventory._unresolvable(link) is False, name
+            assert inventory._dangling(link) is False, name
+            resolved = link.resolve()
+            assert len(str(resolved)) > 4096, name
+            # And the resolved path tests *inside* the root, which is what makes
+            # the destination check load-bearing rather than belt-and-braces.
+            assert resolved.is_relative_to(root.resolve()), name
+            assert inventory._destination(root, link) == "unknown", name
+            assert inventory._escapes(root, link) is True, name
+    finally:
+        # Unwound from the bottom up, each step by descriptor and bare name.
+        # Whatever is in a directory is removed rather than named: `d2` is a
+        # symlink in the eighteenth of them, and a cleanup listing the leaves it
+        # expected left that one behind and failed on a non-empty directory.
+        # `scandir` rather than `listdir`, and not for style: PTH208 asks for
+        # `Path.iterdir()`, which cannot be used here at all — the argument is a
+        # descriptor rather than a path, and every absolute path in this tree is
+        # past the limit, which is the whole subject of the test. `scandir`
+        # takes the descriptor and needs no suppression.
+        for index in range(len(opened) - 1, -1, -1):
+            with os.scandir(opened[index]) as entries:
+                leaves = [entry.name for entry in entries if entry.name != segment]
+            for leaf in leaves:
+                os.unlink(leaf, dir_fd=opened[index])
+            os.close(opened[index])
+            if index:
+                os.rmdir(segment, dir_fd=opened[index - 1])
+    assert list(root.iterdir()) == [], "the deep tree must not outlive this test"
+
+
 def test_a_deep_tree_does_not_end_the_walk(tmp_path: Path) -> None:
     """M3.5 C2's class again, reintroduced by the traversal written to fix a
     different breach of the same rule and caught in review (round 26, F6).

@@ -325,9 +325,28 @@ jobs:
           from secrev import inventory
 
           for entry in inventory.walk(Path("tests/fixtures")):
+              # `destination` as well as the boolean it is derived from, and
+              # the two are not redundant across platforms: `unknown` and
+              # `outside` both give `escapes_root: true`, so one platform
+              # resolving a link the other could not is invisible to the
+              # boolean alone. This is the field whose history is interpreters
+              # and kernels disagreeing about resolution — a 40-hop chain on
+              # Linux is 32 on macOS (`TASKS_M7.md`, F83) — which makes it the
+              # last field that should be fingerprinted by proxy.
+              #
+              # **It compares nothing today, and that is stated rather than
+              # implied**: `tests/fixtures` holds no symlink at all, so this
+              # loop prints `-` for every entry and the local determinism stage
+              # and `tests/golden/recon.json` are blind to the field for the
+              # same reason. The line is here because it is right the moment a
+              # symlink fixture exists, and because adding one changes four
+              # goldens and the NFR-3 fixture tree — which is a commit of its
+              # own — `TASKS_M7.md` item 31, owner milestone M8 — not a thing to
+              # slip in beside a field addition (D-4).
               print(
                   f"{entry.sha256 or '-'}  {entry.path}  {entry.size}  "
-                  f"{int(entry.is_binary)}{int(entry.is_symlink)}{int(entry.escapes_root)}"
+                  f"{int(entry.is_binary)}{int(entry.is_symlink)}{int(entry.escapes_root)}  "
+                  f"{entry.destination or '-'}"
               )
           PY
             fi

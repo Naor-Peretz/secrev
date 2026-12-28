@@ -28,7 +28,8 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         since 29 November, and reverting would put that back: the project would hold a check that
         reads as "the suite can fail" while defeating nothing, which is the H-1 collapse the whole
         harness exists to refuse. The scope objection was real and is answered by the record rather
-        than by the revert — item 30 states the reasons, states what would make the call wrong, and
+        than by the revert — M6's item 30 states the reasons, states what would make the call wrong,
+        and
         names the revert. A decision defended only by its own reasons cannot be reviewed; one with
         its reversal written beside it can.
 
@@ -458,6 +459,54 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         A fix needs **both** an interpreter from outside the repository, built from the pinned
         requirements, **and** a permission mode that lets the review run it. Either alone is no fix,
         and the second half is the same question as the container item.
+
+30. - [x] **`if _unresolvable(resolved)` was labelled "never observed firing", and review found the
+        shape** (round 39, F1 **CONFIRMED**). The claim was mine, in the branch's own comment and in
+        this ledger, and it came from one machine failing to build a trigger written up as none
+        existing. The answer is **`PATH_MAX`**, which bounds each string handed to the kernel and
+        **not** the expansion: with `d1` and `d2` in-root links to directories 18 and 6 components
+        deep at 200 bytes each, `out_deep -> d1/d2/e/x` is seven bytes of text that the kernel
+        follows without complaint — so `_unresolvable(link)` and `_dangling` both say no — while
+        `resolve()` returns 4,849 bytes and `stat` refuses it with `ENAMETOOLONG`. Measured on 3.12
+        and 3.14, identical.
+
+        **And the branch stops a missed escape, which is why this was blocking rather than a stale
+        comment.** `e` points out of the tree, so the kernel reaches a file outside it, and
+        non-strict resolution keeps the unresolved tail as text — so the returned path tests
+        `is_relative_to(root)`. Remove the branch and that link records `escapes_root: false`: a
+        link leaving the tree, silently, which is the one thing `STACK.md` §5 makes unconditional
+        and which E1 spent a milestone closing elsewhere. Now pinned by
+        `test_a_resolved_path_over_path_max_is_unknown_not_inside`, which asserts both directions —
+        that the early checks do not fire, and that the resolved path tests inside — and the
+        mutation it was invisible to now adds exactly one failure.
+
+        **The reasoning error is the reusable part.** "I could not construct one" and "none exists"
+        are the two states H-1 is about, and the ledger had written the first as the second while
+        *also* saying that failing to find one would make the branch dead code to delete — which
+        pointed the next reader at removing a live defence. The safe-direction decision to keep it
+        was right and the argument for it was wrong: it rested on the field's history rather than on
+        a shape, and a defence kept for a reason nobody can check is one review away from being
+        deleted for a reason nobody can check either.
+
+31. - [ ] **The fixture tree has no symlink, so three mechanisms are blind to `destination`** (round
+        38; owner milestone **M8**). `tests/fixtures` contains no symlink at all — which is why
+        `tests/golden/recon.json` has `"symlinks": []` — so the golden, the local determinism stage
+        and `ci.yml`'s cross-platform fingerprint all pass over the field without seeing it.
+        Measured: deleting `destination` from `recon.py` outright left all 870 tests green,
+        byte-for-byte golden comparison included.
+
+        What covers the field today is two tests on constructed trees, which is coverage of the code
+        and **not** of the artifact across two platforms — and the platform half is the one that
+        matters here, since `unknown` and `outside` both give `escapes_root: true`, so one platform
+        resolving a link the other could not is invisible to the boolean. A 40-hop chain on Linux is
+        32 on macOS (F83), so this is not hypothetical.
+
+        **Not done here, deliberately**: adding a symlink fixture changes `recon.json`,
+        `hits.jsonl`, `closure.json` and the NFR-3 fixture tree, and the fixture tree is the one
+        thing D-4 says must not be got wrong late. Slipping it in beside a field addition is how a
+        determinism fixture set changes without anyone deciding to. The fingerprint already carries
+        the field and the comment beside it says it compares nothing yet, so the only thing missing
+        is the fixture and the four goldens that follow it.
 
 6. - [ ] **Nothing asserts that a brief's named ledger exists** (carried from M5 through M6, still
         unfixed). `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full commit before the file did.
@@ -2651,9 +2700,13 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         turned up is recorded with it). Still to come:
         4 measuring what the reviewer can read,
         5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
-        M8's first box. **Decision 8 is part-landed**: §7 carries the field, the code that emits it
-        does not exist yet, and the ruling orders the contract first — so this line stays until the
-        code and the goldens follow, which is the staging and not a gap.
+        M8's first box. **Decision 8 is done**: §7 carries the field in one commit and the code
+        emits it in the next, which is the order the ruling asked for. The goldens are unchanged and
+        that is not an omission — the fixture tree ships no symlink, so `tests/golden/recon.json`
+        has `"symlinks": []` and cannot see the field at all; what covers it is three tests the
+        mutations and the review asked for, named in the ruling-8 entry below. **That the goldens
+        still cannot see it is item 31**, with its own box and owner milestone, because this item
+        closes on the rulings being recorded and would otherwise tick with the gap open.
 
         **Ruling 8 left one mapping undecided and `STACK.md` §5 closed it, which is raised here
         rather than resolved quietly.** The ruling fixed the three values and did not say where an
@@ -2721,9 +2774,13 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
         **The limit is worth naming — this verifies `escapes_root`, not `destination`.** The comparison
         is `(value != "inside") == escapes_root`, which cannot tell `outside` from `unknown`, and
-        `cross_up` passed it while being wrong for exactly that reason. Nothing emits `destination`
-        yet, so nothing can be compared against it, and **the first thing the eventual test must do is
-        distinguish the two values this check cannot.**
+        `cross_up` passed it while being wrong for exactly that reason. **At the contract commit
+        nothing emitted `destination`**, so nothing could be compared against it, and the first
+        thing the test had to do was distinguish the two values this check cannot — which
+        `test_destination_names_how_the_answer_was_reached` does, row by row, in the commit after.
+        (Three sentences here read as though the field still did not exist for one round after it
+        did, which is the tense this entry has to keep straight: the paragraphs above are about the
+        contract commit and the ones below are about the code.)
 
         **§7 is the specification; the predictor was a scratch check and is not kept.** An earlier
         version of this paragraph called it "the specification the code will be written against",
@@ -2751,10 +2808,64 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
         The `escapes_root` column is measured on 3.12 and 3.14, every row, identical on both, with
         the table itself as the expectation so a wrong row is a failure rather than a reading. The
-        `destination` column is read off §7 and is **not** measured, because nothing emits it — that
-        is the whole of what the next commit has to establish. No count is given for the rows: a
+        `destination` column was read off §7 and **not** measured when the table was written, since
+        nothing emitted the field then; that is what the next commit established, and the table is
+        now the expectation of a test rather than a reading. No count is given for the rows: a
         count is a second place to state what the table already says, and this ledger has had one
         wrong twice in this branch.
+
+        **The field is emitted as of the commit after the contract one, and the golden could not
+        have told anyone.** `inventory._destination` returns the three values and `escapes_root` is
+        derived from it rather than computed beside it — one traversal answering two questions, so
+        no record can carry a pair that disagrees — and `recon.json` carries the field.
+
+        Eleven mutations were run against an unmutated copy, green first. **Ten were caught at
+        once, and the two below are what the run was for** — one a gap in the test, one a false
+        claim in a comment that only review could close. (This said "two of the ten were gaps" and
+        described one of them: the second bullet is the *eleventh* mutation, not one of the ten, and
+        a sentence promising two items above a list of two mismatched halves is the kind of count
+        this ledger keeps getting wrong. The rule is the one below the table — state it once.)
+
+        - **Nothing covered the artifact.** `tests/golden/recon.json` has `"symlinks": []`, because
+          the fixture tree ships no symlink — so deleting the field from `recon.py` outright left
+          all 870 tests green, the byte-for-byte golden comparison included. A golden over a tree
+          without the thing is not coverage of the thing, which is this project's own
+          "tests that cannot fail" class arriving in a golden rather than in an assertion.
+          `test_recon_json_carries_the_destination_of_every_symlink` closes it, and the mutation now
+          adds exactly one failure.
+        - **`if _unresolvable(resolved)` looked unreachable, and was not.** Making it answer
+          `outside` instead of `unknown` added **zero** failures, and the shape I built to explain
+          that — `divergent -> out/../x`, with `out -> ../outside`, `<parent>/x` real and `<root>/x`
+          a loop — did not reproduce: `resolve()` follows the symlinked component rather than
+          collapsing `..` lexically on 3.12 and 3.14, so the kernel and the resolver agree. I kept
+          the branch in the safe direction and labelled it "never observed firing", with a note that
+          failing to find a trigger would make it dead code to delete.
+
+          **Review found the trigger, and the branch stops a missed escape.** It is `PATH_MAX`, and
+          the full measurement is **item 30**. The decision to keep it was right and its stated
+          reason was wrong, which is the part worth carrying: the argument rested on the field's
+          history instead of on a shape, so the entry simultaneously defended the branch and told
+          the next reader how to justify deleting it.
+
+        **The sweep for the new field's name found one more, and it is a gap rather than a false
+        claim.** `ci.yml`'s cross-platform fingerprint hashed `escapes_root` and not `destination`,
+        and the two are not redundant *across platforms*: `unknown` and `outside` both give `true`,
+        so one platform resolving a link the other could not would have been invisible to the
+        boolean — on the one field whose history is kernels and interpreters disagreeing about
+        resolution, with a 40-hop chain on Linux being 32 on macOS already recorded (F83). The
+        fingerprint now carries it.
+
+        **And it compares nothing today**, because `tests/fixtures` holds no symlink at all. That
+        blinds the fingerprint, the local determinism stage and the golden by one cause, which is
+        **item 31** with its own box and owner milestone **M8** — carried there rather than in a
+        sentence here, since this item's closing condition is only that the eight rulings are
+        recorded and it could be ticked with the fixture still missing (round 39, F2).
+
+        **`BRIEF_M1.md:70` shows the symlink entry without the field and is deliberately left
+        alone** — a closed brief records what that milestone delivered, which is the *historical*
+        bucket of the three-way sort, and §7 is the live contract. `threat-models/_agentic-core.md`
+        names `escapes_root` in two evidence lines that are still true of the field, and the
+        directory is refused to M7 by name in any case.
 
         **A paragraph here claimed one of the reviewer's measurements had failed, and the claim was
         mine and wrong.** It said `broken_via_comp -> nowhere/../comp/missing.txt` records

@@ -394,7 +394,11 @@ unachievable without fixing the following explicitly:
   code. The remainder is recorded in `TASKS_M7.md` and not described as closed.
 
   In the other direction the text **over-reports, and the rule is simply that any text leaving the
-  tree is answered *outside*.** Two shapes reach it and neither is a resolved fact:
+  tree is answered as escaping.** *Escaping*, not `outside`: since PRD §7 gained `destination` these
+  shapes record `escapes_root: true` with `destination: unknown`, and the paragraph below is where
+  that word comes from — the filesystem was never asked, so there is no resolved fact to report.
+  This read "answered *outside*" for one commit, which was the boolean's direction wearing the name
+  of a field value it never takes. Two shapes reach it and neither is a resolved fact:
   `l -> ../alias/real.txt`, where `alias` points back at the root, and `l -> ../sib/../tree/x`,
   where `sib` is an ordinary directory beside the root and both the text and the kernel land inside.
   Earlier wordings here described the *mechanism* instead — "each popped component is `lstat`ed" —

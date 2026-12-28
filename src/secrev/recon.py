@@ -948,6 +948,11 @@ def recon(
                     "path": item.path,
                     "target": item.symlink_target,
                     "escapes_root": item.escapes_root,
+                    # PRD §7: `inside` | `outside` | `unknown`. A reason, never
+                    # a gate — nothing may use `unknown` to drop a candidate
+                    # that `escapes_root` raised (owner decision 2026-12-28,
+                    # ruling 8).
+                    "destination": item.destination,
                 }
                 for item in sorted(entries, key=lambda item: item.path)
                 if item.is_symlink

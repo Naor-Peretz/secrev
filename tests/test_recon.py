@@ -252,6 +252,56 @@ def test_a_file_over_the_size_bound_is_listed_as_too_large(tmp_path: Path) -> No
     assert result.inventory["by_language"] == {"python": 1}
 
 
+def test_recon_json_carries_the_destination_of_every_symlink(tmp_path: Path) -> None:
+    """PRD §7's `destination`, in the artifact rather than only in the walk
+    (owner decision 2026-12-28, ruling 8).
+
+    **The golden cannot cover this and a mutation is how that was found.** The
+    fixture tree ships no symlink, so `symlinks` is `[]` in `tests/golden/
+    recon.json` — dropping the field from `recon.py` altogether left all 870
+    tests green, including the byte-for-byte golden comparison. A golden over a
+    tree without the thing is not coverage of the thing.
+
+    The three values are asserted together, because the pair `escapes_root:
+    true` / `destination: unknown` is the whole reason the field exists: a
+    boolean cannot say *we could not tell*, so a measurement and an admission
+    looked identical. `escapes_root` is checked beside each one, since §7 says
+    it is exactly `destination != "inside"` and nothing else here would notice
+    the two coming apart inside the artifact.
+    """
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "real.txt").write_text("x\n", encoding="utf-8")
+    (target / "comp").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "f.txt").write_text("x\n", encoding="utf-8")
+    try:
+        (target / "stays").symlink_to("real.txt")
+        (target / "comp_link").symlink_to("comp")
+        # Resolved by the kernel, and the answer is away: `outside`.
+        (target / "resolved_away").symlink_to("comp_link/../../outside/f.txt")
+        # Answered from the text, so no resolved fact to report: `unknown`.
+        (target / "text_only").symlink_to("/etc/hostname")
+        (target / "loop").symlink_to("loop")
+    except OSError:  # pragma: no cover - filesystem-dependent
+        pytest.skip("filesystem does not support symlinks")
+
+    document = json.loads(to_json(recon(target)))
+    by_path = {entry["path"]: entry for entry in document["inventory"]["symlinks"]}
+    expected = {
+        "stays": "inside",
+        "comp_link": "inside",
+        "resolved_away": "outside",
+        "text_only": "unknown",
+        "loop": "unknown",
+    }
+    assert set(by_path) == set(expected)
+    for path, destination in expected.items():
+        assert by_path[path]["destination"] == destination, path
+        assert by_path[path]["escapes_root"] is (destination != "inside"), path
+
+
 # --- M3.5 D1: the tool reads nothing outside the target it was pointed at --
 #
 # `inventory.walk` has never followed a symlink. `recon.py` reaches for four
