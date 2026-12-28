@@ -621,7 +621,8 @@ echo "$ROUND" >"$WORK/review/round"
 # layer rather than the kernel's, a mode change or an upgrade moves every row,
 # and nothing here asserts any of them. A separate container is the actual
 # answer — to reads, to egress and to writes alike — and is M8's first box with
-# the CI reviewer (`TASKS_M7.md` item 20).
+# the CI reviewer. The open box is `TASKS_M7.md` **item 33**; item 20 holds the
+# record of that assignment and is ticked, so it is not where open work is found.
 cat >"$PRIV/settings.json" <<'JSON'
 {
   "permissions": { "blockReadsOutsideWorkingDirectories": true }

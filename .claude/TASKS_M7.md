@@ -41,9 +41,12 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         objection, a deferral with no owner, and two decisions that had been taken in code. They are
         recorded here as a group because they were given as one, and each **lands in** its own
         commit on this branch. **This box records that they were decided, not that they are done** —
-        landing is tracked in item 25, which names which have landed, and that is the
-        distinction the ledger has got wrong twice before: a box ticked with one of eight present,
-        and an obligation reading as discharged the moment it is written in the past tense. The
+        landing is tracked in item 25, which names where each one landed and is **now ticked, for
+        the recording only**: the work four of them assign stays open in items 26, 31, 32 and 33.
+        That is the distinction the ledger has got wrong three times: a box ticked with one of eight
+        present, an obligation reading as discharged the moment it is written in the past tense, and
+        item 25's own closing paragraph sending a reader to a ticked box and to one that did not
+        exist (round 42, F1). The
         number is 29 and not 2, because 2 is live in **items 12 and 19** and in `BRIEF_M7.md`'s box
         **E3**, and this ledger keeps numbers fixed so every such reference stays true. Cited by
         item, not by line: the first version gave three line numbers, two of which the same edit had
@@ -69,7 +72,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
            owner's name would put a retracted claim back. `STACK.md` §5's "never followed" is
            corrected to say when a `stat` follows and why.
         4. **The reviewer's reach outside its working directory is to be measured, not assumed**,
-           and the measurement goes in `pr_review.sh`. The container becomes an open item with a
+           and the measurement goes in `pr_review.sh`. The container becomes **item 33**, with a
            milestone.
         5. **`f2ff362`'s mixed scope is an approved exception**, not a history rewrite: it is to be
            recorded with the owner's reasoning and with what that reasoning does not cover.
@@ -458,7 +461,79 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
         A fix needs **both** an interpreter from outside the repository, built from the pinned
         requirements, **and** a permission mode that lets the review run it. Either alone is no fix,
-        and the second half is the same question as the container item.
+        and the second half is the same question as **item 33**, the container.
+
+34. - [ ] **Three review findings were carried to M8 with item 25 as their only home, and ticking it
+        left them in a closed box** (round 42, F2 **CONFIRMED**). Each was correctly recorded with an
+        owner and with "`BRIEF_M8.md` must name it", which is the form F19 taught this ledger — and
+        all three are *inside* item 25, so the tick that closed the recording closed the only place
+        they live. The details stay where they are, under their findings in item 25; this box is
+        what keeps them reachable.
+
+        - **F19's remainder**: an argument after a redirect target — `git commit > /tmp/o -am x` puts
+          the `-am x` in a later segment — is not placed, because doing so needs to know *which*
+          operator ended each segment and `segments()` drops operators by design. The fix belongs
+          beside that function in `bash_guard.py`, where one definition serves both callers; a
+          second lexer in `commit_review.py` is how two come to disagree.
+        - **F29**: the swallowed-test detector sees only a test that *has* a docstring, and 41 of
+          235 do not. Closing it means requiring one on every `test_` function — 41 additions, which
+          are their own change.
+        - **F30**: on the fresh path a carried finding keeps its grammar line and loses its report,
+          as the cache path did before F25. The hazard recorded with it is that appending the
+          previous round into `$VERDICT` puts that round's `FINDING` lines at column 0 inside the
+          *cached* output, where a later recomputation reads them as this tree's own.
+
+        **This is F1's defect one level down, and the ledger walked into it twice in one commit.**
+        F1 was rulings pointed at a ticked box; F2 is review findings in the same position, caught
+        after the fix for F1 had been written. `commit_review.py` and `attack.py` both send a reader
+        to item 25 for this work. Item 32 does not cover it: its shape reads each *ruling* that names
+        a future brief, and these are findings. Nor does
+        `test_m8_brief_names_the_ci_reviewer_and_the_container`, which checks two subjects and would
+        pass an M8 brief omitting all three — the limit its own docstring states, meeting the case it
+        was written against.
+
+        An item whose contents carry obligations cannot be ticked on the strength of its own closing
+        argument; the obligations need boxes first. That is the rule this pair of findings establishes,
+        and it is why items 33 and 34 exist rather than a sentence in item 25 saying they would be
+        fine.
+
+        **Nothing asserts that rule, and it is recorded that way rather than answered now.** The shape
+        would be a check over each ticked item's body for work assigned to a future milestone and not
+        also named in an unticked one. It is not built here for the reason two attempts in round 40
+        and one in round 42 all failed: locating "work assigned to a future milestone" in prose is a
+        phrasing allowlist, and a green from one reads as the obligations being reachable. What
+        distinguishes a *record* of a fixed finding from a live obligation is the tense of a sentence,
+        which no shape in the document carries — the same limit `TASKS_M6.md` item 25 hit on AC-11.
+        A pointer into a ticked item is therefore correct when it cites a record (three cite item 25
+        for F93, which is fixed) and wrong when it cites an obligation, and only a reader can tell
+        which. The sweep that found all of them is `git grep -n "item 25"` from the root, no pathspec.
+
+33. - [ ] **The reviewer can read any file this user can, reach the network, and write outside the
+        repository, and until round 42 no box said so** (ruling 4's measurement, 2026-12-28; owner
+        milestone **M8**, the same box as the CI reviewer). Measured rather than argued, with a real
+        `claude -p` on the hook's exact flags: `cat` and the `Read` tool are both refused outside the
+        working directory, `curl` is refused — and a four-line Python script the reviewer writes
+        **printed a planted sentinel outside the directory and fetched `example.com` for a 200**. The
+        client governs the commands it recognises; nothing governs what a process those commands
+        start goes on to open. So a prompt injection in a reviewed fixture can read a credential and
+        send it out. `snap()` sees none of it: it watches the repository, and only its names (item
+        24, F18). The one real bound is that the reviewer reads an export rather than the live tree,
+        which bounds what it *reviews* and not what it can touch.
+
+        **The gap this item closes is bookkeeping, and it is the one the ledger keeps re-teaching**
+        (round 42, F1 **CONFIRMED**). Ruling 4's own entry said "the container becomes an open item
+        with a milestone" and no such item was ever opened; item 25's closing paragraph then sent a
+        reader to items 20, 31 and 32 for it, of which 20 is ticked and 31 is ruling 8's symlink
+        fixture. An exposure described in three ticked items and promised a box in a fourth is
+        exactly the "lost inside a ticked item" failure that paragraph was written to warn about —
+        written while doing it. **Item 32 is not a substitute**: that one is the *assignment*
+        mechanism, that nothing asserts an obligation reaches a brief that does not exist. This is
+        the exposure standing until it does, and they are deliberately two items rather than one
+        restated twice, since restating is what defeated round 40's assertion.
+
+        The answer is a separate container, which is M8's first box with the CI reviewer (item 20's
+        record, item 32's open box). Not fixed here: a container is infrastructure, M7 writes gates,
+        and the reviewer is already outside M7's scope by owner admission.
 
 30. - [x] **`if _unresolvable(resolved)` was labelled "never observed firing", and review found the
         shape** (round 39, F1 **CONFIRMED**). The claim was mine, in the branch's own comment and in
@@ -2741,11 +2816,40 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         concerns, and three review rounds is the measurement behind that sentence rather than a
         preference.
 
-25. - [ ] **An external review of PR #42, and eight owner decisions on it** (2026-12-28). The review
+25. - [x] **An external review of PR #42, and eight owner decisions on it** (2026-12-28). The review
         read the branch at `f2ff362` and raised three security findings, two false claims and three
         decisions taken in code. The owner ruled on all eight the same day. Each ruling lands in its
         own commit and is recorded here as it lands, with what was measured and what the ruling does
-        *not* cover; **the box stays open until all eight are here.** Recorded so far: **decision 1**
+        *not* cover; the box stayed open until all eight were here, and **all eight now are.**
+
+        **Ticking this closes the recording, not the work it assigns.** An item whose closing
+        condition is "the decisions are written down" must not be read as "the decisions are
+        discharged" — that reading is how M2's Q7 was lost. What stays open, each in its own
+        **unticked** box: **item 33**, ruling 4's exposure and the container that answers it;
+        **item 32**, ruling 6's obligation, which nothing but a record holds until `BRIEF_M8.md`
+        exists; **item 26**, the remainder of ruling 3, an in-root symlinked component still
+        followed; **item 31**, the remainder of ruling 8, the fixture tree with no symlink; and
+        **item 34**, the three findings carried to M8 from *inside this item* — F19's remainder, F29
+        and F30 — whose details stay below and whose reachability does not. Item 20 carries ruling
+        6's *record* and is **ticked**, so it is not where a reader finds open work.
+
+        **Two rounds of this paragraph were wrong in the way the paragraph warns about, and the
+        second was written after the first was fixed.** Round 42's F1: it sent a reader to "items 20,
+        31 and 32 ... with their own boxes", where 20 is ticked, 31 belongs to ruling 8 rather than
+        to 4 or 6, and ruling 4's exposure had no box anywhere — item 33 did not exist and was
+        created for it. Then F2, against the corrected text: the list covered the *rulings* and left
+        three review findings carried to M8 sitting inside this item, which the tick closes — item 34.
+        So a sentence asserting that nothing is lost inside a ticked item lost five things inside two
+        of them, in two passes, the second while holding the lesson of the first.
+
+        What that establishes is narrower than "check your pointers": **an item whose contents carry
+        obligations cannot be ticked on the strength of its own closing argument.** Pointing at a box
+        is a claim about the ledger's state and has to be read against it — round 39's unreachable
+        branch in a second medium — and a closing paragraph is the worst place to make that claim,
+        because it is read as the reason the tick is safe.
+
+        Where each ruling is recorded — **the list is complete, and read "recorded so far" while it
+        was being filled**: **decision 1**
         (the verdict cache — F93 and the review rounds that followed it, **below in this item**, not
         in item 21 or 24, which the first version of this line named) and **decision 2** (the stale
         permission claims and the second sweep — in item 21, where the sweep it corrects lives,
@@ -2970,7 +3074,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         and nothing in the hook asserts any of them. One access per row, on this machine, on this
         version. `~/.ssh` itself was not read — the generic refusal and the script route together
         make it reachable in principle, and nobody went and did it. And the measurement says what
-        the reviewer *can* do, never what it would. The answer to all of it is **item 20**, pointed
+        the reviewer *can* do, never what it would. The open box for all of it is **item 33**, and
+        the *record* of the container's assignment is **item 20**, which is ticked and so is not
+        where open work is found (round 42, F3: this line said item 20 alone, which was true as a
+        pointer to the record and stale as an answer the moment item 33 existed). Pointed
         at rather than restated here — and the restating was not a style question: an `attack.py`
         check requiring the obligation's terms to co-occur in one paragraph passed on *this*
         paragraph while item 20's was gutted, so the duplicate was the thing defeating the check

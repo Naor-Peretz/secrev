@@ -5348,7 +5348,11 @@ def test_no_test_in_this_file_has_swallowed_another() -> None:
     nothing stray to find (F29, round 7). Closing it means requiring a docstring
     on every `test_` function, which is 41 additions and belongs in its own
     change rather than inside a commit about the verdict cache; the obligation is
-    in `TASKS_M7.md` item 25. The name says "swallowed another" and this catches
+    in `TASKS_M7.md` **item 34**, the open box, with the detail under F29 in item
+    25 — which is ticked, so it records the finding and does not hold it. The
+    other two pointers were still aimed at the closed item after the first fix,
+    and this was one of them (round 42, F2). The name says "swallowed another"
+    and this catches
     the documented majority, so the limit is stated here and not left for the
     next reader to discover from a green run.
     """
