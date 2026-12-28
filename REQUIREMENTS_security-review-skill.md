@@ -698,6 +698,88 @@ byte-compared artifact. FR-4.5 above carries the reasoning.
 ```
 
 ```jsonc
+// recon.json → inventory.symlinks[] — one entry per symlink found in the target.
+// Only the symlink entry is specified here; §7 carries no full recon.json schema,
+// which is stated as a gap rather than filled, since FR-1.1 lists that artifact's
+// fields in prose and completing it is a larger contract change than the ruling
+// below authorises.
+{
+  "path": "docs/link",             // target-relative, NFC-normalised
+  "target": "../README.md",        // the link's own text, which may itself be
+                                   // absolute — but never a *resolved* path: a
+                                   // resolved one is absolute by construction,
+                                   // which NFR-3 forbids, and names the
+                                   // reviewer's machine rather than the target
+  "escapes_root": false,           // does this link leave the target root?
+  "destination": "inside"          // inside | outside | unknown
+}
+// and the shape the second field exists for — a loop, where no answer was had:
+{"path": "loop", "target": "loop", "escapes_root": true, "destination": "unknown"}
+```
+
+**`destination` is an owner decision of 2026-12-28** (`.claude/TASKS_M7.md` item 29, ruling 8), and
+it exists because `escapes_root` alone cannot say *"we could not tell"*. A symlink loop, a link
+through a symlinked component below a missing one, and a prefix this tool could not `stat` all
+record `escapes_root: true` — the safe direction, since it makes the link a candidate rather than a
+silence (P9) — and so does a link whose text plainly leaves the tree. One boolean therefore reports
+a measurement and an admission identically, which is H-1 arriving inside a data field rather than
+inside a gate.
+
+**`escapes_root` keeps its current meaning and its current values**, deliberately: narrowing it to
+"known to escape" would turn every `unknown` into a non-candidate and reopen the gap M7's box E1
+closed. `destination` is additive, so a consumer reading only `escapes_root` will be unchanged when
+the field ships.
+
+The three values map onto **whether the filesystem was asked and answered**, not onto what is true of
+it. They partition every link, keyed on two facts — `escapes_root`, and whether the destination was
+actually resolved:
+
+- **`inside`** — `escapes_root` is `false`. Either the destination was resolved and lies within the
+  root, or the link is **broken**, its text **never leaves** the root, and no component it crosses
+  inside the root is a symlink or failed `lstat` for a reason other than not-found. Broken is not
+  escaping; an absent component is not an obstacle, while a symlinked one is, because the text cannot
+  say where it goes. *Never leaves*, not *lands inside*: `l -> ../sib/../<root>/missing.txt` lands
+  inside and is `unknown`, because the text left the tree on the way and the filesystem was therefore
+  never asked — measured `true` on 3.11 through 3.14.
+- **`outside`** — the destination was resolved and lies outside the root. The kernel was asked and
+  answered.
+- **`unknown`** — `escapes_root` is `true` and no answer was obtained from the filesystem: the text
+  alone pointed away, or a component could not be resolved, or a loop, or a dangling target reached
+  through a symlinked component.
+
+Keying `inside` on `escapes_root: false` rather than on a list of shapes is what makes the three
+exclusive. An earlier wording gave `inside` its own conditions and left `unknown` covering "any
+answer derived from the link's text alone" — under which an ordinary broken link, `l -> missing.txt`,
+satisfied both, while `unknown`'s pairing with `escapes_root: true` contradicted the `false` that
+link actually carries. Three bullets each true in isolation and jointly inconsistent; an implementer
+reading them in the other order would have changed `escapes_root`, which this contract says must not
+change.
+
+**A text-only answer *that the link escapes* is `unknown`, not `outside`, and `STACK.md` §5 is why**
+— the qualifier matters, because a text-only answer that the link **stays inside** is `inside`, and
+without it this sentence contradicts the bullet above: "text passing
+through anything outside the tree is *unknown*, and unknown is a candidate", and "nothing reading
+such a candidate may present it as a resolved fact — for any of them the filesystem was not asked".
+§5 names two shapes that the text answers *outside* while the kernel lands inside
+(`l -> ../alias/real.txt` where `alias` points back at the root, and `l -> ../sib/../tree/x`), and
+records that over-report as forced rather than merely accepted. Calling those `outside` here would
+be the boolean's own defect in a field added to cure it. Ruling 8 fixed the three values and did not
+say where text answers go; §5 already had, and §5 binds on mechanism, so this follows it rather than
+deciding afresh — **raised here rather than resolved quietly**, because the owner may prefer
+`outside` with a "not a resolved fact" caveat, which is a one-line change to this list.
+
+**A consumer that branches on `destination` must handle `unknown`**; one that treats an unhandled
+value as `inside` would convert an admission into a clean result, which is the defect this field was
+added to make visible. And `destination` is a **reason, never a gate**: it says how the answer was
+reached, and nothing may use `unknown` to drop a candidate that `escapes_root` raised.
+
+**The field is specified here and not yet emitted.** `recon.json` ships `path`, `target` and
+`escapes_root` only; this is stated rather than left to be discovered, the standard the
+`ruleset_version` paragraph above sets — an undisclosed mismatch is the same defect as code
+contradicting the contract, read from the other side. Ruling 8 orders the contract first, so the
+sequence is deliberate; `.claude/TASKS_M7.md` item 25 tracks the code that follows.
+
+```jsonc
 // findings.json
 {
   "id": "F-1",

@@ -105,8 +105,8 @@ names the ids that gained or lost a row.
 | `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1413` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
 | `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2567` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
 | `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2581` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3804` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:3962` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3921` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:4079` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:55` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |

@@ -2651,7 +2651,124 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         turned up is recorded with it). Still to come:
         4 measuring what the reviewer can read,
         5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
-        M8's first box, 8 the three-state `destination` field in §7.
+        M8's first box. **Decision 8 is part-landed**: §7 carries the field, the code that emits it
+        does not exist yet, and the ruling orders the contract first — so this line stays until the
+        code and the goldens follow, which is the staging and not a gap.
+
+        **Ruling 8 left one mapping undecided and `STACK.md` §5 closed it, which is raised here
+        rather than resolved quietly.** The ruling fixed the three values and did not say where an
+        answer taken from the link's *text alone* that the link **escapes** goes. The first draft of
+        §7 put it under `outside`
+        — and §5 says the opposite in words it already uses: "text passing through anything outside
+        the tree is *unknown*, and unknown is a candidate", and "nothing reading such a candidate may
+        present it as a resolved fact — for any of them the filesystem was not asked". §5 even names
+        two shapes the text answers *outside* while the kernel lands inside, and records that
+        over-report as **forced**. So calling them `outside` would have reproduced the boolean's own
+        defect inside the field added to cure it. §7 now reads that a text-only answer **that the link
+        escapes** is `unknown`, on §5's authority and not on a decision taken here — the qualifier
+        being load-bearing, since a text-only answer that the link stays *inside* is `inside`, and
+        the unqualified form was itself the F4 defect. Precedence
+        says a brief loses to `STACK.md` and `STACK.md` wins on mechanism, and *where an answer came
+        from* is mechanism. **What would make it wrong:** if the owner prefers `outside` with an
+        explicit "not a resolved fact" caveat, which is a one-line change to that list and would
+        leave `escapes_root` untouched either way. The reviewer found it; the first draft also had
+        `inside` covering a broken link whose text crosses a symlinked component, and that clause is
+        now bounded.
+
+        **Measured before the contract was written, so it describes outcomes that exist**, on 3.12
+        and 3.14 with identical results, each link compared against `os.path.realpath`. Under
+        §5's rule `unknown` absorbs every text answer: `/etc/hostname` and `../sib` (text away, kernel
+        outside), `../sib/../tree/README.md` (text away, kernel **inside** — §5's forced over-report),
+        a loop, and a dangling target reached through a symlinked component — "every text answer
+        **that the link escapes**", the qualifier F8 is about, since a broken link whose text stays
+        inside is answered from its text too and is `inside`. `inside` covers the plain in-tree link
+        and a broken one whose text **never leaves** the root. *Never leaves*, not *lands inside*:
+        `../sib/../<root>/missing.txt` lands inside and measures `true` on both interpreters, because
+        the text left the tree on the way — the bullet tested where the text lands while the code
+        tests whether it ever leaves (round 38, F9).
+
+        **The three values are keyed on `escapes_root` plus "was it resolved", not on a list of
+        shapes**, and the first draft of §7 was not exclusive because it did the latter: `inside` had
+        its own conditions while `unknown` covered "any answer derived from the link's text alone", so
+        an ordinary `l -> missing.txt` satisfied both — and `unknown`'s stated pairing with
+        `escapes_root: true` contradicted the `false` that link carries, measured. Three bullets each
+        true alone and jointly inconsistent, which an implementer could have resolved by changing
+        `escapes_root`, the one thing ruling 8 fixes (round 37, F4).
+        **`outside` survives as a reachable value and that had to be checked**, since a contract
+        naming a value nothing produces is the defect this project keeps finding. What reaches it is
+        a link crossing an **in-root symlinked component**, because the text check declines there and
+        hands the question to the resolver, which asks the kernel: `through -> away/x` with
+        `away -> <out>`, and `cross_up -> comp_link/../../outside.txt`. Stated as the crossing and not
+        as "text that stays inside the root", which was the first wording and is too narrow —
+        `cross_up`'s text *leaves* the root and it still answers `outside`, the shape `STACK.md` §5
+        writes as `l -> comp/../../../../outside`. A test author working from the narrow version would
+        have missed it (round 37, F6).
+
+        **The contract was then checked by implementing it from its own prose**, as a predictor taking
+        a link and returning one of the three values, compared against `escapes_root` over the shapes
+        tabulated below on 3.12 and 3.14: **zero disagreements, both interpreters**. Two corrections came out of
+        it and neither was in the contract — both were in the predictor, which is the useful
+        direction:
+
+        - It treated "the text leaves the tree" and "the text crosses an in-root symlinked component"
+          as one obstacle. They are opposites: the first is answered from text and the filesystem is
+          never asked (`unknown`); the second is *declined* and handed to the resolver, which asks
+          (`outside` or `inside`). Conflating them made `sib_shape` read `inside` against a measured
+          `true`, the single disagreement in the first run.
+        - It tested the collapsed landing *before* the hand-off, so `cross_up` came back `unknown`.
+          The code never asks about the landing once a component has been declined: which obstacle the
+          text meets **first** decides whether the kernel is consulted at all.
+
+        **The limit is worth naming — this verifies `escapes_root`, not `destination`.** The comparison
+        is `(value != "inside") == escapes_root`, which cannot tell `outside` from `unknown`, and
+        `cross_up` passed it while being wrong for exactly that reason. Nothing emits `destination`
+        yet, so nothing can be compared against it, and **the first thing the eventual test must do is
+        distinguish the two values this check cannot.**
+
+        **§7 is the specification; the predictor was a scratch check and is not kept.** An earlier
+        version of this paragraph called it "the specification the code will be written against",
+        which gave the code a second authority that is not in the repository and that nobody can
+        read — a claim about an artifact this tree does not contain, which is the class this ledger
+        keeps finding elsewhere. So the shapes are listed here instead, and the check is rebuildable
+        from them. With `sib` an ordinary directory beside the root, `comp` a directory inside it,
+        `comp_link -> comp`, and `away` pointing at a directory outside:
+
+        | link | `escapes_root` | `destination` |
+        |---|---|---|
+        | `docs/link -> ../README.md` | false | inside |
+        | `comp_link -> comp` | false | inside |
+        | `plain_broken -> missing.txt` | false | inside |
+        | `broken_plain_comp -> nowhere/../comp/missing.txt` | false | inside |
+        | `broken_symlinked_comp -> nowhere/../comp_link/missing.txt` | true | unknown |
+        | `lands_inside_but_leaves -> ../sib/../<root>/missing.txt` | true | unknown |
+        | `sib_shape -> ../sib/../<root>/README.md` | true | unknown |
+        | `really_out -> ../sib` | true | unknown |
+        | `absolute -> /etc/hostname` | true | unknown |
+        | `away -> <outside dir>` | true | unknown |
+        | `loop -> loop` | true | unknown |
+        | `through -> away/x` | true | **outside** |
+        | `cross_up -> comp_link/../../outside.txt` | true | **outside** |
+
+        The `escapes_root` column is measured on 3.12 and 3.14, every row, identical on both, with
+        the table itself as the expectation so a wrong row is a failure rather than a reading. The
+        `destination` column is read off §7 and is **not** measured, because nothing emits it — that
+        is the whole of what the next commit has to establish. No count is given for the rows: a
+        count is a second place to state what the table already says, and this ledger has had one
+        wrong twice in this branch.
+
+        **A paragraph here claimed one of the reviewer's measurements had failed, and the claim was
+        mine and wrong.** It said `broken_via_comp -> nowhere/../comp/missing.txt` records
+        `escapes_root=False`, not `True`. Both numbers are right and they are about different links:
+        the reviewer's `comp` was a **symlink**, mine a plain directory, and measured side by side on
+        3.12 and 3.14 — `nowhere/../comp/missing.txt` gives `False`, `nowhere/../comp_link/missing.txt`
+        gives `True`. So the cited case was exactly an instance of the bound it was cited for.
+
+        Worth the space because of its direction: the rule here is to run a reviewer's claim rather
+        than take it, and that is what produced the error — a measurement of a **neighbouring** shape,
+        read as refuting a claim about the original. Running it is not enough if what is run is not
+        what was claimed, and the first report's wording ("a missing component followed by a
+        symlinked one") carried the distinction while its one-line bullet did not. The reviewer
+        corrected it in the next round.
 
         **Decision 3 — the link's text is judged before the destination is touched.** The review was
         right that `STACK.md` §5's "symlinks never followed" was untrue of the code: `_escapes`
