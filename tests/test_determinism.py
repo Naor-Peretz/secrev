@@ -505,11 +505,13 @@ def test_a_loop_through_a_path_component_is_recorded_too(tmp_path: Path) -> None
 def test_unresolvable_is_asked_of_the_kernel_and_not_of_the_interpreter(tmp_path: Path) -> None:
     """The unit the two tests above cannot pin, and the reason they cannot.
 
-    CI runs 3.11 and 3.12, where `resolve()` still raises on a loop, so
-    `_escapes`'s old `except` branch returns the right answer there with this
-    function removed entirely. The **plain-loop** test above is therefore green
-    under that mutation on exactly the versions CI covers: the "test that cannot
-    fail" class, green for a reason unrelated to its claim. Calling
+    On 3.11 and 3.12 `resolve()` still raises on a loop, so `_escapes`'s old
+    `except` branch returns the right answer there with this function removed
+    entirely. The **plain-loop** test above is therefore green under that
+    mutation on those two versions: the "test that cannot fail" class, green for
+    a reason unrelated to its claim. It was green on *every* version CI covered
+    until 2026-12-28, when the matrix gained 3.13 and 3.14 — which is why this
+    unit exists and why the gap mattered more than the mutation. Calling
     `_unresolvable` directly is what makes the mutation visible on every
     interpreter.
 
@@ -705,6 +707,67 @@ def test_enumeration_classifies_a_link_without_following_it(tmp_path: Path) -> N
     # name directories; this is not one.
     assert "dist" in {entry.path for entry in inventory.walk(root)}, (
         "a symlink named like an excluded directory is recorded, not dropped"
+    )
+
+
+def _remove_deep(top: Path, deepest: Path) -> None:
+    """Delete a deep fixture tree from the bottom up, without recursing.
+
+    **A test that leaves one behind breaks a *later* run, on an interpreter this
+    project supports.** `shutil.rmtree` recurses per level, so deleting the tree
+    raises `RecursionError` on 3.12; 3.14 does not raise.
+
+    **Two pytest paths reach that deletion, and they differ in when it runs and
+    in what the failure looks like** — two earlier versions of this text said
+    they were the same mechanism, then that they merely looked alike. Measured
+    with the cleanup removed in a copy, on 3.12:
+
+    - **Default root.** `make_numbered_dir_with_cleanup` *registers*
+      `cleanup_numbered_dir` — "a cleanup for program exit", at session finish —
+      and keeps three roots, so the oldest is deleted at the **exit of run 4**.
+      Runs 1 to 3 are clean; run 4 prints `[100%]`, reports no failure at all,
+      and exits **1** with the traceback on stderr. A green-looking log with a
+      red exit code, which is H-1's distinction from the other side.
+    - **`--basetemp`.** That directory is deleted unconditionally when `tmp_path`
+      is first used, so **run 2 fails at setup**: 34 reported errors across six
+      unrelated modules, with the tests never running.
+
+    The reproduction used the second while the first two versions of this text
+    described the first. CI saw neither, because each job gets a fresh machine,
+    so a run is always the first — a gap no version in the matrix closes, since
+    it is about reuse rather than about the interpreter.
+
+    The depth is the point of the fixtures that need this, so the answer is to
+    clean up rather than to go shallower (round 36, F4).
+    """
+    here = deepest
+    while here != top:
+        here.rmdir()
+        here = here.parent
+
+
+def _assert_removed(top: Path, deepest: Path) -> None:
+    """That the tree is really gone — **asserted at the call site, not inside
+    `_remove_deep`, and the difference was measured.**
+
+    Pinning it inside the helper would catch a helper that removes nothing and
+    **not** a caller that stops calling it, which is the shape that matters:
+    whoever believes pytest cleans up deletes the call, not the helper. Measured
+    against an unmutated copy — dropping the removal while this stays adds
+    exactly one failure, at each of the two call sites, and stopping the loop one
+    level short adds two.
+
+    **What it cannot catch is its own deletion**, and no assertion can: removing
+    the removal *and* this line together adds zero. That is a visible act in a
+    diff rather than a silent one, which is the whole difference — the gate is
+    always a first run, so a silently dropped cleanup leaves every assertion
+    green and surfaces in somebody else's next run, in six unrelated modules, on
+    one interpreter. The "test that cannot fail" class with a delay attached
+    (round 36, F5).
+    """
+    assert not top.joinpath(deepest.relative_to(top).parts[0]).exists(), (
+        f"a deep fixture tree survived under {top}, which breaks the next run "
+        "on 3.12 — see _remove_deep"
     )
 
 
@@ -1004,6 +1067,12 @@ def test_a_link_with_many_components_does_not_cost_work_per_component(
         # constructions in a 100-component call.
         assert relative == [], (name, [str(c) for c in relative])
 
+    # 300 levels is under `shutil.rmtree`'s limit today and this is here anyway,
+    # because the depth is a constant someone will raise: see `_remove_deep`.
+    monkeypatch.undo()
+    _remove_deep(root, here)
+    _assert_removed(root, here)
+
 
 def test_a_doubled_leading_slash_names_the_same_tree(tmp_path: Path) -> None:
     """Round 35, F28: `Path` keeps a leading `//` as a *distinct* anchor, while
@@ -1298,7 +1367,12 @@ def test_a_deep_tree_does_not_end_the_walk(tmp_path: Path) -> None:
         pytest.skip("filesystem cannot hold a path that deep")
     (deep / "top.txt").write_text("x\n", encoding="utf-8")
 
-    assert [entry.path for entry in inventory.walk(deep)] == ["top.txt"]
+    try:
+        assert [entry.path for entry in inventory.walk(deep)] == ["top.txt"]
+    finally:
+        # Removed here, not left to pytest: see `_remove_deep`.
+        _remove_deep(deep, here)
+    _assert_removed(deep, here)
 
 
 def test_a_link_into_an_unsearchable_directory_does_not_end_the_walk(tmp_path: Path) -> None:
@@ -1309,9 +1383,17 @@ def test_a_link_into_an_unsearchable_directory_does_not_end_the_walk(tmp_path: P
     not-a-directory, bad-descriptor and loop — and that version called it from
     outside `_escapes`'s `try`. Confirmed on CPython 3.12 as a non-root user:
     `walk()` died with `PermissionError: [Errno 13] Permission denied:
-    '/root/x'`, so one symlink ended the review of the whole tree. CI runs 3.11
-    and 3.12 and would not have seen it, because the test suite there runs as a
-    user who can read everything in the fixture.
+    '/root/x'`, so one symlink ended the review of the whole tree.
+
+    **The *older* legs are what catch this one**, which is the opposite of the
+    usual direction here and the opposite of what this docstring said for two
+    rounds. Measured as uid 1000 on both interpreters, with the defect put back:
+    3.12 raises `PermissionError` and 3.14 returns `False` and passes. The
+    fixture `chmod`s a directory it owns to `0o000`, which its non-root owner
+    cannot search either — so "CI runs as a user who can read everything" was
+    false of this fixture, and the reason below it was the real one in neither
+    version. Nothing about the matrix hides this; what hides it is a run as root,
+    which the guard below skips on.
 
     Recorded rather than skipped, which is the C2 rule: the destination is
     unknown, so the link is a question (P9).
@@ -1335,8 +1417,9 @@ def test_a_link_into_an_unsearchable_directory_does_not_end_the_walk(tmp_path: P
         # Asked with `read_bytes`, not `exists`. `Path.exists()` re-raises
         # `EACCES` on 3.11 and 3.12 — the very suppression gap this docstring is
         # about — so the first version of this guard raised `PermissionError`
-        # before `walk()` was ever called, on exactly the four jobs CI runs,
-        # while passing here because 3.14 returns `False`. Measured both ways.
+        # before `walk()` was ever called, on the four jobs CI ran at the time
+        # (it runs eight since 2026-12-28), while passing here because 3.14
+        # returns `False`. Measured both ways.
         # A root check written in the idiom of the bug it checks for.
         try:
             (unreadable / "secret").read_bytes()

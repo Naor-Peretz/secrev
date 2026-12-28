@@ -40,7 +40,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         objection, a deferral with no owner, and two decisions that had been taken in code. They are
         recorded here as a group because they were given as one, and each **lands in** its own
         commit on this branch. **This box records that they were decided, not that they are done** —
-        landing is tracked in item 25, where rulings 4 to 8 are still to come, and that is the
+        landing is tracked in item 25, which names which have landed, and that is the
         distinction the ledger has got wrong twice before: a box ticked with one of eight present,
         and an obligation reading as discharged the moment it is written in the past tense. The
         number is 29 and not 2, because 2 is live in **items 12 and 19** and in `BRIEF_M7.md`'s box
@@ -2161,6 +2161,77 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         decide**, which is exactly the class this project keeps separate: an implementation choice
         inside a brief proceeds, a change to what every push must satisfy does not.
 
+        **3.13 and 3.14 are in the matrix since 2026-12-28, by ruling 7 of item 29.** 3.14 is
+        measured green locally at 869 tests; **3.13 is not installed on this machine and is untested
+        either way**, which the ruling covers by name — a 3.13 failure is a finding to fix, not a
+        reason to drop the version — and `ci.yml` says so beside the matrix so a red job is read as
+        that rather than as an argument for narrowing back.
+
+        **It is not "closed", and three places said it was.** `requires-python` is `>=3.11` with no
+        ceiling, so the *next* release is declared the day it ships and untested until someone adds
+        it — the widening answered the instance and the shape survives it, which is this project's
+        own recurring correction arriving inside the commit that was about a version gap. The first
+        wording claimed "every version `requires-python` declares" in `CLAUDE.md` twice and "every
+        supported interpreter" in `ci.yml`; all three now name the range and say the bound is open.
+        Setting an upper bound, or adding each release as it lands, is the owner's (round 36, F7). Eight jobs where there were four, and the
+        macOS half is the queue this repository already loses runners to; the cost is the price of the
+        declaration, since a version in `requires-python` is a promise and an untested promise is what
+        H-1 refuses.
+
+        **Adding it immediately found a failure, on a version the matrix already covered.** Running
+        the suite twice against one `--basetemp` under 3.12: first run clean, second run red across
+        six unrelated modules with `RecursionError`. `shutil.rmtree` recurses per level, pytest's
+        retention cleanup removes an older `tmp_path` root at the *start* of a later run, and
+        `test_a_deep_tree_does_not_end_the_walk` leaves ~1,100 levels behind. **CI never saw it
+        because every job gets a fresh machine, so a run is always the first one** — a gap no version
+        in the matrix closes, since it is about reuse rather than about the interpreter, and 3.14
+        does not raise. The two deep fixtures now remove their own trees bottom-up (`_remove_deep`),
+        and three consecutive 3.12 runs pass where the second used to fail. It is recorded here
+        rather than only fixed, because the lesson is about the *shape* of the evidence: a suite that
+        only ever runs first has never been told whether it cleans up.
+
+        **The review corrected that fix repeatedly, and mostly about how it was described rather
+        than about what it does** — stated without a count, because a count is a second place to say
+        the same thing and this ledger has had one wrong twice in this branch already. The docstring
+        blamed "retention cleanup" while the reproduction
+        used `--basetemp`, which are *two* pytest paths and not one — and the first correction, which
+        said they merely look alike, was wrong too. Measured with the cleanup removed in a copy, on
+        3.12: the **default root** registers `cleanup_numbered_dir` for program exit and keeps three
+        roots, so the oldest is deleted at the **exit of run 4** — runs 1 to 3 clean, run 4 printing
+        `[100%]` with no reported failure and exit **1**, the traceback on stderr. A green-looking
+        log with a red exit code, which is H-1's distinction arriving from the other side.
+        **`--basetemp`** deletes unconditionally at first use, so **run 2 fails at setup** with 34
+        reported errors across six modules and the tests never running. Different time, different
+        symptom; the reviewer predicted it from pytest's source twice before it was measured.
+        **And nothing pinned the cleanup**: the first version
+        asserted inside the helper, which catches a helper that removes nothing and not a caller that
+        stops calling it, which is the shape someone actually writes. Measured: dropping either call
+        added **zero** failures, gutting the loop added two. Moved to the call sites, where dropping
+        the removal adds exactly one at each site and stopping one level short adds two. **Its own
+        deletion it cannot catch, and no assertion can** — that is recorded beside it rather than
+        papered over, the difference being that deleting an assertion is visible in a diff while a
+        silently dropped cleanup is not.
+
+        **Widening the matrix also widened what can skip the NFR-3 comparison**, which is the one
+        check that actually tests "across machines": `cross-platform-determinism` has `needs: gate`,
+        that means every leg, and `compare-platforms` needs it in turn — so a red 3.13 leg takes the
+        Linux/macOS comparison with it. Not a false green, since a skipped job is not a pass and the
+        rollup shows it, but a check nobody asked to lose. Kept as `needs: gate` anyway: the
+        alternative is hashing artifacts from a tree the gate has not vouched for, and a determinism
+        result from broken code answers nothing. Stated in `ci.yml` beside the `needs:` so a skipped
+        comparison is read as this rather than as a flake.
+
+        **And one claim in the sweep was backwards, in the direction that matters.** The docstring of
+        `test_a_link_into_an_unsearchable_directory_does_not_end_the_walk` said no CI job on any
+        version would have caught the unguarded `is_symlink()` — "because the suite there runs as a
+        user who can read everything in the fixture" — and used that to argue the matrix is
+        irrelevant to it. The fixture `chmod`s a directory it owns to `0o000`, which its **non-root
+        owner cannot search either**, so the stated reason was false of the fixture; and measured as
+        uid 1000 with the defect restored, **3.12 raises `PermissionError` while 3.14 passes**. The
+        *older* legs are exactly what catches this one — the opposite direction from every other
+        interpreter divergence in this item, and an argument for widening rather than against it.
+        What hides it is a run as root, which the test's own guard skips on (round 36, F6).
+
         **F83 is recorded and not fixed.** Linux refuses a symlink chain at 40 hops and macOS at 32,
         so an in-tree chain of 33..40 links answers `escapes_root` differently on the two platforms,
         which NFR-3 forbids of generation output. It is true of the exception-based version as well
@@ -2575,10 +2646,12 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         in item 21 or 24, which the first version of this line named) and **decision 2** (the stale
         permission claims and the second sweep — in item 21, where the sweep it corrects lives,
         rather than copied here; this list points, it does not duplicate) and **decision 3** (the
-        lexical symlink narrowing and `STACK.md` §5 — below). Still to come:
+        lexical symlink narrowing and `STACK.md` §5 — below) and **decision 7** (the CI matrix — in
+        item 24, where the gap it closes is stated, and where the second-run cleanup failure it
+        turned up is recorded with it). Still to come:
         4 measuring what the reviewer can read,
         5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
-        M8's first box, 7 the CI matrix, 8 the three-state `destination` field in §7.
+        M8's first box, 8 the three-state `destination` field in §7.
 
         **Decision 3 — the link's text is judged before the destination is touched.** The review was
         right that `STACK.md` §5's "symlinks never followed" was untrue of the code: `_escapes`

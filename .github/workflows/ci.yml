@@ -40,25 +40,47 @@ concurrency:
 
 jobs:
   gate:
-    # Both supported platforms, both supported interpreters (STACK.md §1, §4).
+    # Both supported platforms, and 3.11 to 3.14 (STACK.md §1, §4). It said "both
+    # supported interpreters" until 2026-12-28, which was the gap below stated as
+    # though it were the policy — and then "every supported interpreter", which is
+    # unreachable while `requires-python` is open-ended: see the note under the
+    # matrix.
     # macOS is not optional here: APFS is case-insensitive on lookup and keeps
     # whatever Unicode normalisation a name arrived in (it does not decompose —
     # STACK.md §5), and BSD tools diverge. Both are what NFR-3 is exposed to.
     #
-    # **KNOWN GAP, and it is the owner's to close.** `requires-python` is `>=3.11`
-    # with no upper bound while this matrix stops at 3.12, so a version this
-    # project declares support for has never been run — which is how an escaping
-    # symlink reported `escapes_root: false` on 3.14, through a green gate, for as
-    # long as the invariant was broken (M7 item 24). "I did not check" reading as
-    # "I checked and it is fine" is H-1, arriving through a test matrix rather
-    # than a `|| true`. Adding 3.14 widens what every push must satisfy, so the
-    # decision is recorded in the ledger and not taken here.
+    # **3.13 and 3.14 are here** (owner decision, 2026-12-28, ledger item 29
+    # ruling 7). It stopped at 3.12 while `requires-python` is `>=3.11` with no
+    # upper bound, so two versions this project declares support
+    # for had never been run — which is how an escaping symlink reported
+    # `escapes_root: false` on 3.14, through a green gate, for as long as the
+    # invariant was broken (M7 item 24). "I did not check" reading as "I checked
+    # and it is fine" is H-1, arriving through a test matrix rather than a
+    # `|| true`.
+    #
+    # 3.14 is measured green locally — the full gate, 869 tests. **3.13 is not
+    # installed on this machine and is therefore untested either way**, and the
+    # ruling covers that case by name: a 3.13 failure is a finding to fix, not a
+    # reason to drop the version. Recorded here so a red 3.13 job is read as what
+    # it is rather than as a reason to narrow the matrix back.
+    #
+    # Four versions × two platforms is eight jobs where there were four, and the
+    # macOS half of them is the queue this repository already loses runners to.
+    # That cost is the price of the declaration: a version in `requires-python` is
+    # a promise, and an untested promise is the thing H-1 refuses.
+    #
+    # **This list is not "every declared version" and cannot be**, which the first
+    # wording of this change claimed in three places: `requires-python` is `>=3.11`
+    # with no ceiling, so the *next* release is declared the day it ships and
+    # untested until someone adds it here. Widening to 3.14 answered the instance;
+    # the shape survives it. Bounding `requires-python`, or adding each release as
+    # it lands, is the owner's to decide and is not decided here (round 36, F7).
     name: gate (${{ matrix.os }}, py${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -248,6 +270,16 @@ jobs:
     # hashed came from a different installation than the one the gate verified.
     # One environment, built once, used for both.
     name: determinism (${{ matrix.os }})
+    # **`needs: gate` means every leg of that matrix, so widening it widened what
+    # can skip this job** — and `compare-platforms` needs this one in turn, which
+    # makes the Linux/macOS comparison the one check NFR-3 actually rests on.
+    # A red 3.13 leg therefore takes the cross-platform comparison with it: not a
+    # false green, since a skipped job is not a pass and the rollup shows it, but
+    # the loss is a check nobody asked to lose. Kept as `needs: gate` anyway,
+    # because the alternative is hashing artifacts from a tree the gate has not
+    # vouched for, and a determinism result from broken code answers nothing
+    # (round 36, F3). Stated here so a skipped comparison is read as this rather
+    # than as a flake.
     needs: gate
     strategy:
       fail-fast: false

@@ -698,7 +698,7 @@ bypass so much as a deferral: CI runs the identical gate and says so.
 
 | Job | Asserts |
 |---|---|
-| `gate` | The full gate on ubuntu + macos × 3.11 + 3.12 |
+| `gate` | The full gate on ubuntu + macos × 3.11 + 3.12 + 3.13 + 3.14, since 2026-12-28. `requires-python` is `>=3.11` with **no upper bound**, so the matrix cannot be "every declared version": the next release is declared and untested until someone adds it |
 | `install-paths` | Both documented pip routes work: `pip install -e .` and `pip install -e '.[dev]'` (STACK.md §3) |
 | `catalog` | A malformed catalog exits **2** *and* names the offending pattern id (BRIEF §4, §7) |
 | `cross-platform-determinism` → `compare-platforms` | The artifact hashes from Linux and macOS are identical |
@@ -952,9 +952,12 @@ wrong invalidates everything above.
   `RuntimeError` CPython 3.12 raises on a symlink loop; from 3.13 `resolve()` returns a path
   *inside* the tree and raises nothing, so on 3.14 a loop came back `escapes_root: false` — no
   candidate, no exit under P4, the same silence E1 had just closed. `requires-python` is `>=3.11`
-  with no upper bound while `ci.yml`'s matrix is `["3.11", "3.12"]`, so the gate was green for as
-  long as the invariant was broken: H-1 arriving through a version this project supports and does
-  not test. The destination is now asked of the **kernel** — `inventory._unresolvable`, one `stat`
+  with no upper bound while `ci.yml`'s matrix **stopped at 3.12 until 2026-12-28**, so the gate was
+  green for as long as the invariant was broken: H-1 arriving through a version this project
+  supported and did not test. The matrix runs 3.11 to 3.14 since then, by owner decision — **not
+  "every declared version", which an open-ended `>=3.11` makes unreachable**: each new release is
+  declared the day it ships and untested until someone adds it, so the shape of the gap survives its
+  instance. Bounding `requires-python`, or adding a release as it lands, is the owner's to decide. The destination is now asked of the **kernel** — `inventory._unresolvable`, one `stat`
   — rather than inferred from an exception, because the answer has to be the same on every
   interpreter while the signal is not. **And "3.12 raised, 3.13 stopped raising" is true of a plain
   loop and false of a loop behind a missing component**, where review found the two still disagreeing
