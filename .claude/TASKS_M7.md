@@ -2606,7 +2606,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         now **merged into the history at the strongest reading**, so the ordinary loop applies R3,
         R4, R6 and R7 to it with no second path. **The fix is shorter than what it replaced**, which
         is the tell: the three cases were not three gaps in a rule, they were one branch that should
-        not have existed. Thirty-nine chains measured by round 20, all correct — the entry said six and
+        not have existed. Forty-four chains measured by round 21, all correct — the entry said six and
         was left saying it while three more were added, which is the count-beside-the-thing problem
         this file has already recorded twice about rule lists.
 
@@ -2848,7 +2848,28 @@ The exception stays narrow and testable: *did this milestone introduce it?*
           said `\W*` where the code reads `GAP`. A printed or read-beside-the-code string first,
           per this project's own sweep order.
 
-        **What all twenty rounds have in common is where the defect sat.** Round 1's F5 was a
+        **Round 21 came back clean and still earned its round, because its one note was a
+        prediction about a mutation.** It said no test covered the `KEYWORD` half of round 20's `_`
+        fix, named the two rows that looked like they did and why neither does, and predicted that
+        reverting the pattern would leave the suite green. Measured: **zero added failures**. It was
+        right.
+
+        - **Why those rows could not cover it, which is the useful part.** With a `|` anywhere on the
+          line the shape test reaches it by another route and the outcome is identical, so only a
+          header with the *wrong separator* distinguishes the two readings — and the suite's
+          dash-separated row had a plain keyword. A fix can be real, correct and completely
+          unpinned, and the thing that finds that is a mutation rather than a reading.
+        - **The first fixture I wrote for it did not discriminate either, and the suite said
+          nothing.** `slip.replace(' - ', '__ - ', 1)` put the underscores after the *id*, so the
+          line normalised the same way under both readings and the mutation stayed at zero. Two
+          attempts at this one assertion, each green, each proving nothing — which is why the number
+          to watch is the delta against an unmutated copy and never the colour of the suite.
+        - **And one row went out rather than in.** The parametrized case added beside it returns no
+          verdict under both readings, since a line carrying no grammar at all reaches that outcome
+          by its own route. It was written to pin this fix, cannot, and was deleted instead of kept
+          as something that looks like coverage.
+
+        **What all twenty-one rounds have in common is where the defect sat.** Round 1's F5 was a
         measurement that mutated the strings its own assertions matched; round 2's F9 was an
         assertion whose reasoning named the wrong gate; round 3's F12 was a PATH built to hide
         something that did not hide it; round 4's F18 was the fix for round 1's F2, which moved the
@@ -2872,7 +2893,7 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         was in the mechanism as first built. A mutation chosen
         by whoever wrote the assertion tends to be the one it already catches, and a fixture built
         by whoever wrote the test tends to be the one it already passes — H-8's argument pointed at
-        the measurement rather than at the guard, twenty rounds running. The ninth mutation of round
+        the measurement rather than at the guard, twenty-one rounds running. The ninth mutation of round
         4 is the first in this branch recorded as adding nothing **on purpose**; two of round 5's
         and one of round 6's were the familiar kind, and all three were the test's fault.
 

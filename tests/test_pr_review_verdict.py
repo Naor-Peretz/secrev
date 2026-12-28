@@ -805,6 +805,12 @@ def test_r11_every_id_shape_in_a_malformed_header_is_recovered() -> None:
         assert run(tmp, silent, dashes, 2) == verdict.BLOCKED, (
             "a header with the wrong separator keeps its finding"
         )
+        # And the same with an underscored keyword, which `\b` could not see at
+        # all: with no pipe on the line the shape test does not reach it either,
+        # so the finding was reported as prose and the history lost it.
+        under = f"{_F}\n{slip.replace('FINDING', '__FINDING__', 1)}\nREVIEW: findings\n"
+        assert run(tmp, one, under, 2) == verdict.CLEAN
+        assert run(tmp, silent, under, 2) == verdict.BLOCKED, "an underscored keyword is a keyword"
 
         # Round 17: and an unpiped line can carry two of them, or a run of ids,
         # which anchoring the search at the start of the line lost — the same
