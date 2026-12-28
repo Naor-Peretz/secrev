@@ -55,8 +55,10 @@ when `help.autocorrect` is set; `git a -f .env` runs it through a configured
 alias; and `git -c alias.a=add a -f .env` defines the alias inline, where the
 `add` sits inside another token and the option-before-subcommand check, which
 looks for `add` exactly, passes it. None is auto-approved — `Bash(git add:*)`
-matches none of them — so each reaches an approval dialog, and the commit
-checkpoint shows what was staged whatever did the staging. Closing it here
+matches none of them — so each reaches an approval dialog, and the commit record
+prints what was staged whatever did the staging. **The dialog is the live half of
+that**: since 2026-12-26 the commit record only prints, so the backstop named
+here is something to read afterwards rather than a second gate. Closing it here
 would mean predicting git's own name resolution from shell text.
 
 A third KNOWN LIMIT, from M7's review rounds and in the same family: this pass
@@ -466,8 +468,10 @@ READ_VALUE_FLAGS: dict[str, frozenset[str]] = {
 # **Since 2026-12-26 it prints and no longer asks** (owner decision), so the
 # replacement is a record rather than a decision, and this category's premise is
 # weaker than when it was written. What covers a protected path changed without a
-# Write or Edit is now `protected_snapshot.py` in the gate, which detects it after
-# the fact, and `pr-reviewer`'s refusal at the same commit. Staging is still the
+# Write or Edit is now `protected_snapshot.py` — pytest's wrapper, so the **full**
+# gate or `async-check.sh`'s background run, and never at a commit, since
+# `pre-commit` uses `check.sh --fast` — and `pr-reviewer`'s refusal, which is the
+# only one of the two that fires at the commit itself. Staging is still the
 # index and never the working tree, which is the half of the original claim that
 # never depended on anyone looking.
 #

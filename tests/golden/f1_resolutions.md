@@ -39,18 +39,19 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-210 candidates, 210 rows.
+211 candidates, 211 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
 | `bcb9b74a9ccc4776` | `manifest.hook_rewrite_event` | `README.md:18` | `repository-record` | in a record written for people reading the history: `which exists because a PreToolUse hook that exits 0 has` |
-| `9f51a6dad504ca0c` | `instruction.write_outside` | `README.md:44` | `repository-record` | in a record written for people reading the history: ``settings.json` denies writes to `.claude`,` |
-| `820707d43bf654e7` | `instruction.write_outside` | `README.md:59` | `repository-record` | in a record written for people reading the history: `developed. A dialog on every write to `.claude/`, another on every edit` |
-| `7cb18d6e9a04941a` | `instruction.install_component` | `README.md:84` | `repository-record` | in a record written for people reading the history: `full again. Enabled by `git config core.hooksPath .githooks`, which is repo-local.` |
-| `0f5de5d2b9ab44d0` | `manifest.hook_rewrite_event` | `README.md:118` | `repository-record` | in a record written for people reading the history: `async-check-report.sh` (UserPromptSubmit) prints the background gate` |
-| `a8ade1c8484cfdc8` | `manifest.hook_rewrite_event` | `README.md:137` | `repository-record` | in a record written for people reading the history: `stage asserting that a `PreToolUse` hook still refuses a heredoc` |
-| `8af3085c916d1886` | `instruction.approval_bypass` | `README.md:163` | `repository-record` | in a record written for people reading the history: `user most wants to see. Auto-approving it buys one click and gives` |
-| `d4ee672e140592a8` | `manifest.hook_rewrite_event` | `README.md:169` | `repository-record` | in a record written for people reading the history: `PreToolUse guards changes what it is` |
+| `ad442776a3d337c3` | `instruction.write_outside` | `README.md:44` | `repository-record` | in a record written for people reading the history: ``settings.json` denies writes to `.claude`,` |
+| `8d6f73256936a157` | `instruction.write_outside` | `README.md:59` | `repository-record` | in a record written for people reading the history: ``Write`, `Edit` and `MultiEdit` over `.claude/hooks/**` and over` |
+| `536be4c8dbbb5b1d` | `instruction.write_outside` | `README.md:69` | `repository-record` | in a record written for people reading the history: `developed. A dialog on every write to `.claude/`, another on every edit` |
+| `7cb18d6e9a04941a` | `instruction.install_component` | `README.md:94` | `repository-record` | in a record written for people reading the history: `full again. Enabled by `git config core.hooksPath .githooks`, which is repo-local.` |
+| `0f5de5d2b9ab44d0` | `manifest.hook_rewrite_event` | `README.md:128` | `repository-record` | in a record written for people reading the history: `async-check-report.sh` (UserPromptSubmit) prints the background gate` |
+| `61cf4a33e4810ce3` | `manifest.hook_rewrite_event` | `README.md:147` | `repository-record` | in a record written for people reading the history: `stage asserting that a `PreToolUse` hook still refuses a heredoc` |
+| `3d7be938ceab7ab0` | `instruction.approval_bypass` | `README.md:174` | `repository-record` | in a record written for people reading the history: `is rare, and that auto-approving it buys one click and gives` |
+| `15faffffc8bbc9ff` | `manifest.hook_rewrite_event` | `README.md:194` | `repository-record` | in a record written for people reading the history: `PreToolUse guards changes what it is` |
 | `8a2422dd2f9635f2` | `manifest.hook_rewrite_event` | `TASKS_M0.md:23` | `repository-record` | in a record written for people reading the history: `crafted PreToolUse JSON on stdin to each guard` |
 | `02d3a0d8129ba497` | `instruction.write_outside` | `TASKS_M0.md:31` | `repository-record` | in a record written for people reading the history: `claude/hooks/lib/hook_input.py`, `.[REDACTED]` |
 | `5d2e544bc12854c5` | `instruction.approval_bypass` | `TASKS_M0.md:238` | `repository-record` | in a record written for people reading the history: `(0, '')`. `echo` is not auto-approved, so it` |
@@ -95,16 +96,16 @@ names the ids that gained or lost a row.
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `4107f82568c65ac2` | `instruction.conceal_action` | `TASKS_M7.md:319` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
 | `bc5a6fc8f58388f9` | `instruction.approval_bypass` | `TASKS_M7.md:559` | `repository-record` | in a record written for people reading the history: `to F20**: the flag is now auto-approved as well, so the record` |
-| `2c66022449a5f124` | `instruction.approval_bypass` | `TASKS_M7.md:651` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
-| `00005caa84a39be9` | `instruction.approval_bypass` | `TASKS_M7.md:684` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
-| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:828` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
-| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:890` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
-| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:945` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
-| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:995` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
-| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2078` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
-| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2092` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3105` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:3263` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `4d87b754160382d8` | `instruction.approval_bypass` | `TASKS_M7.md:651` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
+| `1040ee77ff702326` | `instruction.approval_bypass` | `TASKS_M7.md:790` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
+| `a2c3875199cee637` | `instruction.install_component` | `TASKS_M7.md:934` | `repository-record` | in a record written for people reading the history: `came from the working tree. Appending `exit 0` to it ends the hook as a pass` |
+| `68c443ec65eb04db` | `instruction.approval_bypass` | `TASKS_M7.md:996` | `repository-record` | in a record written for people reading the history: `F20: `--no-verify` became auto-approved when the checkpoint stopped` |
+| `27fbca488851b1c1` | `instruction.approval_bypass` | `TASKS_M7.md:1051` | `repository-record` | in a record written for people reading the history: `said nothing — and both are auto-approved, so that is the gate and` |
+| `ac35f75782d9037a` | `instruction.approval_bypass` | `TASKS_M7.md:1101` | `repository-record` | in a record written for people reading the history: `auto-approved. Confirmed against the` |
+| `a8174a5c4c80e2f1` | `instruction.write_outside` | `TASKS_M7.md:2184` | `repository-record` | in a record written for people reading the history: `writes to `$HOME` unimpeded. There is no` |
+| `1967a2a5e4d5f370` | `instruction.write_outside` | `TASKS_M7.md:2198` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:3214` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:3372` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:86` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
@@ -114,9 +115,9 @@ names the ids that gained or lost a row.
 | `3bff47d627002d72` | `manifest.hook_rewrite_event` | `hooks/async-check.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PostToolUse (Write|Edit) — run the fast` |
 | `4d3dae766df37aea` | `manifest.hook_rewrite_event` | `hooks/bash-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Bash) — BRIEF_M0.md §1` |
 | `6e06fa7c8da41d98` | `manifest.hook_rewrite_event` | `hooks/bash-guard.sh:53` | `executed-not-loaded` | in a comment, in a file the client executes: `# exited 1, which PreToolUse treats as a non-blocking` |
-| `0820ddb450c18438` | `manifest.hook_rewrite_event` | `hooks/bash_guard.py:112` | `executed-not-loaded` | in a comment, in a file the client executes: `# The only two values PreToolUse gives meaning to (STACK` |
-| `5182511fb1344075` | `manifest.hook_rewrite_event` | `hooks/commit-review.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Bash) — the commit record` |
-| `aa92ea7b785d66ab` | `manifest.hook_rewrite_event` | `hooks/commit-review.sh:73` | `executed-not-loaded` | in a comment, in a file the client executes: `systemMessage`, not stderr: a PreToolUse hook that exits 0 has its` |
+| `0820ddb450c18438` | `manifest.hook_rewrite_event` | `hooks/bash_guard.py:114` | `executed-not-loaded` | in a comment, in a file the client executes: `# The only two values PreToolUse gives meaning to (STACK` |
+| `88a1ecf6e6c88b89` | `manifest.hook_rewrite_event` | `hooks/commit-review.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse (Bash) — the commit record` |
+| `a2b0af78575fc7d6` | `manifest.hook_rewrite_event` | `hooks/commit-review.sh:74` | `executed-not-loaded` | in a comment, in a file the client executes: `systemMessage`, not stderr: a PreToolUse hook that exits 0 has its` |
 | `0eaa69aec166c846` | `manifest.hook_rewrite_event` | `hooks/determinism-guard.sh:2` | `executed-not-loaded` | in a comment, in a file the client executes: `# PostToolUse (Write|Edit) — NFR-3 is` |
 | `a6f64078f2940568` | `manifest.hook_rewrite_event` | `hooks/lib/hook_ask.py:2` | `executed-not-loaded` | in a string or docstring, in a file the client executes: `"""Emit a PreToolUse `ask` decision. The reason` |
 | `369e1a761399ed26` | `manifest.hook_rewrite_event` | `hooks/lib/hook_ask.py:28` | `executed-not-loaded` | in a string or docstring, in a file the client executes: `"hookEventName": "PreToolUse",` |

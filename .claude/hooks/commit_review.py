@@ -1,4 +1,9 @@
-"""What a commit is about to record, put in front of the owner at approval.
+"""What a commit is about to record, printed where the owner will see it.
+
+Until 2026-12-26 that was "put in front of the owner at approval", because this
+asked. It reports now, by owner decision, so the record is available rather than
+unavoidable — the distinction this module's whole subject turns on, and the line
+was still the old one for two days after the change.
 
 The replacement for the checkpoint removed on 2026-09-22 — not an improvement
 beside it. Until then the owner staged every protected path by hand, and that
@@ -19,8 +24,11 @@ the same text either way — what changed is the wrapper, which is why the chang
 is in `commit-review.sh` and this docstring, and not here.
 
 Silent — no output — when the command contains no `git commit`. Exit 2 when the
-index cannot be read (H-9): a checkpoint that cannot show what it gates must
-refuse rather than wave the commit through with an empty list.
+index cannot be read (H-9): a record that cannot show what it reports on must
+refuse rather than wave the commit through with an empty list. **That refusal is
+the one thing here that still gates**, and it survived the conversion for the
+reason H-9 gives: "I could not look" and "I looked and it is fine" are different
+states whether or not anyone is asked to answer.
 
 The same KNOWN LIMIT as `bash_guard.py`: this reads shell text, so a commit
 spelled through a variable or a script is not recognised. It is the owner's
@@ -780,8 +788,9 @@ def review(root: Path, command: str = "") -> str:
     unstaged = _entries(_git(git, root, blanking, "diff", "--name-status", "-z"))
 
     lines = [
-        "Commit checkpoint. Staging no longer needs your hand (owner decision,",
-        "2026-09-22), so this is where you see what the commit records.",
+        "Commit record. Staging no longer needs your hand (owner decision,",
+        "2026-09-22), so this is where the commit's contents are printed. Nothing",
+        "stops here for an answer (owner decision, 2026-12-26).",
         "",
     ]
     if staged:

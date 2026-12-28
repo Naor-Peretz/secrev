@@ -1682,9 +1682,17 @@ def test_bash_refuses_unlisted_git_subcommand() -> None:
 
 def test_bash_permits_staging_a_protected_path() -> None:
     """Owner decision, 2026-09-22: staging no longer needs the owner's hand.
-    `git add` writes the index and never the file, so what it stages is exactly
-    what the Write/Edit guards already saw. The human checkpoint moved to
-    commit, which `settings.json` still asks about every time."""
+
+    `git add` writes the index and never the file, so this permits a write to
+    nothing. **Not "what the guards already saw"** — that was this docstring's
+    claim and a review disproved it, with a test writing into `threat-models/`
+    under the auto-approved gate; `bash_guard.py` carries the correction beside
+    the category. What it stages is whatever the *session* wrote.
+
+    The human look moved to commit, and since 2026-12-26 there is no human look:
+    `commit-review.sh` prints and `settings.json` allows `git commit`. This
+    docstring said it "still asks about every time" until 2026-12-28, which is
+    the permission half of a decision whose mechanism half had been swept."""
     assert bash("git add src/secrev/structure.py .claude/hooks/lib/paths.sh") == PASS_THROUGH
     assert bash("git add -A") == PASS_THROUGH
 
@@ -1772,11 +1780,20 @@ def test_ordinary_staging_is_not_disturbed() -> None:
     assert bash("git commit -m add") == PASS_THROUGH
 
 
-# ------------------------------------------------------ the commit checkpoint
+# ---------------------------------------------------------- the commit record
 #
 # Owner decision 2026-09-22 moved the human look at staged content from staging
 # to commit. commit-review.sh is what makes commit able to carry it: before, the
 # approval showed `git commit -m "..."` and nothing of the index.
+#
+# It was a *checkpoint* until 2026-12-26 — it asked — and is a record now, by
+# owner decision: the staged set is printed and nobody is stopped to read it.
+# The assertions below therefore hold that it still says the same things, and
+# that it does not ask. What replaced the look **at the commit** is
+# `pr-reviewer`'s refusal, and nothing else: `protected_snapshot.py` runs as
+# pytest's wrapper and never at a commit — `pre-commit` uses `check.sh --fast`,
+# which skips pytest — so it covers a protected path changed without a Write
+# only afterwards, in the full gate or in `async-check.sh`'s background run.
 
 
 def commit_tree() -> tempfile.TemporaryDirectory[str]:
@@ -4734,11 +4751,18 @@ AUTO_APPROVED = frozenset(
         #
         # What the owner accepted in exchange, stated here because this pin is
         # read when someone asks why a rule is present: the gate still runs in
-        # `pre-commit`, `scripts/protected_snapshot.py` still detects a protected
-        # path that changed without a Write or Edit (after the fact), and
-        # `pr-reviewer` refuses the commit on a finding. The third is the
-        # mechanical replacement for the look, and **it had never run when this
-        # was decided** — `TASKS_M7.md` item 20 carries that gap.
+        # `pre-commit`, and `pr-reviewer` refuses the commit on a finding. The
+        # second is the mechanical replacement for the look.
+        #
+        # `scripts/protected_snapshot.py` still detects a protected path changed
+        # without a Write or Edit, but **not here** — it wraps pytest, which the
+        # `--fast` gate `pre-commit` runs skips, so it fires in the full gate and
+        # in `async-check.sh` and never at a commit. Listing it beside
+        # "`pre-commit`" invites the reading that it runs at one, which is the
+        # defect corrected across the tree on 2026-12-28.
+        #
+        # It **had never run** when this was decided; it has now, and what its
+        # rounds refused is in `TASKS_M7.md` items 22, 24 and 25.
         "Bash(git commit:*)",
         "Bash(git restore --staged:*)",
         "Bash(git checkout -b:*)",

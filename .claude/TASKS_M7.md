@@ -650,10 +650,18 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         decision — and a review had demonstrated the hole it closed: a test file writing into
         `threat-models/` under the auto-approved gate, since `pytest` is code execution and `tests/`
         is not protected. That hole is now covered **after the fact** by
-        `scripts/protected_snapshot.py` in the gate, and **at the commit** by `pr-reviewer`'s
+        `scripts/protected_snapshot.py` — it is pytest's wrapper and `pre-commit` runs `--fast`, so
+        it **never runs at a commit**, and it sees only a change made *during* a watched run: the
+        full gate, or `async-check.sh`'s debounced background pytest — and **at the commit** by
+        `pr-reviewer`'s
         refusal. The second is the mechanical replacement and ~~**it has still never run**~~
-        (item 20). **Superseded by item 24**: it has now run four rounds and refused three commits,
-        and what it refused them for is recorded there. The window the next sentence describes is
+        (item 20). **Superseded by item 24**: it has run, and the rounds and what each refused are
+        recorded across **items 22, 24 and 25** — two separate review sequences, each numbering its
+        rounds from one, which is why a round is cited here as "`pr-reviewer`, round *n* of item
+        *m*" and never by its ordinal alone. **No total is given**: the first version of this
+        sentence said "twenty-two rounds and refused twenty", the arithmetic did not fit the rounds
+        the ledger records, it conflated the two sequences, and a running total is stale at the next
+        review by construction. The rounds are the record. The window the next sentence describes is
         therefore closed, but only for commits it actually reviews — it still executes less than its
         specification promises, so the honest statement is that the mechanical replacement is in
         place and partial rather than absent.
@@ -668,6 +676,104 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         historical records in `TASKS_M5.md`, `TASKS_M6.md`, `receipts.md` and `BRIEF_M4.md` are
         **left alone** — they record what the rule was and why, which is the third category and must
         not be "fixed".
+
+        **That sweep missed a second category of claim entirely, and no count is given for it.**
+        The owner's review of PR #42 found the first on 2026-12-28; a sweep for it found two more
+        and this entry then said "three"; `pr-reviewer` found five further ones in the very commit
+        that claimed that number, and then found the replacement number wrong too. What is listed
+        below is every place that was corrected, which is checkable by reading it; the figure that
+        was here twice was not. `CLAUDE.md` still
+        said `settings.json` "deliberately does not allow `git
+        commit`", one paragraph away from the entry this decision had just added to `allow` — and
+        `.claude/README.md` said it twice over, with the reasoning spelled out as a bullet. **Neither
+        contains the token the sweep grepped for.** `git grep -n "commit-review"` searches for the
+        *mechanism*, and these are claims about the **permission the mechanism justified**: the two
+        halves of one owner decision, stated in different vocabularies, so no search for either
+        finds both. The rule in `CLAUDE.md` says to search the replaced mechanism's old name; what
+        this shows is that a decision which trades one control for another has **two** names to
+        search, and the one nobody wrote down is the one that drifts.
+
+        **The five `pr-reviewer` added, in this project's own order of who reads them.** A
+        **printed string** first: `commit_review.py` printed `Commit checkpoint.` — read beside the
+        staged list it introduces, by someone who is not being asked anything, which is the single
+        worst place for that word and the one the sweep's own rule puts first. Then **product
+        comments**: that module's opening line still said "put in front of the owner at approval",
+        and `bash_guard.py` named "the commit checkpoint" as the backstop for a KNOWN LIMIT, where
+        the backstop is now something to read afterwards and the live half is the dialog beside it.
+        Then `.claude/README.md:52`, "**only commit asks**", twenty lines above the same file's "no
+        guard in this directory asks anything any more". Then a **test docstring**:
+        `test_bash_permits_staging_a_protected_path` said `settings.json` "still asks about every
+        time" — and, in the same four lines, that staged content is "what the Write/Edit guards
+        already saw", the claim `bash_guard.py` carries a correction for because a review disproved
+        it. Two false sentences in the docstring of the test that permits the thing, which is where
+        the next person hunting for this contract will look.
+
+        And one in the category that is hardest to see: the word "checkpoint" in
+        `protected_snapshot.py`'s own account of what covers the gap it cannot see. The hook does
+        still print protected paths in the index, so the claim holds and its *name* is of a human
+        decision that is gone — in the one paragraph written so that nobody reads more into a green
+        stage than it holds.
+
+        **`pr-reviewer` also found that paragraph overstating `protected_snapshot.py` itself**, in
+        the bullet justifying the removal of the human look: it does not run at a commit, being
+        pytest's wrapper under a `--fast` gate that skips pytest, and it sees only a change made
+        during a watched run. Reproduced by planting a protected file and running the checker: *"no
+        protected path changed during the test run"*. Naming a control that does not fire, inside
+        the argument for removing one that did, is the shape H-1 is about.
+
+        **The correction then overstated and understated in turn, two rounds running.** The first
+        attempt claimed the overstatement had been "removed everywhere else" while three further
+        copies stood — one of them **added by that same commit**, in `attack.py`, saying the script
+        "replaced the look" four lines from a README now saying it is not part of that. And the
+        reason given for deferring the remaining two was `STACK.md` being binding, which is true of
+        one and false of `commit-review.sh`, a hook the same commit edited twice over. Then the new
+        qualifier, "in the full gate only", was itself wrong the other way: `async-check.sh` runs
+        the same checker in the background after a `.py` edit, so the sentence written to stop a
+        control being overstated understated it instead. Both now say **never at a commit**, and
+        name the two runs where it does fire. Only `STACK.md` is left for the owner.
+
+        **The remaining uses of "checkpoint" are kept deliberately, and the rule is what is
+        recorded, not a count.** The word may name the hook — as *a place code runs* (the
+        planted-module and `.pyc` reasoning), as *the thing a wrapper would route around* (`env git
+        commit`), as what *refuses* on an unreadable index, or as history — and must not imply that
+        anybody is asked. Every use across the hooks, `protected_snapshot.py` and `attack.py` was
+        read against that and none makes the claim; the ones that did are corrected above.
+
+        **This entry said "six further uses" and the reviewer counted more than six**, one of
+        several counts in this branch to be wrong beside something that was right — the verdict
+        module's rule list and this item's own round totals are the others, and the first draft of
+        this sentence numbered it "the third" while the sentence about the totals also claimed to be
+        the third. A count is a second place to
+        state what the rule already says, it cannot be checked without redoing the sweep, and it
+        invites exactly the reading it was written to prevent: that anything unlisted was missed.
+        State the rule.
+
+        **Two claims in `STACK.md` are recorded and left for the owner** (`pr-reviewer`, this item's
+        rounds 23 and 24 — item 22 has a round 23 of its own, about something else). §8 carries the
+        `protected_snapshot.py` overstatement in the same words the rest of the tree has now
+        dropped; and it says `scope-guard.sh` "asks, so it remains visible", which H-10 in that same
+        document contradicts — the identical stale permission claim, in the text that binds the
+        mechanism. **Both are corrections of a description, not of a rule**, so the safe direction
+        is to raise them rather than let a binding document keep saying something measurably
+        untrue. They go with decision 3's `STACK.md` §5 edit, which is already a sanctioned spec
+        change, as separate paragraphs in their own commit.
+
+        **The printed string went the other way, and the reviewer's reason is why.** The first
+        version of this paragraph deferred it beside `STACK.md` "because `STACK.md` is binding" —
+        a reason that does not apply to `commit-review.sh`, which is a hook, in a directory this
+        same commit edited twice. A printed string is **first** in this project's sweep order, so
+        deferring the one item whose placement is worst, on a reason borrowed from a different
+        file, was the whole defect in one sentence. It is corrected.
+
+        **`pr-reviewer` did not catch it, and the first version of this entry said it did.** The
+        owner's external review of PR #42 found the `CLAUDE.md` line, and said in the same breath
+        that this is exactly the class of finding the reviewer is for *and that it missed it*. I
+        then wrote that the reviewer caught it and called that "the first evidence that the
+        reviewer answers the class of defect it was built for" — a claim about a control's
+        effectiveness, drawn from the one account the record contradicts, in the ledger entry whose
+        subject is claims that stop being true. The reviewer found **that**, which is the only
+        evidence about it worth having: it reads the ledger against itself, and what it reported
+        was two incompatible attributions in one change.
 
         **`hook_ask.py` now has no caller at all**, `syspy_ask` with it. A mechanism with no caller
         is one this project has removed before — the per-session answer ledger, built and deleted in
@@ -2153,7 +2259,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         decisions taken in code. The owner ruled on all eight the same day. Each ruling lands in its
         own commit and is recorded here as it lands, with what was measured and what the ruling does
         *not* cover; **the box stays open until all eight are here.** Recorded so far: **decision 1**
-        (the verdict cache). Still to come: 2 the stale `CLAUDE.md` line and a second sweep,
+        (the verdict cache — F93 and the review rounds that followed it, **below in this item**, not
+        in item 21 or 24, which the first version of this line named) and **decision 2** (the stale
+        permission claims and the second sweep — in item 21, where the sweep it corrects lives,
+        rather than copied here; this list points, it does not duplicate). Still to come:
         3 the lexical symlink narrowing and `STACK.md` §5, 4 measuring what the reviewer can read,
         5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
         M8's first box, 7 the CI matrix, 8 the three-state `destination` field in §7.

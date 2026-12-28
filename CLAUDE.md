@@ -409,7 +409,9 @@ What costs time every session, and how it goes instead:
   — the owner's look happened there. **Since 2026-12-26, by owner decision, it prints and no
   longer asks**, so the look is available and nobody is stopped to take it; `hook_ask.py` has no
   caller left. The hole that moved here is therefore covered after the fact by
-  `scripts/protected_snapshot.py` and at the commit by `pr-reviewer`, not by anyone's judgment. `git add` flags are an **allowlist** (`-A`,
+  `scripts/protected_snapshot.py` — **never at a commit**, since it is pytest's wrapper and
+  `pre-commit` runs `--fast`; it runs in the full gate and in `async-check.sh`'s background
+  pytest — and at the commit by `pr-reviewer`, not by anyone's judgment. `git add` flags are an **allowlist** (`-A`,
   `--all`, `-u`, `--update`), checked on *every* `git add` in the line whether or not a
   protected path is named: `-f` (gitignored files — `.env`, `notes/`), `--chmod` and
   `--pathspec-from-file` are refused, as are a chain after a stage and an option before `add`.
@@ -818,9 +820,14 @@ writes the project** (`settings.local.json`, `hooks/state/`). A rule about how c
 should never have to be read as a rule about the code. The rest of `.claude/` is committed — a
 contributor who clones without it loses every guard while the gate still says green.
 
-`settings.json` allows `git add`, branch creation, and read-only `git`/`gh`. It deliberately does
-not allow `git commit` or `git push`: push is outward-facing and is asked every time, and commit is
-the last checkpoint before work becomes history.
+`settings.json` allows `git add`, branch creation, read-only `git`/`gh`, and — since 2026-12-26, by
+owner decision — `git commit`. It deliberately does not allow `git push`, which is outward-facing
+and is asked every time. Commit used to be refused on the same reasoning, as the last checkpoint
+before work becomes history; what replaces that checkpoint is mechanical rather than a dialog, which
+is the point of the change: `commit-review.sh` prints the staged set at every commit, and
+`pr-reviewer` **refuses** the commit on a blocking finding. The sentence above said the opposite
+from the commit that added the entry until 2026-12-28, which is the class of defect `pr-reviewer`
+exists to catch and which it **missed** — an external review found it.
 
 ## The binding documents and their precedence
 
