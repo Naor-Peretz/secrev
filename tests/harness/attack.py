@@ -5034,6 +5034,200 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
     )
 
 
+def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, bool, str]:
+    """Run the hook twice on one staged tree with a stub reviewer.
+
+    Returns the second run's exit code, how many times the stub was called, and
+    whether the cache entry survived, plus the findings file.
+
+    There is no way to ask this question without running a review to completion,
+    which is why it needs a stub: `_planted_cache_run` only ever enters through
+    the cache, where the variables that broke are temporary files.
+    """
+    git = shutil.which("git")
+    assert git, "git is required for the pre-commit hook tests"
+    shell = shutil.which("sh")
+    assert shell, "a POSIX shell is required for the pre-commit hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "r"
+        (repo / "scripts").mkdir(parents=True)
+        (repo / ".claude" / "hooks" / "lib").mkdir(parents=True)
+        (repo / ".claude" / "agents").mkdir(parents=True)
+        for rel in (
+            Path(".claude") / "hooks" / "pr_review.sh",
+            Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+            Path(".claude") / "hooks" / "lib" / "syspy.sh",
+            Path(".claude") / "agents" / "pr-reviewer.md",
+            Path("scripts") / "pr_review_verdict.py",
+        ):
+            (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+        stub = Path(tmp) / "bin"
+        stub.mkdir()
+        calls = Path(tmp) / "calls"
+        calls.write_text("", encoding="utf-8")
+        (stub / "claude").write_text(
+            "#!/bin/sh\n"
+            f"echo call >>'{calls}'\n"
+            "rm -f review/exec-probe\n"
+            f"{verdict_body}\n"
+            f"exit {exit_code}\n",
+            encoding="utf-8",
+        )
+        (stub / "claude").chmod(0o755)
+
+        for args in (["init", "-q"], ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+        tree = subprocess.run(
+            [git, "write-tree"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        head = subprocess.run(
+            [git, "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+        code = -1
+        for _ in range(2):
+            done = subprocess.run(
+                [shell, str(repo / ".claude" / "hooks" / "pr_review.sh")],
+                check=False,
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                env={
+                    "PATH": f"{stub}:/usr/bin:/bin",
+                    "HOME": tmp,
+                    "CLAUDE_PROJECT_DIR": str(repo),
+                    "GIT_PREFIX": "",
+                },
+            )
+            code = done.returncode
+        state = repo / ".git" / "pr-reviewer"
+        findings = state / f"findings-{head}.md"
+        # Read inside the block: the temporary directory is gone outside it, so
+        # every one of these would answer False or "" and could not fail.
+        return (
+            code,
+            len([line for line in calls.read_text(encoding="utf-8").split() if line]),
+            (state / f"{tree}.md").is_file(),
+            findings.read_text(encoding="utf-8") if findings.is_file() else "",
+        )
+
+
+def test_a_completed_review_leaves_a_cache_entry_behind() -> None:
+    """A second attempt at one tree must not pay for a second review.
+
+    `finish` defaulted its print-and-record path with `: "${FINDINGS_SRC:=$VERDICT}"`,
+    and `:=` **assigns** — so the exit trap, which removes whatever that variable
+    holds, deleted the entry the run had just cached. Every genuine review left
+    nothing behind: only planted entries could ever be served, which is the
+    reverse of what the cache was added for, and four separate sentences said the
+    second commit of a tree was free. Found by review (F23, round 5) and measured
+    with this stub: two runs, two model calls, the entry absent after both.
+
+    It also raised `rounds-$PARENT` on each retry of an *unchanged* tree, so a
+    refusal could be walked to round 3, where R2 begins accepting `recorded-open`.
+
+    Run rather than read, and twice rather than once, because the defect was in
+    what the first run left behind — `_planted_cache_run` enters through the
+    cache, where these variables are temporary files, so no amount of planting
+    could have seen it.
+    """
+    code, calls, kept_entry, _ = _stub_reviewed_twice(
+        'printf "%s\\n" "No findings." "" "REVIEW: clean"', 0
+    )
+    assert kept_entry, (
+        "a completed clean review left no cache entry, so the next attempt at the same "
+        "tree pays for another full review — and the hook says it does not"
+    )
+    assert calls == 1, (
+        f"the reviewer was called {calls} times for one tree; the second attempt was "
+        "meant to be answered from the cache with no model call"
+    )
+    assert code == 0, f"the second attempt at a cleanly reviewed tree answered {code}"
+
+
+def test_a_refused_tree_is_refused_again_without_a_second_review() -> None:
+    """The other half of F23, and the one that walks a refusal towards round 3.
+
+    A refused tree that is committed again unchanged used to get a whole new
+    review, because the trap had deleted its entry — and each retry also raised
+    `rounds-$PARENT`, so an unchanged tree could be walked to round 3, where R2
+    begins accepting `recorded-open` as a resolution.
+
+    This is deliberately *not* the test for F25's carried description. A first
+    draft asserted that here, and both mutations of the F25 fix added **zero**
+    failures: the stub itself reports the finding, so the body is in the cached
+    output and survives however the findings file is written. The property only
+    exists where a finding is *carried* from another tree, which is the planted
+    case in `test_a_forged_cache_decision_is_not_believed`, and that is where it
+    is asserted. A test placed next to a fix is not the same as a test of it.
+    """
+    code, calls, kept_entry, _ = _stub_reviewed_twice(
+        'printf "%s\\n" "FINDING F1 | security | CONFIRMED | introduced | blocking" '
+        '"Tree B was refused for this." "REVIEW: findings"',
+        0,
+    )
+    assert code == 1, f"a blocking review did not refuse on the second attempt: exit {code}"
+    assert kept_entry, "a completed blocking review left no cache entry behind"
+    assert calls == 1, (
+        f"the reviewer was called {calls} times; a refused tree is refused again from the "
+        "cache, and re-reviewing it unchanged is what walks a refusal towards round 3"
+    )
+
+
+def test_no_test_in_this_file_has_swallowed_another() -> None:
+    """A deleted `def` line leaves the next test's body inside its predecessor.
+
+    This happened: an edit in round 5 replaced the block ending at
+    `def test_a_failing_product_gate_still_refuses_the_commit() -> None:` and
+    dropped that line, so the gate test's docstring became a stray expression
+    mid-function and its assertions ran only if every cache assertion above them
+    passed — a cache regression would have hidden a gate regression, and a gate
+    failure would have been reported under a cache test's name. Found by review
+    (F26, round 6), and only because it compared the suite's count against the
+    round before; nothing here asserted either the count or the shape.
+
+    A count would be the wrong check — every new test changes it, so it would be
+    edited on the way past rather than read. The *shape* is what cannot happen
+    legitimately: a string expression that is not the first statement of its
+    function is a docstring whose `def` went missing. There are none today, so
+    the assertion is "none", not "no more than n".
+
+    KNOWN LIMIT, measured rather than assumed: this sees only a test that *has* a
+    docstring, and 41 of them do not — deleting one of those `def` lines leaves
+    nothing stray to find (F29, round 7). Closing it means requiring a docstring
+    on every `test_` function, which is 41 additions and belongs in its own
+    change rather than inside a commit about the verdict cache; the obligation is
+    in `TASKS_M7.md` item 25. The name says "swallowed another" and this catches
+    the documented majority, so the limit is stated here and not left for the
+    next reader to discover from a green run.
+    """
+    source = (REPO / "tests" / "harness" / "attack.py").read_text(encoding="utf-8")
+    stray = [
+        (node.name, statement.lineno)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef)
+        for index, statement in enumerate(node.body)
+        if index
+        and isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+    ]
+    assert not stray, (
+        "a string statement sits mid-function, which is what a docstring becomes when the "
+        f"`def` line above it is deleted — that test now runs inside its predecessor: {stray}"
+    )
+
+
 def test_a_failing_product_gate_still_refuses_the_commit() -> None:
     """Run, rather than read, because reading is what missed it.
 
@@ -5275,6 +5469,439 @@ def test_the_verdict_is_computed_and_not_declared() -> None:
         "R5 is gone: the verdict now defers to the reviewer's last line, and a "
         "dropped finding with 'REVIEW: clean' would pass"
     )
+
+
+def _planted_cache_run(
+    output: str,
+    decision: str,
+    round_text: str | None,
+    *,
+    with_claude: bool = True,
+    prior_findings: str | None = None,
+    runs: int = 1,
+) -> tuple[int, bool, str, str]:
+    """Run pr_review.sh in a throwaway repository over a planted cached verdict.
+
+    Returns its exit code and whether it left an `approved-tree` marker, because
+    those are two different answers: the hook exits 0 both for "approved" and for
+    "not reviewed, and the next commit is refused", and only the marker tells
+    them apart.
+
+    `with_claude` decides whether `claude` is visible on PATH, and the answer has
+    to be asked both ways rather than inherited from the machine. A case here
+    asserted only "not 0" and reasoned that the throwaway repository carries no
+    prompt, so the hook would refuse with 2 — but `command -v claude` is tested
+    *before* the prompt is read, so on any machine without it, CI included, the
+    same case reached `no_verdict` and exited 0. The assertion would have gone
+    red in CI and nowhere else (the reviewer's F9). When `claude` is absent the
+    PATH is stripped of the directory holding it; no stub is installed, because a
+    stub that answers is a different review rather than a missing one.
+    """
+    needed = (
+        ".claude/hooks/pr_review.sh",
+        ".claude/hooks/lib/git_safe.sh",
+        ".claude/hooks/lib/syspy.sh",
+        "scripts/pr_review_verdict.py",
+    )
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    env.pop("SECREV_REVIEW_DISABLED", None)
+    if not with_claude:
+        # **Every directory holding one, not the first.** `shutil.which` returns
+        # one answer and this machine has two `claude` binaries, one under
+        # `~/.nvm` and one in `/usr/local/bin`, so dropping the first left the
+        # second on PATH and the case asserted nothing here while the ledger said
+        # it did (the reviewer's F12, round 3). Then checked, because a PATH
+        # built to hide something has to be asked whether it hid it — and asked
+        # about `git` and `sh` too, since a test that fails for want of `git`
+        # accepts the same exit code for the wrong reason.
+        kept = []
+        for entry in env.get("PATH", "").split(":"):
+            if entry and shutil.which("claude", path=entry) is None:
+                kept.append(entry)
+        env["PATH"] = ":".join(kept)
+        assert shutil.which("claude", path=env["PATH"]) is None, (
+            "the no-claude case still has claude on PATH, so it tests nothing"
+        )
+        for tool in ("git", "sh"):
+            assert shutil.which(tool, path=env["PATH"]) is not None, (
+                f"hiding claude also hid {tool}; this case would fail for the wrong reason"
+            )
+    git = shutil.which("git") or "git"
+    with tempfile.TemporaryDirectory() as raw:
+        tmp = Path(raw)
+
+        def run(*args: str) -> str:
+            return subprocess.run(
+                [git, *args], cwd=tmp, capture_output=True, text=True, check=True, env=env
+            ).stdout
+
+        run("init", "-q", "-b", "main")
+        run("config", "user.email", "t@example.invalid")
+        run("config", "user.name", "T")
+        for rel in needed:
+            dst = tmp / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / rel, dst)
+        run("add", "-A")
+        run("commit", "-q", "--no-verify", "-m", "base")
+
+        (tmp / "f.txt").write_text("x\n", encoding="utf-8")
+        run("add", "f.txt")
+        tree = run("write-tree").strip()
+        state = tmp / ".git" / "pr-reviewer"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / f"{tree}.md").write_text(output, encoding="utf-8")
+        (state / f"{tree}.md.decision").write_text(decision, encoding="utf-8")
+        if round_text is not None:
+            (state / f"{tree}.md.round").write_text(round_text, encoding="utf-8")
+        head = run("rev-parse", "HEAD").strip()
+        findings = state / f"findings-{head}.md"
+        if prior_findings is not None:
+            findings.write_text(prior_findings, encoding="utf-8")
+
+        code = -1
+        for _ in range(runs):
+            proc = subprocess.run(
+                [shutil.which("sh") or "/bin/sh", str(tmp / ".claude" / "hooks" / "pr_review.sh")],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**env, "CLAUDE_PROJECT_DIR": str(tmp)},
+            )
+            code = proc.returncode
+        kept = findings.read_text(encoding="utf-8") if findings.is_file() else ""
+        return code, (state / "approved-tree").exists(), kept, proc.stdout + proc.stderr
+
+
+def test_a_forged_cache_decision_is_not_believed() -> None:
+    """The stored exit code is recomputed from the stored output, not read back.
+
+    `pr_review.sh` cached its decision as a bare exit code and trusted it, so
+    `echo 0 > .git/pr-reviewer/$(git write-tree).md.decision` bought a clean
+    verdict with no model call and no record: `.git/` is outside the protected
+    set, so `bash_guard` permits that command and its redirect, and both halves
+    of the path are computable by whoever is committing. Found by external
+    review (M7 item 25, F93) and fixed by owner decision, 2026-12-28.
+
+    This runs the forgery rather than describing it — a guard nobody has tried
+    to defeat is an assumption (H-8) — and it holds two cases, because only the
+    pair distinguishes the fix from refusing everything:
+
+    - a stored output that computes to BLOCKING with the decision forged to `0`
+      must refuse, and
+    - a genuinely clean stored verdict must still be served, with no model call.
+
+    Measured against a copy with the old line restored: four of five planted
+    cases change their answer, and the fifth is the clean one, identical by
+    design. The reverse forgery (`1` over a clean output) also flips, so the
+    computation beats the stored byte in both directions, which is R5's own
+    property arriving one level out.
+
+    KNOWN LIMIT, asserted nowhere because it is true: a forger who writes
+    `REVIEW: clean` into the cached *output* still passes. No local check holds
+    against the agent this hook runs beside; what covers that is the record in
+    `commit_review.py`, which reports a cache-served verdict at the level it
+    reports `--no-verify`.
+    """
+    blocking = (
+        "FINDING F1 | security | CONFIRMED | introduced | blocking\n"
+        "The stored output says this commit is refused.\n"
+        "REVIEW: findings\n"
+    )
+    code, approved, _, _ = _planted_cache_run(blocking, "0", "1")
+    assert code == 1 and not approved, (
+        "a cached verdict whose output computes to blocking was served as clean "
+        f"because its stored decision byte said 0 (exit {code}, approved={approved}) — "
+        "the forgery F93 demonstrated is back"
+    )
+
+    # **The case the first fix got wrong, in the one direction that matters.**
+    # An entry with no round called `no_verdict`, which exits 0 on a first
+    # offence — so a tree the reviewer had refused, cached as `1` with no round
+    # beside it, went from exit 1 to exit 0, and every entry written before the
+    # round file existed is in that state. It is a cache *miss* now, and a miss
+    # alone was still not enough: with nothing reviewable the miss reaches
+    # `no_verdict` too. What closes it is that a stored decision of `1` is
+    # trusted, since trusting it can only refuse.
+    #
+    # Asked with and without `claude`, and the second is the case that matters:
+    # `command -v claude` is tested before the prompt is read, so the first
+    # version of this assertion passed here and would have failed in CI alone.
+    # Two more shapes of unusable round go with it, both of which the earlier
+    # `tr -d` filter let through as a no-verdict.
+    # With no `claude` the answer must be exactly 1 — the stored refusal — and
+    # not merely "not 0": with `claude` visible this throwaway repository refuses
+    # with 2 for want of a prompt, which is a different reason reaching the same
+    # assertion, and `!= 0` could not tell them apart (F12).
+    for label, round_text in (
+        ("no round", None),
+        ("round is a bare newline", "\n"),
+        ("round spans two lines", "1\n2\n"),
+    ):
+        code, approved, _, _ = _planted_cache_run(blocking, "1", round_text, with_claude=False)
+        assert code == 1 and not approved, (
+            f"a cached blocking verdict was not refused with no claude on PATH "
+            f"({label}: exit {code}, approved={approved}) — F2 is back: a tree the "
+            "reviewer refused passes because its cache entry cannot be recomputed"
+        )
+        code, approved, _, _ = _planted_cache_run(blocking, "1", round_text)
+        assert code != 0 and not approved, (
+            f"a cached blocking verdict was permitted ({label}, claude present: exit "
+            f"{code}, approved={approved})"
+        )
+
+    code, approved, _, _ = _planted_cache_run("No findings.\n\nREVIEW: clean\n", "0", "1")
+    assert code == 0 and approved, (
+        "a genuinely clean cached verdict is no longer served "
+        f"(exit {code}, approved={approved}) — the recomputation refuses the "
+        "cache it was meant to re-derive, which is an over-refusal and not a fix"
+    )
+
+    # **A clean cached verdict must not erase another tree's findings.** R4
+    # carries a blocking finding from the findings file into the recomputation,
+    # so the first run refuses — and the refusal then wrote the clean output over
+    # the findings file, so the second run recomputed against *that* and passed
+    # with no model call. Two runs, because one proves nothing: the hole was in
+    # what the first run left behind (F18, round 4).
+    # The description, not just the header line: `pr_review_verdict.py` carries a
+    # finding by printing its one grammar line, so recording that over the
+    # findings file leaves an id with no file, no reproduction and no suggested
+    # fix — for the committing agent now and for the next reviewer's
+    # `previous.md` (F25, round 5). The file is asserted **unchanged**, because
+    # content that merely happens to contain the body would pass a substring test
+    # while still replacing someone else's report with a tree that was not
+    # reviewed; and the body is asserted in the printed refusal too, since the
+    # agent being refused reads stderr and not the file.
+    prior = (
+        "FINDING F1 | security | CONFIRMED | introduced | blocking\n"
+        "Another tree was refused for this, and here is the reproduction.\n"
+        "REVIEW: findings\n"
+    )
+    for runs in (1, 2, 3):
+        code, approved, kept, printed = _planted_cache_run(
+            "No findings.\n\nREVIEW: clean\n", "0", "1", prior_findings=prior, runs=runs
+        )
+        assert code == 1 and not approved, (
+            f"after {runs} run(s) on a tree whose cached verdict is clean while a blocking "
+            f"finding stands on the same parent, the hook answered exit {code} "
+            f"(approved={approved}) — a stale clean cache cleared a finding R4 was carrying"
+        )
+        assert kept == prior, (
+            f"after {runs} run(s) the findings file is no longer the report that raised F1; "
+            f"a refusal that reviewed nothing rewrote someone else's record: {kept!r}"
+        )
+        assert "here is the reproduction" in printed, (
+            f"after {runs} run(s) the refusal names F1 without describing it, so whoever has "
+            f"to settle it is told an id and nothing else: {printed!r}"
+        )
+
+    # **And the file is kept only when the refusal is carrying someone else's
+    # findings alone.** "Anything carried" is not the same question: a cached
+    # output can block on its own account too, and keeping the file then left
+    # *its* findings nowhere — tree A refused for F1, tree B refused for F2 with
+    # F1 resolved, A committed again, and F1 left `previous.md` entirely, so R4
+    # had nothing to carry once F2 was fixed (F27, round 6). Both ids must
+    # survive, which no clean-cached case could have shown.
+    _, _, kept, _ = _planted_cache_run(
+        "FINDING F1 | security | CONFIRMED | introduced | blocking\nA's own.\nREVIEW: findings\n",
+        "1",
+        "1",
+        prior_findings=(
+            "FINDING F2 | security | CONFIRMED | introduced | blocking\n"
+            "B's own.\nRESOLVED F1 | fixed\nREVIEW: findings\n"
+        ),
+    )
+    # Keyed on each **FINDING line**, not on the bare id. `"F1" in kept` passed
+    # with the fix reverted, because the kept file holds `RESOLVED F1 | fixed` —
+    # the substring matched the resolution rather than the finding, which is the
+    # weakness this project warns about, in the assertion written to prove the
+    # fix. Measured: that spelling added zero failures.
+    for finding in ("F1", "F2"):
+        line = f"FINDING {finding} | security | CONFIRMED | introduced | blocking"
+        assert line in kept, (
+            f"{finding}'s finding line is gone from the findings file after a refusal that "
+            "blocks on its own account while carrying another tree's: R4 cannot carry what is "
+            f"not recorded, so silence on it later clears it. File: {kept!r}"
+        )
+
+    # Keyed on what is *passed to the decision*, not on whether the stored byte
+    # is mentioned at all: the hook still reads it, to report a disagreement
+    # between it and the recomputation, and an assertion on the spelling went red
+    # for that while the mechanism was intact — F86's class, one more time.
+    hook = _shell_code(REPO / ".claude" / "hooks" / "pr_review.sh")
+    assert 'finish "$(cat "$VERDICT.decision")"' not in hook, (
+        "pr_review.sh hands the stored decision byte straight to finish again"
+    )
+    assert 'finish "$CACHED_CODE"' in hook, (
+        "the cache path no longer decides from a recomputation of the stored output"
+    )
+
+
+def test_the_commit_record_says_when_a_verdict_comes_from_cache() -> None:
+    """A commit nobody reviewed must not read like one that was reviewed.
+
+    The recomputation above raises the bar and does not close the door, so the
+    record is the part that actually covers a forged cached *output*. It is
+    reported at the level `--no-verify` is reported, by owner decision of
+    2026-12-28, for the reason that decision gives: prevention against the agent
+    this hook runs beside is not available and exposure is.
+
+    **This runs the checkpoint; the first version only read its source.** Four
+    `"text" in source` assertions passed with the notice dead — `elif cached is
+    not None:` changed to `elif False:` leaves every asserted string in place —
+    and one of them carried a comment claiming it was "keyed on the branch that
+    prints" while matching only the call's text. Found by the reviewer on this
+    commit (F5). Three answers are held, because the third is the one F4 showed
+    was missing:
+
+    - a planted verdict for the index's own tree is announced;
+    - a verdict for some other tree is not (the notice is keyed on the hash);
+    - a line that stages before committing says "unknown" instead of either.
+    """
+    git = shutil.which("git")
+    assert git, "git is required for the commit checkpoint tests"
+    with commit_tree() as name:
+        root = Path(name)
+        stage(root, "f.txt")
+        tree = subprocess.run(
+            [git, "write-tree"], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        state = root / ".git" / "pr-reviewer"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / f"{tree}.md").write_text("REVIEW: clean\n", encoding="utf-8")
+        (state / f"{tree}.md.round").write_text("1", encoding="utf-8")
+
+        _, served, _ = commit_review(root, "git commit -m x")
+        assert "cached verdict for this exact tree" in served, (
+            "a commit whose tree already has a cached verdict was recorded as though "
+            f"it would be reviewed; the checkpoint said:\n{served}"
+        )
+
+        _, staging, _ = commit_review(root, "git add f.txt && git commit -m x")
+        assert "unknown" in staging, (
+            "a line that stages before committing was recorded as if this check could "
+            f"hash the tree it commits (F4); the checkpoint said:\n{staging}"
+        )
+
+        # **The spellings that were called stable while the docstring claimed an
+        # allowlist** (the reviewer's F10). An unrecognised option fell through
+        # to `continue`, so `-p`, `--interactive` and the abbreviation `--al`
+        # read as safe; `-S` and `-u` take attached values only, so the token
+        # after either is a pathspec and was being swallowed as a value; and
+        # anything in front of `git` points the command at another index
+        # entirely. Each must say "unknown" rather than describe a tree this
+        # check never hashed.
+        for line in (
+            "git commit -p -m x",
+            "git commit --patch -m x",
+            "git commit --interactive -m x",
+            "git commit --al -m x",
+            "git commit -S f -m x",
+            "git commit -u f -m x",
+            "git commit -m x f.txt",
+            "git commit -am x",
+            "git commit --include f.txt -m x",
+            "GIT_INDEX_FILE=/tmp/other-index git commit -m x",
+            "git -C .. commit -m x",
+            "git --git-dir=/tmp/elsewhere commit -m x",
+            # Position, not kind: anything *before* the commit can have moved
+            # the index, and its name does not say whether it did (F14).
+            "cd .. && git commit -m x",
+            "export GIT_INDEX_FILE=/tmp/i; git commit -m x",
+            "make stage && git commit -m x",
+            "git add f.txt; git commit -m x",
+            # A second commit means a later tree this check never hashed, and a
+            # git command inside a substitution runs before the commit does (F19).
+            "git commit -m x && git add f.txt && git commit -m y",
+            'git commit -m "$(git add f.txt; echo x)"',
+            # **A body's commands are allowlisted, not tested for being git.**
+            # Refusing only a `git` call inside a body left these three stable
+            # while the docstring said any preceding command made the answer
+            # unknown "whatever it is" — the class stated, the instance
+            # implemented (F28, round 7).
+            'git commit -m "$(make stage)"',
+            'git commit -m "$(sh stage.sh)"',
+            'git commit -m "`python3 stage.py`"',
+            'git commit -m "$(echo x)"',
+            # A program the shell runs before the commit, reached by a spelling
+            # `all_tokens` does not collect at all, so neither branch above saw
+            # it (F35). Both directions of the substitution.
+            "git commit -F <(make stage)",
+            "git commit -m x > >(tee log)",
+            # A heredoc body lexes into the *message text*, so its words are
+            # tested as command names and this is unknown every time (F33). The
+            # row is here because that is what the code does, not because it is
+            # the answer anyone wants: the comment beside it says so, and said
+            # the opposite for a round.
+            "git commit -m \"$(cat <<'E'\nfix: one thing\nE\n)\"",
+        ):
+            _, said, _ = commit_review(root, line)
+            assert "unknown" in said, (
+                f"{line!r} was recorded as though this check could hash the tree it "
+                f"commits (F10); the checkpoint said:\n{said}"
+            )
+
+        # And the ordinary shapes must not say it, or the notice is noise and a
+        # reader learns to skip it (H-9). This is the half that caught the first
+        # attempt, where `-m x` had its value read as a pathspec.
+        for line in (
+            "git commit -m x",
+            "git commit -m x --amend",
+            "git commit --message=x",
+            "git commit -qm x",
+            "git commit -S -m x",
+            "git commit --author=A --date=2026-01-01 -m x",
+            "git commit --no-verify -m x",
+            # And nothing *after* a commit can change what it recorded, which
+            # these two were being blamed for (F15). The second leaves its file
+            # descriptor in the commit's own segment.
+            "git commit -m x && git status",
+            "git commit -m x 2>&1 | tail -5",
+            "git commit -m x > /tmp/out.txt",
+            # A body of reads stays stable, which is how a message gets written.
+            # `git log` is keyed in the guard's table by two words, and keying
+            # only the name refused this line — a notice wrong about the ordinary
+            # case is one a reader stops believing (H-9).
+            'git commit -m "$(cat msg.txt)"',
+            'git commit -m "$(git log -1 --format=%s)"',
+            # The form this repository is told to use for a message naming a
+            # protected path. Refusing it as unknown would make the notice wrong
+            # about the very shape the rules prescribe.
+            "git commit -F msg.txt",
+        ):
+            _, said, _ = commit_review(root, line)
+            assert "unknown" not in said, (
+                f"{line!r} commits the index exactly as it stands, and the checkpoint "
+                f"called it unreadable or unstable:\n{said}"
+            )
+
+        # The two states the notice must not conflate (F3, F13): an entry with no
+        # usable round is announced as one the hook will review again, and an
+        # empty stored output is not announced at all, exactly as the hook's `-s`
+        # test treats it.
+        (state / f"{tree}.md.round").unlink()
+        _, unusable, _ = commit_review(root, "git commit -m x")
+        assert "will not" in unusable and "makes no model call" not in unusable, (
+            "an entry the hook will not reuse was announced as though committing it "
+            f"costs no model call (H-9); the checkpoint said:\n{unusable}"
+        )
+        (state / f"{tree}.md").write_text("", encoding="utf-8")
+        (state / f"{tree}.md.round").write_text("1", encoding="utf-8")
+        _, empty, _ = commit_review(root, "git commit -m x")
+        assert "cached verdict for this exact tree" not in empty, (
+            "an empty stored output was announced as a cached verdict, though the hook "
+            f"rejects it and reviews again; the checkpoint said:\n{empty}"
+        )
+
+        (state / f"{tree}.md").unlink()
+        (state / f"{tree}.md.round").unlink()
+        (state / f"{'0' * 40}.md").write_text("REVIEW: clean\n", encoding="utf-8")
+        _, other, _ = commit_review(root, "git commit -m x")
+        assert "cached verdict for this exact tree" not in other, (
+            "the cache notice fired for a verdict belonging to a different tree, so it "
+            f"would be false on most commits (H-9); the checkpoint said:\n{other}"
+        )
 
 
 # ------------------------------------------------------------------- runner

@@ -2148,6 +2148,756 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         concerns, and three review rounds is the measurement behind that sentence rather than a
         preference.
 
+25. - [ ] **An external review of PR #42, and eight owner decisions on it** (2026-12-28). The review
+        read the branch at `f2ff362` and raised three security findings, two false claims and three
+        decisions taken in code. The owner ruled on all eight the same day. Each ruling lands in its
+        own commit and is recorded here as it lands, with what was measured and what the ruling does
+        *not* cover; **the box stays open until all eight are here.** Recorded so far: **decision 1**
+        (the verdict cache). Still to come: 2 the stale `CLAUDE.md` line and a second sweep,
+        3 the lexical symlink narrowing and `STACK.md` §5, 4 measuring what the reviewer can read,
+        5 the mixed-scope commit accepted as an exception, 6 the CI reviewer and the container as
+        M8's first box, 7 the CI matrix, 8 the three-state `destination` field in §7.
+
+        **The box was ticked and the claim was "each is recorded here", with one of eight present**
+        — caught by the reviewer on the commit that wrote it (F11). A ledger overstating its own
+        completeness is the defect this ledger exists to prevent, one level up.
+
+        The external review's findings continue item 24's sequence from F93. The reviewer's own
+        findings *about these commits* are numbered from F1 again, per round, and are referred to
+        here as "the reviewer's Fn, round n" so the two sequences are not read as one.
+
+        **F93 — the reviewer's verdict cache could be forged, silently. Fixed.** `pr_review.sh`
+        stored its decision as a bare exit code in `.git/pr-reviewer/<tree>.md.decision` and read it
+        back without computing anything, so `echo 0 > …` bought a clean verdict with no model call
+        and no record. `.git/` is outside the protected set, so `bash_guard` permits that command
+        and its redirect, and both halves of the path are computable by whoever is committing. The
+        review's own framing is the part worth keeping: it differs from `--no-verify` in kind and
+        not in degree, because the flag is reported in the commit record and this was reported
+        nowhere.
+
+        **The adjacent half had been written down and the trust had not.** `snap()`'s comment names
+        `.git/`, "including this hook's own cached decisions", as somewhere it cannot see — which is
+        where a verdict could be *written*, never that one would be *believed*. A comment can name
+        the right hole and still leave the reader looking at the wrong half of it.
+
+        **Owner decision, 2026-12-28.** Recompute from the stored output instead of reading the
+        byte; store the round beside the verdict so R2 and R3 are applied as they were applied the
+        first time; and report a cache-served verdict in the commit record at the level
+        `--no-verify` is reported. **What the decision does not cover, accepted explicitly:** a
+        forger who writes `REVIEW: clean` into the cached *output* still passes. No local check
+        holds against the agent this hook runs beside, so the remedy is exposure rather than
+        prevention — which is the same reasoning that put `commit-review.sh` on a reporting footing
+        on 2026-12-26, and the same reasoning that makes the CI reviewer **the only real answer to
+        this class** — to be M8's first box under decision 6, which has not landed yet. It is
+        written that way because it had been written as already placed, two paragraphs above a list
+        calling the same decision pending, with no `BRIEF_M8.md` anywhere in the tree to hold it
+        (the reviewer's F17, round 3). An obligation reads as discharged the moment it is written in
+        the past tense, which is how M2's Q7 was lost for three milestones.
+
+        **Measured, not argued.** Five planted verdicts against a copy with the old line restored:
+        four change their answer and the fifth is the genuinely clean one, identical by design, so
+        the fix is not an over-refusal. The reverse forgery — `1` over a clean output — flips too,
+        so the computation beats the stored byte in both directions, which is R5's own property
+        arriving one level out.
+
+        **The reviewer then refused this commit twice over, and was right both times.** Round 1
+        raised five blocking findings and three notes against the fix itself. Two of the blocking
+        ones were defects the fix introduced:
+
+        - **F2 (security): a cache entry that could not be recomputed was treated as *no verdict*
+          rather than as a cache miss**, and `no_verdict` exits 0 on a first offence. So a tree the
+          reviewer had already refused — cached as `1` with no round beside it — went from exit 1
+          to exit 0, and **every entry written before the round file existed is in that state**.
+          Measured in a throwaway repository: old line exit 1, first fix exit 0. Found by reading,
+          where the probe written to catch exactly this class planted only a forged `0` and never a
+          genuine `1`. It is a cache miss now, which is the honest answer as well as the safe one:
+          the diff is still there, so "I cannot reuse the old answer" means review it again. The
+          empty-output sibling the review noted is closed by the same condition.
+        - **F4 (security): the compensating record missed the ordinary spellings.**
+          `commit_review.py` hashes the index *before* the command runs, so `git add f && git commit`,
+          `git commit -am x` and `git commit -m x path` all commit a tree it cannot hash — the
+          notice then said nothing at all while the hook went on to serve a cached verdict for the
+          real tree. There are three answers now and not two, with "unknown" for any line that can
+          change the index, recognised by its safe shape rather than by a list of subcommands that
+          touch it (P3). Two false claims went with it: "`None` means the reviewer will run", and a
+          comment saying the commit *carries* the fact that no review ran. It does not; the notice
+          is advance warning shown in the session and the appended log sits in the same forgeable
+          directory the cache does. Both are records. Neither is a control.
+
+        **F5 is the one to dwell on: the test for the record asserted only its source text.** Four
+        `"text" in source` checks passed with the notice dead, because changing `elif cached is not
+        None:` to `elif False:` leaves every asserted string in place — and one of them carried a
+        comment claiming it was "keyed on the branch that prints" while matching the call's text.
+        The defeat run that was supposed to establish all this mutated the asserted strings
+        themselves, so it measured one added failure per mutation and proved nothing about the
+        branch. It runs the checkpoint now, over a planted entry, and holds all three answers.
+        **A mutation chosen by the person who wrote the assertion tends to be the one the assertion
+        already catches**, which is H-8's own argument turned on the measurement rather than on the
+        guard.
+
+        Round 1's three notes are fixed rather than recorded, each being a sentence or a line:
+        F6 (the round file's content reached the record unvalidated, and invalid UTF-8 raised
+        `UnicodeDecodeError` past `except OSError` into a traceback), F7 ("the same tree gets the
+        same decision" is no longer exactly true, because the recomputation uses the findings file
+        as it stands now), and **F8, which corrected a claim of this ledger's own making**: "the one
+        call in this hook that writes" was false before that call existed, because `git diff
+        --name-status` rewrites `.git/index` when a tracked file's timestamps are stale. Measured:
+        it does, and `GIT_OPTIONAL_LOCKS=0` does **not** prevent it here — so the sentence is
+        corrected and the flag is not set, since a flag that does not do what its presence implies
+        is worse than the sentence it was meant to fix.
+
+        **Round 2 then refused the fixes to round 1, and three of its four blocking findings were
+        about the same thing: a hole left open in the *permissive* direction.**
+
+        - **F2 again, and the reviewer supplied the asymmetry the first fix missed.** A cache entry
+          that cannot be recomputed became a miss — but a miss still reaches `no_verdict`, which
+          exits 0 on a first offence, so a stored refusal passed whenever `claude` was absent or
+          the recomputation returned 2. The answer is not another route: **a stored decision of `1`
+          is now trusted, because trusting it can only ever refuse.** The byte is untrustworthy in
+          one direction only, and reading it for a refusal gives a forger nothing while restoring
+          the single direction the old line had right. Two further shapes of unusable round went
+          with it: `tr -d '0123456789\n'` stripped newlines, so a two-line file passed the filter
+          and `int()` failed downstream — a `case` test answers it with no filter at all.
+        - **F10: `tree_may_change` was a denylist wearing an allowlist's docstring.** An
+          unrecognised option fell through to `continue` and returned "stable", so `git commit -p`,
+          `--interactive` and the abbreviation `--al` were all called safe; `-S` and `-u` take
+          attached values only, so the token after either is a pathspec and was being swallowed as
+          a value; and `GIT_INDEX_FILE=… git commit` or `git -C ../other commit` hash an index this
+          process never saw. It is a table of the options known to keep the index now, and anything
+          absent — including one git may add later — makes the answer "unknown". P3, in a function
+          whose own text had claimed P3.
+        - **F3: the notice for an unusable entry contradicted itself** — "the hook will review it
+          again" followed unconditionally by "committing it makes no model call". Two states, two
+          texts, and the empty-output sibling is tested exactly as the hook tests it.
+        - **F9 is the one with no excuse: a new assertion would have failed in CI and nowhere
+          else.** It asserted "not 0" and reasoned that the throwaway repository carries no prompt,
+          so the hook refuses with 2 — but `command -v claude` is tested *before* the prompt is
+          read, and on a machine without it the same case exits 0. `harness.yml` installs no
+          `claude`. The case is asked both ways now, with the PATH stripped of the directory
+          holding it rather than with a stub, since a stub that answers is a different review and
+          not a missing one.
+
+        **Round 3 refused it once more, over the test written for round 2's finding.**
+
+        - **F12: the "no claude" cases still saw `claude`.** `shutil.which` returns one answer and
+          this machine has two of them, under `~/.nvm` and in `/usr/local/bin`, so dropping the
+          first left the second on PATH — and the paragraph above claimed the case was "asked both
+          ways". With `claude` visible the throwaway repository refuses for want of a prompt, and
+          the assertion was only `!= 0`, so two different reasons reached the same pass. Every
+          directory holding one is dropped now, the PATH is then **asked** whether it hid it, and
+          `git` and `sh` are checked to still be there, because a case that fails for want of `git`
+          accepts the same exit code for the wrong reason. The assertion is `== 1` — the stored
+          refusal — and not "not 0".
+        - **F14 and F15 were one cause pulling both ways, and both were measured.** `cd ../other &&
+          git commit` and `export GIT_INDEX_FILE=…; git commit` read as *stable*, while `git commit
+          -m x && git status` and `git commit -m x 2>&1 | tail -5` read as *unknown*. What decides
+          is **position, not kind**: anything before the commit may have moved the index and its
+          name does not say whether it did, and nothing after a commit can change what it recorded.
+          A trailing all-digit token is dropped as a redirect's file descriptor rather than read as
+          a pathspec, stated as a KNOWN LIMIT — being wrong there costs a silent notice, while
+          calling `2>&1` a pathspec made the notice false on a line sessions write constantly.
+        - **F16 and F13 are two more claims flattened by one word.** "`.decision` is never read
+          back" was false of the same file three hundred lines down, where `no_verdict` reads it for
+          a refusal; and the served-from-cache notice promised "no model call" unconditionally,
+          which is wrong whenever the stored output no longer computes to a verdict.
+
+        **Round 4 found the sharpest of the four, and it was in the fix for F2.**
+
+        - **F18: a stale clean verdict erased another tree's findings, and the next attempt
+          passed.** Tree A reviewed clean and left uncommitted, tree B refused on the same parent:
+          committing A recomputed to 1 through R4, the carried line went to `/dev/null`, and the
+          refusal's `cp "$VERDICT"` replaced B's finding with A's clean text — so A's *second*
+          attempt recomputed against A's own clean output, returned 0, and wrote `approved-tree`
+          with no model call. Measured: exit 1 then 0, the finding gone after the first run, and the
+          refusal in between never naming it. A refusal now records and prints an **augmented copy**
+          — the cached output plus the lines R4 carried — and `$VERDICT` stays untouched, because it
+          is keyed by tree. Three runs are asserted, since one proves nothing here: the hole was in
+          what the first run left behind.
+        - **F19 and F14 are one question asked at the right granularity.** A second commit anywhere
+          on the line, and a git command inside a substitution body, each mean a tree this check
+          never hashed; both are refused now. What is *not* closed is an argument after a redirect
+          target — `git commit > /tmp/o -am x` puts the `-am x` in a later segment — because placing
+          it needs to know **which operator** ended each segment, and `segments()` drops operators by
+          design. The fix belongs beside that function in `bash_guard.py`, where one definition can
+          serve both callers; a second lexer in `commit_review.py` is how two of them come to
+          disagree. **Carried to M8, named rather than left ownerless** — "carried, not guessed at"
+          said where the fix goes and not who takes it, and an obligation with no milestone is one
+          nobody reaches (the reviewer's F19, round 5, which is this ledger's own F17 lesson
+          arriving one paragraph later). **`BRIEF_M8.md` must name it**, in the form the CORE-15
+          carry below already uses: naming a milestone is not the same as that milestone reaching
+          the item, and the PRD's M8 row is three overlays today (F19 again, round 6). That brief
+          does not exist yet, so this is the only place the obligation lives, which is the condition
+          M2's Q7 was lost under.
+        - **F22 is fixed and deliberately unpinned, which is worth saying plainly.** The fresh path
+          filtered `CODE = 2` alone, so an interpreter killed by a signal arrived as `finish 137`,
+          where the comment claimed both callers had already filtered. It tests for "not 0 or 1" now
+          — and the mutation restoring the old line **adds no failure**, because reaching that path
+          needs a real reviewer run. Pinning it would take a committed stub of the verdict module
+          that dies by signal, plus a `claude` stub, and a committed stub of the module the hook
+          reads from `HEAD` is a thing a later reviewer must not mistake for the real one. Being
+          wrong there costs an exit 2 rather than a pass, so the cost of the fixture is higher than
+          the cost of the gap. Recorded with the shape of the test rather than left to be
+          rediscovered.
+        - **F20 and F21 are H-9 twice more.** F16's own correction said "three hundred lines down"
+          of a read about forty lines *above* it, and the unknown notice listed four reasons none of
+          which applied to the three lines it had just started covering.
+
+        **Round 5 found the worst one, and it was two characters inside round 4's fix.**
+
+        - **F23: every completed review deleted the entry it had just cached.** `finish` defaulted
+          its print-and-record path with `: "${FINDINGS_SRC:=$VERDICT}"`, and `:=` **assigns** — so
+          the exit trap, which removes whatever that variable holds, removed
+          `.git/pr-reviewer/<tree>.md`. Measured with a stub reviewer: two runs of one tree, two
+          model calls, the entry absent after both. Only planted entries could ever be served, which
+          is the reverse of what F93's fix was for, and four separate sentences promised the second
+          commit was free. Worse than the cost: a refused tree re-reviewed unchanged raises
+          `rounds-$PARENT` each time, so a refusal could be walked to round 3, where R2 begins
+          accepting `recorded-open`. The default is read with `:-` now, and the variable holds a
+          temporary path or nothing — **never `$VERDICT`** — which is the invariant rather than the
+          spelling.
+        - **F25: a carried finding kept its header line and lost its report.**
+          `pr_review_verdict.py` carries a finding by printing its one grammar line, and recording
+          that over the findings file left an id with no file, no reproduction and no suggested fix
+          — for the committing agent then, and for the next reviewer's `previous.md`. A refusal that
+          reviewed nothing now leaves that file alone, and prints the round that raised it in full.
+        - **F24 is H-9 on a sentence this ledger quoted approvingly.** "A fresh review settles it"
+          is false of a usable cache entry, which short-circuits before the review starts: the
+          refusal stands until the tree changes.
+        - **F19's remainder got an owner.** "Carried, not guessed at" named where the fix goes and
+          not who takes it, which is this ledger's own F17 lesson one paragraph later. M8.
+
+        **Two of round 5's four mutations first added zero failures, and the test was wrong rather
+        than the fix.** A new test asserted F25's property beside a stub that reported the finding
+        itself — so the description was in the cached output and survived however the file was
+        written. The property only exists where a finding is *carried from another tree*, which is
+        the planted case. Rewritten there, and asserted as the file being **unchanged** rather than
+        as containing the text, since content that happens to include the body would pass a
+        substring test while still replacing someone else's report. A test placed next to a fix is
+        not a test of it.
+
+        **Round 6 found a test that had swallowed another, and a regression inside the F25 fix.**
+
+        - **F26: an edit deleted a `def` line, and the suite said nothing.** Round 5's edit replaced
+          a block ending at `def test_a_failing_product_gate_still_refuses_the_commit() -> None:`
+          and dropped that line, so the gate test's docstring became a stray expression mid-function
+          and its assertions ran only if every cache assertion above them passed — a cache
+          regression would have hidden a gate regression, and a gate failure would have been
+          reported under a cache test's name. The ledger went on citing a test that no longer
+          existed. It was found by **comparing the suite's count against the round before**, which
+          is something only a reader does; nothing here asserted the count or the shape. A count
+          would be the wrong check — every new test changes it, so it gets edited on the way past —
+          so the new assertion is on the **shape**: a string statement that is not the first in its
+          function is a docstring whose `def` went missing, there are none, and the assertion is
+          "none" rather than "no more than n".
+        - **F27: the F25 fix dropped a cached tree's own findings.** `FINDINGS_KEEP` fired whenever
+          anything was carried, and a cached output can block on its own account as well — tree A
+          refused for a confirmed security finding, B refused for a second with the first resolved,
+          then A committed again: the file kept B's report alone, so A's finding left `previous.md`
+          entirely and R4 had nothing to carry once B was fixed. R4 is the rule that says silence
+          does not clear a finding, and this was a way to make it silent. The question is now asked
+          exactly: the recomputation runs a second time with **no** previous file, which answers
+          "does this output block by itself" rather than "is anything carried".
+
+        **And the assertion written to prove F27's fix matched the wrong line.** `"F1" in kept`
+        passed with the fix reverted, because the kept file holds `RESOLVED F1 | fixed` — the
+        substring found the resolution rather than the finding. Measured at zero added failures,
+        and re-keyed on the whole `FINDING` line. That is the `"x" in file_text` weakness this
+        repository warns about, inside the test for a finding about records going missing.
+
+        **Round 7 found a hole in the verdict module itself, and found it by being an ordinary
+        reviewer rather than an attacker.** It pasted a probe transcript into its report as evidence
+        for F30 — a block holding `FINDING F1 | security | CONFIRMED | introduced | blocking`,
+        indented six spaces — and `_undecorated` took the indentation off with the rest of the
+        Markdown, so the quoted line was read as a declaration. The round was refused over a finding
+        nobody had raised, while the reviewer's own last line said `REVIEW: clean`. That direction
+        is only annoying.
+
+        **The mirror is the one that matters, and it was measured**: a quoted `RESOLVED F1 | fixed`
+        inside the same kind of block came back **exit 0, clean**, against a previous round holding a
+        real `security` + `CONFIRMED` blocking F1. R3 is the rule the owner made unconditional, and
+        a reviewer quoting its own earlier output — the ordinary case — walked past it. Membership
+        of a code block now decides, by **both** of Markdown's spellings, and a skipped grammar line
+        is named on stderr rather than dropped. Four spaces rather than "any indentation", because
+        decoration stays forgiven: a real finding under a bullet is indented two, and refusing that
+        is the over-refusal R9's own comment records paying for once already.
+
+        **Deciding it was a parse artefact and not a finding is the part worth stating.** A round
+        that blocks on an id nobody raised is exactly what a weakened gate would also look like, so
+        the question was settled by running the module rather than by reading the report: the
+        parser's own `findings` dict came back `['F1', 'F28', 'F29', 'F30']` with F1 sourced from a
+        line the file holds at six spaces of indent, inside F30's reproduction. The fix is a
+        hardening in the direction R3 cares about and a false refusal removed in the other; it is
+        not a reviewer's objection answered by changing the scoring.
+
+        - **F28: a substitution body's effect was read from the command's name.** Refusing only a
+          `git` call inside a body left `git commit -m "$(make stage)"`, `$(sh stage.sh)` and a
+          backticked `python3 stage.py` reading as *stable*, while the docstring said anything before
+          the commit made the answer unknown "whatever it is" — the class stated, the instance
+          implemented. A body is now stable only when every command in it is in the guard's own
+          read-only table, borrowed rather than restated. Keying a git read by name alone then
+          refused `$(git log -1 --format=%s)`, which is how a message gets written from the last
+          commit: the table keys those by two words, and a notice wrong about the ordinary case is
+          one a reader stops believing. Ten lines measured, all ten agreeing.
+        - **F29 is stated rather than closed**, with the number: the swallowed-test detector sees
+          only a test that *has* a docstring, and 41 of 235 do not. Closing it means requiring a
+          docstring on every `test_` function — 41 additions, which belong in their own change and
+          not inside a commit about the verdict cache. **Carried, owned by M8**, in the form F19 now
+          uses: `BRIEF_M8.md` must name it.
+        **And two of the cases written to prove the parser fix passed for the wrong reason.** They
+        used the shared `PREV` fixture, which holds a *second* blocking finding — so R4 carried the
+        verdict whatever happened to F1, and the mutation that should have reddened them added
+        nothing: 36 passed against a module with fence tracking removed, while a direct call showed
+        the quoted resolution counting. A one-finding fixture isolates it, with an unquoted
+        resolution of the same id as the control, since otherwise the three cases would also pass
+        under a module that resolved nothing at all. **Third time in one round** that a test of mine
+        held for a reason other than the one it was written for, after F26's name and F27's
+        substring — which is the argument for measuring every assertion against the mutation rather
+        than reading it.
+
+        - **F30 is pre-existing and recorded, not fixed here**, which is the milestone harness rule
+          and also what the reviewer asked for. The fresh path carries a finding by its grammar line
+          alone, as the cache path did before F25, so a silently dropped finding keeps its id and
+          loses its report. **One hazard the report did not have**: appending the previous round
+          into `$VERDICT` — the fix the reviewer proposed — would put that round's `FINDING` lines
+          at column 0 inside the *cached* output, where a later recomputation reads them as this
+          tree's own current findings. The cache path escapes that because what it appends goes to
+          the findings file and not to `$VERDICT`. Whoever takes this should start there.
+          **Owned by M8**, in the form F19 and F29 use — `BRIEF_M8.md` must name it. Recording it
+          without an owner was the thing this very item says nobody reaches, which round 8 pointed
+          out by quoting the item back (its F30).
+
+        **Round 8 is the one to read if only one of these is ever read again, because round 7's
+        fix was worse than what it fixed, and in the direction that matters.** Skipping quoted
+        lines in both directions meant a blocking finding inside what the parser took for a code
+        block was *discarded*. The module returned **no verdict** and `no_verdict` exits 0 on a
+        first offence, so the eight shapes measured — an unclosed fence, a fence opened on a list
+        marker, a finding indented four spaces under a nested bullet, one after a tab, one written
+        inside a fence — each turned a confirmed security finding into a pass, where the line before
+        the fix gave exit 1. **None of them needs an attacker.** A fence opened on a bullet is
+        ordinary Markdown, and the only trace was a stderr line beside an exit 0.
+
+        The first version of this paragraph said the commit was "approved" with `approved-tree`
+        written, and round 9 corrected it (its F38): the no-verdict path never writes that marker,
+        which is why the *next* commit is refused and why the hole was not permanent. The
+        difference matters to anyone reading this to judge how bad it was — a commit that passes
+        unreviewed and bounds itself is not a commit that passes as reviewed.
+
+        Worse across rounds, and this is F32: `pr_review.sh` appends the carried lines after the
+        reviewer's output, and that file becomes the next round's history. A round that left a
+        fence open made those lines count as code, so the next round found nothing to carry and
+        **silence cleared a confirmed security finding** — the one thing R4 exists to refuse.
+
+        **The answer is R10, and it is an asymmetry rather than a better block detector:** a
+        **finding** is read wherever it appears, a **resolution** only outside a code block. The
+        same shape `no_verdict` uses on the stored byte — trust the input only in the refusing
+        direction. Chasing the detection instead would have been the denylist: round 8 also found a
+        tab (a width test on the raw line cannot see one character as four), a `~~~` inside a ```
+        block, and a blockquote, which is three spellings in one round of a question that has as
+        many spellings as Markdown has. Under R10 every one of them can only ever ignore a
+        resolution, so the detector being wrong is bounded by construction. The tab, the fence
+        character and length, and the blockquote are all fixed as well, because they bound how
+        often a real resolution is ignored, but nothing depends on that being complete.
+
+        **The cost is round 7's false refusal, kept deliberately**, and the prompt now carries the
+        remedy: describe a finding line, never paste one — which is what round 8 itself did, saying
+        so in its own first paragraph. Fifteen shapes measured in both directions, plus the
+        two-round chain, with no disagreement.
+
+        - **F33 and F35 are the same shape as F28 and are answered differently.** `$(cat <<'E' …)`
+          lexes into segments holding the *message text*, so `_is_a_read` tests the message's words
+          as command names and the notice says "unknown" every time — while the comment F28 added
+          claimed that form kept working. **Stated rather than fixed**: placing a heredoc body needs
+          more of a shell than this pass models, `bash_guard.py` records the same limit about
+          itself, and being wrong here costs a notice, never a permitted write. `git commit -F
+          <file>`, which this repository's own rules prescribe, is now asserted to read correctly.
+          **F35 is fixed**, because it is not the same: `<(make stage)` is a *program the shell
+          runs* before the commit, reached by a spelling `all_tokens` does not collect at all, so
+          neither branch saw it. Both substitution directions refuse now.
+
+        **Round 9 found that round 8's fix was itself a denylist, and that is the lesson of the
+        whole chain.** R10 was written as "a resolution does not count *inside a code block*", with
+        a comment claiming every way of misreading a block could only ignore a resolution. It
+        cannot: **under**-detecting an open block is the direction that counts one, and three
+        ordinary shapes did — a fence opened on `- `, one opened on `1. `, and a ```` ```text ````
+        line taken for a closing fence. Each cleared a confirmed security finding at exit 0 **with
+        nothing on stderr**, so the "never silent" half failed with it. Four written claims were
+        false at once: the comment, the `_declarations` docstring, this ledger's "bounded by
+        construction", and the reviewer prompt's "quoting cannot close anything either".
+
+        **The answer is to ask where a resolution is *allowed* rather than where it is forbidden**
+        — P3 applied to a parser. A resolution declares something only with its keyword at column
+        0, outside any block; a finding is still read everywhere. Quoting has as many spellings as
+        Markdown has, so a test for it will always be one spelling short, while the position the
+        grammar gives is a single shape and is what the prompt asks for. The fence rules are kept
+        and corrected — an opener behind a list marker, a closer only when nothing but whitespace
+        follows the run — but they now bound a residue instead of carrying the rule. Twenty-one
+        shapes measured, in all three directions, with no disagreement.
+
+        - **F37 is pre-existing and was fixed anyway, which is a departure recorded here rather
+          than taken quietly.** One malformed line raised `Malformed`, which unwound the whole
+          parse, so a truncated line below a real `security` + `CONFIRMED` blocking finding turned
+          it into no verdict — and that passes once. The milestone harness rule says to record a
+          pre-existing finding, and the reason for not doing so here is that **R10's own wording
+          ("never drop a finding") would have been false while it stood**, in the same commit that
+          wrote it. The fix is in the refusing direction only: a bad line is collected and named,
+          the commit is refused on whatever blocks beside it, and an output with nothing blocking
+          and a line the parser cannot read is still no verdict — H-1's two states kept apart. What
+          would make this wrong is a malformed *finding* line ever counting as a valid one; it
+          cannot, because only a `FINDING.match` success enters the dict.
+        - **F38 was four false statements, three of them mine from round 8.** A named constant
+          nobody read (`QUOTED_RESOLUTIONS_COUNT`, deleted — a switch that switches nothing is
+          worse than no switch); a comment saying the fence pattern matched "in any position",
+          which is the bug; the `tree_may_change` docstring claiming any git command in a
+          substitution body reads as unknown, while the code and the harness both say a body of
+          reads is stable; and this ledger's `approved-tree` claim, corrected above. The fourth is
+          the one worth noticing: it was a claim about **how bad a hole was**, and overstating that
+          is as much a defect as understating it.
+
+        **Round 10 found two more spellings and ended the approach.** A prose line opening with a
+        triple-backtick *inline span* — which Markdown does not treat as a fence at all, because its
+        info string holds backticks — and a fence opened at three spaces inside a list and closed at
+        five, past what the pattern allowed. Both **invert** the flag, so the next real opening
+        fence reads as a close and a column-0 resolution inside a block counts. That inversion is
+        the thing worth naming: a mis-read fence is not a local error, it flips every later line, so
+        a rule that is too strict at one place becomes too permissive further down and no amount of
+        fence grammar bounds it. CommonMark's fences are a specification, not a predicate, and three
+        rounds of approximating them each left one spelling.
+
+        **R12 takes the reviewer's own sturdier option: a resolution declares something only in the
+        trailing resolution run** — the contiguous stretch of column-0 `RESOLVED` lines and blanks
+        immediately above the output's last line, void if the line ending that stretch is anything a
+        fence could be. No state is tracked and nothing is balanced; the walk runs backwards from
+        the end, so a delimiter can only ever *stop* the run and never open one inside it. `FENCE`
+        is now deliberately **loose** — any indentation, any marker — because over-matching there
+        costs a refusal rather than a pass, which is the first time in this chain that being wrong
+        about Markdown has a bounded direction.
+
+        The cost is stated rather than discovered: a code block ending directly above the
+        resolutions voids the run, so the prompt asks for them under a heading at the end. That
+        refusal has a test of its own so a reader who hits it finds the reason. Twenty-five shapes
+        measured across all three directions, no disagreement.
+
+        - **F39 was the hole my own R11 fix opened, one round later.** Collecting malformed lines
+          instead of raising left the *history's* malformed lines discarded, under a comment saying
+          they were "not this round's problem" — but a line the parser cannot read is exactly a
+          finding whose effect is unknown, and before R11 it refused the commit. So round A could
+          report `blocking (see below)`, round B could stay silent, and the finding vanished with
+          no message at all. An id is now recovered from the bad line and treated as the strongest
+          reading — `security`, `CONFIRMED`, blocking — until a resolution names it, so R3 applies;
+          a line with no recoverable id is no verdict, because a finding nobody can name cannot be
+          resolved by name either. **This is the second time in two rounds that the fix for a
+          dropped finding dropped a finding somewhere else**, which is what the paragraph below is
+          about.
+        - **F38's remainder, all three statements rather than the fix's own case.** The `Malformed`
+          class and its handler survived with nothing raising them — a branch nobody can reach
+          pretending to be a safeguard — the module docstring still listed a malformed line under
+          exit 2 when R11 makes it exit 1 beside something blocking, and a test docstring still said
+          "approve the commit" where the ledger had already been corrected to "pass unreviewed". A
+          claim in a *test* docstring is read at the moment someone is hunting for the contract, so
+          it is the worst of the three places to leave one wrong.
+
+        **Round 11 found three ways past F39's first fix, and the correct fix was to delete the
+        branch they got through.** That fix had kept a separate code path for a recovered id and
+        skipped any id appearing readably in either round, reasoning that the readable line decided
+        it — but the loop below only covered findings *marked blocking*, so a downgrade to `note`
+        with no resolution line (R6), the same id listed readably as a note and malformed as
+        blocking (R7), and an id taken from the first `F\d+` anywhere in the line rather than the
+        one after the keyword all cleared a confirmed security finding. The recovered finding is
+        now **merged into the history at the strongest reading**, so the ordinary loop applies R3,
+        R4, R6 and R7 to it with no second path. **The fix is shorter than what it replaced**, which
+        is the tell: the three cases were not three gaps in a rule, they were one branch that should
+        not have existed. Thirty-nine chains measured by round 20, all correct — the entry said six and
+        was left saying it while three more were added, which is the count-beside-the-thing problem
+        this file has already recorded twice about rule lists.
+
+        - **F40 was the docstring's rule list still describing R10's superseded wording**, with no
+          R12 in it at all — a resolution "at column 0 and outside a code block", which the code had
+          stopped doing a round earlier. The list is the first thing anyone reads about this module,
+          and this file's own rule puts a printed string first and a product comment second for
+          exactly this reason. Both are now right, and R10 is narrowed to the half it still owns: a
+          finding is read everywhere.
+
+        **Round 12 found R11's hole for the third round running, and this one locked the branch.**
+        A malformed *resolution* in the history — `RESOLVED F9 | fixed (see above)` — yields no
+        finding id, so it was escalated to no verdict; and because only a refusal rewrites the
+        findings file, **every later round returned no verdict for ever**, including the one that
+        had fixed everything. The timing is the worst of the twelve: the lock arrives once the work
+        is done, and the two exits it offers are to fix a reviewer that is not at fault or to commit
+        unreviewed. Before R11 that round gave no verdict and never became the history at all, so
+        the collect-don't-raise change created it.
+
+        The fix is to tell the two keywords apart: `blocking_ids` never reads the history's
+        resolutions, so passing over an unreadable one loses nothing, while a finding line with no
+        id stays no verdict. **The keyword is now carried beside the complaint rather than read back
+        out of it**, because deciding on a sentence we wrote ourselves is the same mistake one layer
+        down — and it also fixed the message, which had called a resolution a finding line (H-9
+        inside an answer, for the sixth time in this chain).
+
+        - **F42 is the one worth keeping for the next person: a test of R11 that did not test R11.**
+          Its row ended after the evidence field, so `FINDING.match(tail)` failed, the parser took
+          the line for prose, and the row passed whether malformed lines were collected or raised —
+          the exact behaviour it existed to pin. **Measured, not argued:** with the collection
+          reverted to a raise, the row still passed while its two neighbours failed. That is the
+          fourth assertion in this branch found passing for a reason other than the one it was
+          written for, and the second where the fixture was simply not the shape the test's name
+          claimed.
+        - **`mypy` caught what the suite could not.** Changing `malformed` to carry its keyword left
+          `blocking_ids` annotated `list[str]`, and 72 passing tests said nothing: the tuples flowed
+          through at runtime perfectly well. Three errors, one of them `Unpacking a string is
+          disallowed` — which is the bug a `for keyword, complaint in …` over the wrong shape would
+          have been. A type checker is the only stage here that reads the contract rather than the
+          behaviour.
+
+        **Round 13 was the F41 fix's own ordering, and it is the plainest instance in the chain.**
+        The new branch asked the keyword *before* looking for an id, so a blocking finding sharing
+        a line with a malformed resolution — `RESOLVED F3 | fixed, but it exposed FINDING F2 | … |
+        blocking` — hit the resolution's `continue` and was dropped, with stderr printing the line
+        and calling it irrelevant in the same breath. Recovery now runs first and unconditionally,
+        and the keyword decides only when nothing was recovered; `findall` replaced `search`, since
+        one line can name more than one finding and an id recovered in error can only refuse. The
+        comment that said "nothing is lost by passing it over" was true of the condition the fix was
+        *specified* with — a resolution holding no finding keyword — and false of the code, which
+        dropped that condition. **Two rounds in a row the defect was the order of two lines rather
+        than the absence of one**, and in both the message on stderr described a decision the code
+        was not making.
+
+        - **`findall` cost an assertion its reach, and only the mutation said so.** Replacing
+          `search` with it made round 11's narrow `FINDING\s+(F\d+)` untestable by every chain in
+          the file: a loose `\b(F\d+)\b` recovers *more* ids, every extra one refuses, and so no
+          case went red — the mutation added **zero** failures where it had added one. The loose
+          form is not harmless, though: it lifts an id out of **prose inside the complaint**, so
+          `RESOLVED F3 | fixed, and see F7 for the follow-up` would block an F7 nobody reported.
+          That is a false *refusal* rather than a missed finding, which is why no existing row could
+          see it — every one of them asserts the refusing direction. The new row asserts the
+          permissive one, and the mutation bites again. A fix that widens a search weakens the
+          tests written against the narrow one, in the direction they do not look.
+
+        **Round 14 found two more and they share one answer, which is the first time in this chain
+        that happened.** `line.startswith("FINDING")` has no word boundary, so a `## FINDINGS`
+        heading was judged by a grammar it was not using — a header with no id, which is no verdict
+        and, in the history, F41's lock again (F44); and `FINDING\s+(F\d+)` wanted the keyword in
+        front of *every* id, so a slip naming two — `FINDING F2, F3 | …` — recovered F2 and dropped
+        F3 in silence, which R4 forbids (F45). Both are answered by taking the ids from the
+        **id field**: everything between the keyword and the first `|`, with `F\d+` inside it. That
+        ignores an id in prose after the pipe, takes every id when a header names several, and sees
+        through `**F2**` without stripping anything — three behaviours from one rule rather than
+        three conditions, which is the shape every fix in this chain that held has had.
+
+        - **The malformed entry now carries the line, not a sentence about it.** The caller needs
+          the id field and whether there is a `|` at all, and re-reading those out of our own
+          message is F43 one layer down — a mistake this entry had already half-made, carrying the
+          keyword beside a formatted message since round 12. The keyword stays carried because it
+          genuinely cannot be re-derived: a decorated line does not start with it.
+        - **"No `|` at all" is the test for a sentence**, not a list of the punctuation a sentence
+          might use. `FINDING: the three below share a cause` is reported and decides nothing; a
+          header whose id field is empty is still no verdict, because that one *is* using the
+          grammar and has left out the one thing nothing else can supply.
+
+        - **A second mutation added zero, and the pattern behind both is now clear.** Nothing in
+          `tests/test_pr_review_verdict.py` pinned the word boundary: removing it reddened no row,
+          while the chain probe in the scratchpad caught it immediately. Twice in two rounds a fix
+          was *measured* in one place and left unpinned in the other, and both times the gap was
+          invisible from the suite — a test file can be complete about the rules it states and
+          silent about a rule only a scratch script has ever exercised. **The probe is not the
+          pin**: it is deleted with the scratchpad, and only the committed row survives to fail for
+          the next person.
+
+        **Round 15 was the id field narrowing the very case it was written for.** `search` stops at
+        the first field, so `FINDING F2 | … ; FINDING F3 | …` — two whole headers on one line —
+        recovered F2 and dropped F3 in silence, which is exactly the loss F45 had just closed for
+        `F2, F3`. **Round 14's fix for one id-shape created the same defect in the other**, and the
+        comment above it was still claiming `findall` covered "more than one finding" while the code
+        had gone back to reading one field. `finditer` over every field, `findall` within each: the
+        rule is now "every id in every id field", which is the generous reading, and generous is
+        right here because an id recovered in error only refuses.
+
+        - **And a thing the reviewer *filtered* was a real over-refusal inside my own recovery.** It
+          judged `FINDING F2 shares a cause with F7` a false refusal that naming F7 clears, and
+          passed over it. The cause is that `[^|]*` with no pipe to stop at swallows the rest of the
+          sentence, so a line that is not attempting the grammar still yielded ids — while the test
+          that would have caught it, "no `|` at all", was standing *after* the recovery rather than
+          governing it. One test, used in both places, closes the lost finding and the invented one
+          together. **A filtered item is not a cleared one**: this round's was the only finding in
+          fifteen whose fix also simplified the branch it sat in.
+
+        **Round 16 found that round 15's other half had lost a finding outright.** Gating the
+        *look* for an id on the `|` meant a header whose separators are dashes — `FINDING F2 -
+        security - CONFIRMED - …` — recovered nothing and was merely reported, and a separator slip
+        is precisely the malformed header this recovery exists for. The `|` now chooses **how much
+        of the line to believe, never whether to look**: with one, every id in every id field; with
+        none, only the id the line opens with. So the dash header keeps its finding, the sentence
+        still contributes no id from further along, and `FINDING F2 shares a cause with F7` now
+        blocks F2 and not F7 — a refusal the reviewer clears by naming F2, which is the safe side of
+        a trade whose other side is a lost finding. **Three rounds running the defect was in the
+        previous round's fix**, and twice it was the same line.
+
+        - **The reviewer filtered a false id reference and it was false twice over.** A comment
+          called the two-header case F46; round 15 had reported it as F45, *and* F46 was already
+          taken by a round-13 finding in the `bash_guard` chain. `git grep -n F46` from the root,
+          no pathspec, is what showed the second half — the sweep this file prescribes, run for a
+          one-token correction and worth it.
+
+        **Round 17 was the one-per-line assumption for the third time, and a filtered note that
+        turned out to be the worst finding of the four.** The unpiped recovery was anchored at
+        `^FINDING`, so `FINDING F2 - … ; FINDING F3 - …` kept F2 and dropped F3 — the same loss
+        `search` had caused over id fields in round 15, in a branch written one round later to fix
+        it. It is now a **run of ids after each keyword**, unanchored: the run stops at the first
+        word that is not an id, so the two sentence cases still contribute nothing from further
+        along.
+
+        - **The filtered note was a silent drop, which is the one outcome this mechanism exists to
+          refuse.** The reviewer passed over `• **FINDING** F1 | …` on the grounds that `EMBEDDED`
+          was not changed by the diff and it could not run the case; running it showed the line
+          matching neither `KEYWORD` nor `EMBEDDED` and being dropped **with no message at all** —
+          not the no-verdict I had read it as. Two gaps met there, and both had a general form
+          rather than a character to add: the marker was a *set* of characters with `•` outside it,
+          and `strip` removes the opening `**` of `**FINDING**` from the line's end while leaving
+          the closing one interior, where nothing reaches it. Now any leading run of non-word
+          characters is noise, and the keyword's own trailing decoration goes with it — so the line
+          is **read as a valid header** rather than recovered, which is better than either earlier
+          answer.
+        - **Two committed rows changed verdict, from no verdict to blocking, and that is the right
+          direction.** `- ` had always parsed as a finding because `-` was in `DECORATION`; `- [ ]`
+          and `•` were outside it for no reason anyone chose. The category "a prefix the grammar
+          does not know" is not widened by this, it has nearly emptied — what remains is a prefix
+          holding *word* characters, and a row now pins that. (Round 18 corrected that sentence: it
+          was true of the plain keyword and false of a decorated one, and `1. •` is a number
+          followed by a bullet, which no reading of "holding word characters" covers.)
+          **What would make this wrong:** a
+          reviewer writing a bulleted sentence whose whole remainder is a verbatim grammar line
+          would now be taken at its word. R9 draws that line at the end of the line for exactly this
+          reason, and the behaviour is unchanged for every prefix that was already noise.
+        - **`ID_FIELD` and `ID_RUN` had disagreed about what may sit between keyword and id** —
+          `\s+` against `\W*` — and the stricter one lost the decorated case. Two spellings of one
+          question is the shape the whole chain has been made of.
+        - **A third mutation added zero, and this one was about my own fix being redundant.**
+          Reverting `ID_FIELD` to `\s+` reddened nothing, because the new normalising pass rewrites
+          `**FINDING** F1` before the grammar ever sees it — so the tolerance looked like a branch
+          nobody could reach, which F38 says to delete rather than keep as a safeguard. It is
+          reachable: the normalising pass is **anchored at the start of the line**, so a decorated
+          keyword *mid-line* — `RESOLVED F3 | fixed, see **FINDING** F2 | …` — is not normalised and
+          `\s+` loses it. Measured, then pinned. Three zero-delta mutations in five rounds, each one
+          a claim about coverage that only running it could settle.
+
+        **Round 18 found the `\s+`/`\W*` split a third time, one function over.** `EMBEDDED` — the
+        test for a grammar line reached behind a prefix — demanded whitespace after the keyword, so
+        a *decorated* keyword behind a prefix holding a word character (`New:`, `[x]`) matched
+        neither it nor `KEYWORD` and was dropped **with nothing on stderr**. The plain
+        `note: FINDING F2 | …` reached it and gave no verdict, which is what made the ledger's
+        account wrong: the discriminator was the decoration, not the prefix. And `1. •` needed noise
+        stripped on **both sides** of the list marker, since one pass stops at the number. The tail
+        this test hands on is now normalised the same way a column-0 line is — tolerating decoration
+        in the match while the next test still demanded none would have moved the silence one line
+        down rather than removing it.
+
+        **Three rounds, three copies of the same question** — what may sit between a keyword and its
+        id — answered `\s+` in one place and `\W*` in another each time, and each time the strict
+        copy lost a finding. Round 19 made it one named constant, which is what should have happened
+        at the second copy; the lesson is not about regular expressions. A rule written out more
+        than once will be written differently, and the difference will be found by whatever is worst
+        to lose it to.
+
+        **Round 19 was the same emphasis one token later, and the fix is the rule written once.**
+        Round 17 normalised the gap *after the keyword* — `**FINDING** F1` — and round 19 found
+        `**FINDING F1**`, where the emphasis closes after the **id**. Handling the two gaps
+        separately is how the second came to exist, so there is now one substitution covering both,
+        and one `GAP` constant that every rule refers to. It also closes a spelling none of the
+        four copies had: `_` is a *word* character, so `\W` never matched Markdown's other emphasis
+        mark at all, and `__FINDING F1__` was outside every version of this.
+
+        - **And a row of mine stopped testing what it claims, for the third time in the chain —
+          this time because an earlier fix invalidated its premise.** The R11 row used a `•` prefix
+          to stand for "a prefix the grammar does not know"; round 17 made every bullet noise, so
+          the line parsed as a valid note and the row passed whether malformed lines were collected
+          or raised. The prefix is now `note: `, which is the category that is actually left.
+          **A fix can retire a test's fixture without touching the test**, and nothing here reports
+          that: the suite stays green, the name stays true-sounding, and only a mutation finds it.
+
+        **Round 20 found the same two-copies defect in the id *count*, and a worse one behind it.**
+        `ID_RUN` took a run of ids and `EMBEDDED` took exactly one, so
+        `New: FINDING F1, F2 | …` matched neither and was dropped with nothing on stderr. The run is
+        now a named `ID_SEQUENCE` that both refer to — the third rule in this file to be given one
+        name after being written twice, which is the pattern, not the regex.
+
+        - **And the keyword was re-derived by asking which whole grammar fits.** A malformed finding
+          fits neither, so `behind = "FINDING" if FINDING.match(tail) else "RESOLVED"` filed it under
+          `RESOLVED`. The keyword is now `shape.group(1)`, which the match had captured all along.
+          **A question answered twice, once by a match and once by a redundant re-test, is this
+          chain's whole subject**: the re-test is the copy that drifts, and here it drifted into a
+          value the match could never have produced.
+          **The first version of this entry said that cost the history both ids, and a mutation
+          measured otherwise** — zero added failures. Recovery consults the keyword only when it
+          recovered *nothing*, and `EMBEDDED` cannot match without an id, so no verdict depends on
+          it. What it does change is the **message**: `a resolved line behind a prefix the grammar
+          does not know`, printed about a finding, measured side by side. That is H-9 rather than a
+          lost record, and a test now reads the message rather than the exit code — the claim was
+          corrected to what was measured, not the measurement dropped for contradicting it.
+        - **The strict grammar now sees a slipped header as a header.** A run is normalised to its
+          first id before the test, so `FINDING F1, F2 | … | blocking` reaches the malformed branch
+          while prose quoting ``the `FINDING F2 | …` line`` still does not. Telling the two apart by
+          "does the whole grammar run to the end of the line" could not: both fail it.
+        - **`_` is a word character**, so `\b` after a keyword never matched Markdown's other
+          emphasis mark, and `__RESOLVED__ F1 | fixed` resolved nothing. That one the reviewer
+          *filtered* as refusal-only and therefore safe, which is true of its direction and not of
+          its cause: it is round 19's `_` finding in the one place round 19 did not reach.
+          `AFTER_KEYWORD` replaces `\b` in both keyword tests. `FINDINGS` is still prose, which is
+          the property that test exists for, and a row holds it.
+        - **Two false claims, both named by the reviewer and both mine.** The module docstring's R9
+          rule illustrated "a prefix nobody anticipated" with `•` — which round 17 made noise, so
+          the rule's own example had come to show the opposite of the rule. And two comments still
+          said `\W*` where the code reads `GAP`. A printed or read-beside-the-code string first,
+          per this project's own sweep order.
+
+        **What all twenty rounds have in common is where the defect sat.** Round 1's F5 was a
+        measurement that mutated the strings its own assertions matched; round 2's F9 was an
+        assertion whose reasoning named the wrong gate; round 3's F12 was a PATH built to hide
+        something that did not hide it; round 4's F18 was the fix for round 1's F2, which moved the
+        trust from a stored byte to a stored *file* and left the file writable by the next refusal;
+        round 5's F23 was two characters inside the fix for F18; round 6's F27 was inside the fix
+        for F25, and its F26 was an edit that deleted a line nobody was looking at; round 7's was in
+        the thing doing the judging; round 8's was **inside round 7's fix**, pointing the other way;
+        round 9's was inside round 8's, with the polarity wrong a second time; and round 10's were
+        inside round 9's twice over — one more spelling of the denylist, and a dropped finding
+        introduced by the fix for a dropped finding; round 11's were inside round 10's, three cases
+        through a branch that should not have been written; and round 12's was inside R11 again,
+        three rounds after it landed; and round 13's was inside round 12's fix, in the order its two
+        branches ran; round 14's were in R11's dispatch and in round 13's own recovery; and round
+        15's was in round 14's fix, narrowing the case that fix was written for; and round 16's was
+        in round 15's, on the same line; and round 17's was in round 16's, repeating round 15's
+        one-per-line assumption a third time; and round 18's was in the one test round 17 did not
+        reach, carrying the third copy of the split it had just closed twice; and round 19's was
+        that same emphasis one token later, in the gap round 17's fix did not cover; and round 20's
+        was the same two-copies defect in the id count, with a keyword re-derivation behind it that
+        widening the match alone could not reach. Not one
+        was in the mechanism as first built. A mutation chosen
+        by whoever wrote the assertion tends to be the one it already catches, and a fixture built
+        by whoever wrote the test tends to be the one it already passes — H-8's argument pointed at
+        the measurement rather than at the guard, twenty rounds running. The ninth mutation of round
+        4 is the first in this branch recorded as adding nothing **on purpose**; two of round 5's
+        and one of round 6's were the familiar kind, and all three were the test's fault.
+
+        **The shape of the chain is worth naming, because it is the argument for the reviewer.**
+        Each fix was correct about the case it was shown and introduced its successor one level
+        down: a trusted byte → a trusted file → a file the trap deleted → a file kept from the tree
+        that needed it. Nothing in the gate could see any of it, and every round's gate was green.
+        That is six consecutive instances of the thing M3.5 recorded about itself, found by a
+        mechanism that did not exist then — and round 7 is the seventh, one layer above the rest,
+        in the module that decides whether any of it counts. Round 8 is the eighth and the only one
+        where the fix was **more permissive** than the defect it replaced, which is the reason to
+        measure a hardening in both directions rather than only against the case that prompted it.
+        Round 9 is the ninth, and it is the one that says what the other eight were about: two
+        consecutive fixes had the polarity wrong, each answering "where is this forbidden" where the
+        answerable question was "where is this allowed". That is H-2 and P3, which this file states
+        about guards, arriving inside a parser — and the project's founding finding was a denylist
+        bypass. Round 10 is the tenth and says it a third time, which is what finally moved the rule
+        off block detection altogether: **three consecutive attempts to approximate a specification
+        each shipped with one spelling left**, and the thing that stopped the sequence was not a
+        better approximation but a rule that needs none. When a check keeps losing by one case, the
+        case is not the problem. Round 11 is the eleventh and adds the other half of that: its three
+        cases were closed by **removing** a branch, and the resulting code is shorter than the
+        version they defeated. A fix that grows the rule to cover a case is the shape all of these
+        had; a fix that deletes the thing the case travelled through is what ended each sequence.
+
 ## Awaiting owner decision
 
 **This section exists because the owner drew a line this ledger had not** (2026-12-17): items 14 and

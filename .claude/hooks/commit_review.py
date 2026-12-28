@@ -78,6 +78,9 @@ all_tokens = _guard.all_tokens
 git_argv = _guard.git_argv
 mentions_protected = _guard.mentions_protected
 segments = _guard.segments
+#: The commands the guard classifies as reads, borrowed rather than restated so
+#: the two cannot come to disagree about what a read is (H-7 in the small).
+READ_COMMANDS = frozenset(_guard.READ_FLAGS)
 
 
 def is_commit(command: str) -> bool:
@@ -204,10 +207,17 @@ def _blanked(git: str, root: Path) -> dict[str, str]:
 
 
 def _git(git: str, root: Path, blanking: dict[str, str], *args: str) -> str:
-    """One `git diff` call, argument list only. Raises on failure so the caller
-    can refuse — an unreadable index is not an empty one."""
+    """One git call, argument list only. Raises on failure so the caller can
+    refuse — an unreadable index is not an empty one.
+
+    The subcommand is the caller's first argument and was hardcoded to `diff`
+    until the cache notice needed `write-tree` and `rev-parse`. The disarming
+    above does not change with the subcommand, and `GIT_DISARMED`'s own comment
+    states the one thing it does not cover: a call that generates a patch needs
+    git's `--no-ext-diff` and `--no-textconv`, which no caller here asks for.
+    """
     proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [git, *GIT_DISARMED, "diff", *args],
+        [git, *GIT_DISARMED, *args],
         capture_output=True,
         text=True,
         cwd=root,
@@ -215,7 +225,7 @@ def _git(git: str, root: Path, blanking: dict[str, str], *args: str) -> str:
         check=False,
     )
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or f"git diff {' '.join(args)} failed")
+        raise RuntimeError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout
 
 
@@ -268,6 +278,11 @@ UNREADABLE = "the line could not be read"
 # `endswith` and stripped with `removesuffix`, because two spellings of the same
 # marker is how a report starts disagreeing with the thing it reports on.
 ASSIGNMENT_SUFFIX = " (an assignment in front of git)"
+#: Marks a cached verdict the hook will not reuse, so the notice for it can say
+#: something different. It said "no usable round — the hook will review it again"
+#: and then, unconditionally, "committing it makes no model call", which is the
+#: opposite (the reviewer's F3). Two states, two texts.
+UNUSABLE_ROUND = "unusable: "
 #: `git -c core.hooksPath=…` before the subcommand points git at another hook
 #: directory, which skips ours without naming a flag the list above could hold.
 #: **Matched case-insensitively, because git matches it that way**: `git -c
@@ -413,6 +428,336 @@ def _assignments_before_git(segment: list[str], argv: list[str]) -> list[str]:
     return found
 
 
+#: The options of `git commit` known to record the index exactly as it stands,
+#: each mapped to whether the token after it is that option's value rather than a
+#: pathspec. Anything absent from this table makes the answer "the tree may
+#: change", **including an option git may add later and including an
+#: abbreviation**: `--al` is not `--all` to this table, and is not read as safe
+#: either.
+#:
+#: **It was a denylist for one round and the reviewer took it apart** (F10): an
+#: unrecognised option fell through to `continue`, so `git commit -p`, `--patch`,
+#: `--interactive` and `--al` were all called stable while the docstring claimed
+#: the opposite polarity. That is P3 — this project's founding finding was a
+#: denylist bypass — in a function whose own text said it was an allowlist.
+COMMIT_SAFE_FLAGS = {
+    "--message": True,
+    "--file": True,
+    "--author": True,
+    "--date": True,
+    "--template": True,
+    "--reuse-message": True,
+    "--reedit-message": True,
+    "--fixup": True,
+    "--squash": True,
+    "--trailer": True,
+    "--cleanup": True,
+    # `--gpg-sign` and `--untracked-files` take an *optional* value, which git
+    # accepts only attached. A separate token after either is a pathspec, so they
+    # map to False: `git commit -S f -m x` commits `f`.
+    "--gpg-sign": False,
+    "--no-gpg-sign": False,
+    "--untracked-files": False,
+    "--amend": False,
+    "--no-verify": False,
+    "--no-post-rewrite": False,
+    "--allow-empty": False,
+    "--allow-empty-message": False,
+    "--reset-author": False,
+    "--signoff": False,
+    "--no-signoff": False,
+    "--edit": False,
+    "--no-edit": False,
+    "--quiet": False,
+    "--verbose": False,
+    "--dry-run": False,
+    "--status": False,
+    "--no-status": False,
+    "--short": False,
+    "--long": False,
+    "--porcelain": False,
+    "--null": False,
+}
+#: Short options that keep the index.
+COMMIT_SAFE_CHARS = "mFCctSunqvse"
+#: Of those, the ones whose value may stand in the next token. Deliberately NOT
+#: `COMMIT_VALUE_CHARS`, which includes `S` and `u`: both take an attached value
+#: only, so reusing that set would skip the `f` in `git commit -S f -m x` — which
+#: is a pathspec, and is half of what F10 was about. The other set answers a
+#: different question (where does a cluster stop carrying `-n`) and sharing it
+#: here would be two meanings on one name.
+COMMIT_SEPARATE_VALUE_CHARS = "mFCct"
+
+
+def tree_may_change(command: str) -> bool:
+    """Can the tree this line commits differ from the index as it stands now?
+
+    The cache notice below hashes the index *before* the command runs, so it
+    answers about the wrong tree whenever the line stages first. `git add f && git
+    commit -m x`, `git commit -am x` and `git commit -m x path` all commit a tree
+    this process cannot see, and the notice then says nothing at all while the
+    reviewer goes on to serve a cached verdict for the real tree. Found by the
+    reviewer on this commit (F4), which also caught the docstring claiming that
+    no notice means the reviewer will run.
+
+    Polarity: this recognises the **safe** shape and calls everything else a
+    change (P3). The safe shape is a `commit` in the line's **first** segment,
+    standing first in it, carrying only options from `COMMIT_SAFE_FLAGS` or
+    `COMMIT_SAFE_CHARS`, and no pathspec.
+
+    **Position, not kind, is what decides about the rest of the line**, and
+    getting that wrong went both ways for a round. `cd ../other && git commit`
+    and `export GIT_INDEX_FILE=…; git commit` read as stable although they
+    commit an index this process never hashed, while `git commit -m x && git
+    status` and `git commit -m x 2>&1 | tail -5` read as unknown although
+    nothing after a commit can change what it recorded (the reviewer's F14 and
+    F15). Both are measured. So: anything *before* the commit makes the answer
+    unknown, whatever it is — an arbitrary program's effect on the index cannot
+    be read from its name — a second commit anywhere on the line makes it
+    unknown, a second commit anywhere makes it unknown, and so does a
+    substitution body holding anything but a read, since the body runs first. A
+    body of **reads** is stable, which is the whole point of the allowlist and is
+    how `$(git log -1 --format=%s)` keeps working; this paragraph said a git
+    command in a body was always unknown while the code and the harness both said
+    otherwise (the reviewer's F38, round 9).
+
+    KNOWN LIMITS, now four, because this answers a notice and not a refusal —
+    being wrong costs a silent line and never a permitted write, and the hook
+    prints its own line when it serves from cache:
+
+    - A trailing all-digit token is dropped rather than read as a pathspec,
+      because `2>&1` leaves the `2` in the commit's own segment and a pathspec
+      that is a bare integer is not a thing sessions write. Calling `2>&1` a
+      pathspec made the notice false on a line sessions write constantly, which
+      is the reading a reader learns to skip (H-9).
+    - **Arguments after a redirect target are missed**: `git commit > /tmp/o -am
+      x` puts the `-am x` in a later segment, so this reads the commit as bare
+      and calls it stable (the reviewer's F19). Closing it needs to know *which
+      operator* ended each segment, and `segments()` drops operators by design —
+      the fix belongs beside that function in `bash_guard.py`, where one
+      definition can serve both, rather than as a second lexer here. Recorded in
+      `TASKS_M7.md` item 25 rather than guessed at.
+    - **A heredoc body reads as unknown**, because the lexer splits the message
+      text into segments and `_is_a_read` then tests the message's own words as
+      command names. The body of this function says why that is stated rather
+      than fixed.
+    - **A flag's value is not distinguished from a command name** inside a body:
+      the read allowlist tests the first word of each segment, so a body is
+      judged by what it looks like rather than by what the shell will run. This
+      is the same class as the heredoc and bounded the same way — a notice, never
+      a permitted write.
+    """
+    every = all_tokens(command)
+    if every is None:
+        return True  # unreadable is not known-stable
+    answer: bool | None = None
+    commits = 0
+    # `all_tokens` lists the outer command first and each substitution body after
+    # it, so anything found past the first part runs inside a substitution — which
+    # the shell evaluates *before* the commit (F19).
+    #
+    # **And a body's commands are allowlisted, not tested for being git.** The
+    # first version refused only a `git` call inside a body, so `git commit -m
+    # "$(make stage)"`, `$(sh stage.sh)` and a backticked `python3 stage.py` all
+    # read as stable while the docstring said any preceding command made the
+    # answer unknown "whatever it is" — the class was stated and the instance was
+    # implemented (the reviewer's F28, round 7). A body of reads is still stable,
+    # which keeps `$(git log -1 --format=%s)` working: that is how a message gets
+    # written from the last commit.
+    #
+    # **A heredoc body is not, and the sentence above claimed it was for a round.**
+    # `$(cat <<'E' … E)` lexes into segments holding the *message text*, so
+    # `_is_a_read` tests the words of the message as command names and the answer
+    # is "unknown" every time (the reviewer's F33, round 8). Stated rather than
+    # fixed, because placing a heredoc body needs more of a shell than this pass
+    # models — `bash_guard.py` says the same about its own — and being wrong here
+    # costs a notice that says "unknown" when it could have said "served from
+    # cache", never a permitted write. This repository passes messages with
+    # `-F <file>`, which this reads correctly.
+    #
+    # **Process substitution is a third limit**: `git commit -F <(make stage)`
+    # reads as stable, because `<(` is not a substitution `all_tokens` collects
+    # (the reviewer's F35). Refused rather than left, since unlike the two above
+    # it is a *program the shell runs* before the commit, which is exactly what
+    # the first branch below is for.
+    if "<(" in command or ">(" in command:
+        return True
+    for index, part in enumerate(every):
+        if index and not all(_is_a_read(segment) for segment in segments(part)):
+            return True
+        for position, segment in enumerate(segments(part)):
+            argv = git_argv(segment)
+            if argv is None:
+                continue
+            keeps = _commit_keeps_the_index(argv)
+            if keeps is None:
+                continue  # another subcommand; position decides at the commit
+            if index > 0:
+                return True  # the commit itself inside a substitution body
+            commits += 1
+            if commits == 1:
+                # `git_argv` returns the command from `git` onward, so a shorter
+                # answer than the segment means something stood in front of it.
+                answer = position == 0 and index == 0 and len(argv) == len(segment) and keeps
+    # One check for "more than one commit", not two. An early return beside this
+    # line was redundant — a second commit is never in the first position, so the
+    # count refused it either way — and a mutation deleting that return added no
+    # failure, which reads exactly like an assertion pinning nothing.
+    if commits != 1 or answer is None:
+        return True  # none found on a line `is_commit` called one, or several
+    return not answer
+
+
+def _is_a_read(segment: list[str]) -> bool:
+    """Whether one command is in the guard's read-only set.
+
+    `READ_FLAGS` keys a git read by two words — `git log`, `git diff` — so the
+    pair is tried before the bare name. Keying only the name refused `git commit
+    -m "$(git log -1 --format=%s)"`, which is how a message gets written from the
+    last commit, and a notice that is wrong about the ordinary case is one a
+    reader stops believing (H-9).
+
+    The flags are deliberately *not* checked, and that is the limit: `git log
+    --output=f` writes a file, so a body carrying it reads as stable here. The
+    flag tables live in `bash_guard`, which refuses that line outright before
+    this hook ever sees it, and duplicating them is how two readings of one word
+    come to disagree. Being wrong here costs a notice, never a permitted write.
+    """
+    if not segment:
+        return True
+    name = segment[0].rsplit("/", 1)[-1]
+    if name == "git" and len(segment) > 1:
+        return f"git {segment[1]}" in READ_COMMANDS
+    return name in READ_COMMANDS
+
+
+def _commit_keeps_the_index(argv: list[str]) -> bool | None:
+    """True when this one `git commit` records the index exactly as it stands.
+
+    `None` means this git command is not a commit at all, which the caller needs
+    to tell apart from "a commit that moves the index": a `git add` beside a
+    commit matters because of where it sits, not because of what it is.
+    """
+    subcommand = None
+    before_it = False
+    for index, arg in enumerate(argv[1:], start=1):
+        if arg.startswith("-"):
+            before_it = True
+            continue
+        subcommand = index
+        break
+    if subcommand is None or argv[subcommand] != "commit":
+        return None
+    if before_it:
+        # Nothing between `git` and `commit` is read as safe: `-C`, `--git-dir`
+        # and `--work-tree` each point the command somewhere else, and `-c` can
+        # set anything at all. Still a commit, so the answer is False, not None.
+        return False
+    rest = argv[subcommand + 1 :]
+
+    # A redirect leaves its file descriptor behind as a bare token in this
+    # segment: `2>&1` lexes to `2`, `>&`, `1`, so the `2` lands after `x`. See
+    # `tree_may_change`'s KNOWN LIMIT for why it is dropped rather than read as
+    # a pathspec.
+    while rest and rest[-1].isascii() and rest[-1].isdigit():
+        rest = rest[:-1]
+
+    skip_value = False
+    for arg in rest:
+        if skip_value:
+            skip_value = False
+            continue
+        if arg == "--":
+            return False  # everything after is a pathspec
+        if arg.startswith("--"):
+            name, sep, _ = arg.partition("=")
+            if name not in COMMIT_SAFE_FLAGS:
+                return False
+            skip_value = COMMIT_SAFE_FLAGS[name] and not sep
+            continue
+        if arg.startswith("-") and len(arg) > 1:
+            for position, char in enumerate(arg[1:], start=1):
+                if char not in COMMIT_SAFE_CHARS:
+                    return False
+                if char in COMMIT_SEPARATE_VALUE_CHARS:
+                    # The rest of the token is that option's value when there is
+                    # a rest; otherwise the value is the next token. Skipping
+                    # that mattered here and does not in `_commit_bypasses`,
+                    # which only looks for `n`: reading `x` in `-m x` as a
+                    # pathspec called every ordinary commit a tree change, and
+                    # the gate caught it on the first run.
+                    skip_value = position == len(arg) - 1
+                    break
+                if char in "Su":
+                    break  # an attached value, so the token ends here either way
+            continue
+        return False  # a bare word after `commit`, or a lone `-`, is a pathspec
+    return True
+
+
+def cached_verdict(git: str, root: Path, blanking: dict[str, str]) -> str | None:
+    """Describe the cached pr-reviewer verdict this tree would be served, if any.
+
+    `None` means there is no cached verdict **for the tree the index holds right
+    now**; `UNREADABLE` means this could not be determined, which is not the same
+    as "it will run" (H-1). Anything else is a one-line description for the
+    record. It said "`None` means the reviewer will run" and that was false for
+    any line which stages before committing — see `tree_may_change`, which is why
+    the caller asks that first and prints "unknown" rather than this answer.
+
+    **Why it is in the record at all.** `pr_review.sh` caches its verdict under
+    `.git/pr-reviewer/<tree>.md`, and a commit served from that cache makes no
+    model call — so a tree whose verdict was obtained once, or placed there, is
+    committed without a review and nothing said so. `--no-verify` is reported
+    here; this was not, and it is the quieter of the two. The hook's own fix
+    recomputes the decision from the cached output instead of reading a stored
+    exit code, which stops the one-byte forgery and not a forged output; the
+    record is what covers the rest (owner decision, 2026-12-28, M7 item 25 F93).
+
+    **`git write-tree` stores a tree object in the object database**, and it is
+    stated rather than hidden. It said "this is the one call in this hook that
+    writes", which the reviewer doubted and measuring settled: `git diff
+    --name-status` rewrites `.git/index` when a tracked file's timestamps are
+    stale, so that claim was false before this call existed (F8). The object this
+    one writes is the one the commit a second later writes anyway, and it creates
+    no ref. `GIT_OPTIONAL_LOCKS=0` was tried for the diff and measured not to
+    prevent the refresh, so it is not set here: a flag that does not do what its
+    presence would imply is worse than the sentence it was meant to fix.
+
+    It has to be this call and not a listing of the cache directory, because the
+    cache is keyed by that exact hash and a notice that fires for any stale
+    verdict would be false most of the time (H-9).
+    """
+    try:
+        tree = _git(git, root, blanking, "write-tree").strip()
+        gitdir = _git(git, root, blanking, "rev-parse", "--absolute-git-dir").strip()
+    except (OSError, RuntimeError):
+        return UNREADABLE
+    if not tree or not gitdir:
+        return UNREADABLE
+    cached = Path(gitdir) / "pr-reviewer" / f"{tree}.md"
+    # Non-empty, exactly as the hook tests it: an empty stored output is rejected
+    # there and reviewed again, and announcing it as served was this notice
+    # describing a path the hook does not take (the reviewer's F3, second half).
+    if not cached.is_file() or cached.stat().st_size == 0:
+        return None
+    # **The round file's content is planted data and reaches the record**, so it
+    # is accepted only as ASCII digits: any other text would print whatever lines
+    # it liked inside the notice, and invalid UTF-8 raised `UnicodeDecodeError`
+    # past `except OSError` and out of `main`, which `commit-review.sh` turns
+    # into exit 2 with a traceback instead of a refusal (the reviewer's F6).
+    try:
+        round_text = cached.with_suffix(".md.round").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        round_text = ""
+    if not round_text.isascii() or not round_text.isdigit():
+        round_text = ""
+    where = f"{cached.parent.name}/{cached.name}"
+    if round_text:
+        return f"{where} (round {round_text})"
+    return f"{UNUSABLE_ROUND}{where}"
+
+
 def review(root: Path, command: str = "") -> str:
     git = shutil.which("git")
     if git is None:
@@ -421,7 +766,7 @@ def review(root: Path, command: str = "") -> str:
     # Read the configuration once: three `git diff` calls do not need three
     # listings, and one answer for all three cannot disagree with itself.
     blanking = _blanked(git, root)
-    staged = _entries(_git(git, root, blanking, "--cached", "--name-status", "-z"))
+    staged = _entries(_git(git, root, blanking, "diff", "--cached", "--name-status", "-z"))
     # A changed mode on an existing file, and a new file created executable.
     # The first draft looked only for "mode change", and its own test showed
     # that a new file staged with the executable bit reports as
@@ -429,10 +774,10 @@ def review(root: Path, command: str = "") -> str:
     # read content and never modes.
     modes = [
         line.strip()
-        for line in _git(git, root, blanking, "--cached", "--summary").splitlines()
+        for line in _git(git, root, blanking, "diff", "--cached", "--summary").splitlines()
         if "mode change" in line or ("create mode" in line and "100755" in line)
     ]
-    unstaged = _entries(_git(git, root, blanking, "--name-status", "-z"))
+    unstaged = _entries(_git(git, root, blanking, "diff", "--name-status", "-z"))
 
     lines = [
         "Commit checkpoint. Staging no longer needs your hand (owner decision,",
@@ -454,6 +799,45 @@ def review(root: Path, command: str = "") -> str:
     if unstaged:
         lines += ["", "Modified but not staged — recorded only with -a or a pathspec:"]
         lines.extend(_line(status, path) for status, path in unstaged)
+    # Three answers, not two, because this hook runs before the command does and
+    # a line that stages first commits a tree it cannot hash (F4). "Unknown" is
+    # the honest third, and collapsing it into the silent case is the H-1 shape
+    # this whole notice exists to avoid.
+    if tree_may_change(command):
+        lines += [
+            "",
+            "This line can change the index before it commits — it stages, carries -a or",
+            "a pathspec, points git at another index or tree, or runs or sets something",
+            "ahead of the commit — so the tree it records is not the one this check can",
+            "hash. Whether pr-reviewer answers it from cache is unknown; the hook says so",
+            "itself when it serves one.",
+        ]
+    else:
+        cached = cached_verdict(git, root, blanking)
+        if cached == UNREADABLE:
+            lines += [
+                "",
+                "Whether pr-reviewer would answer this commit from its cache could not be",
+                "read, so it is unknown — not known to be a fresh review.",
+            ]
+        elif cached is not None and cached.startswith(UNUSABLE_ROUND):
+            lines += [
+                "",
+                "pr-reviewer has a cached verdict for this exact tree that it will not",
+                f"reuse: {cached.removeprefix(UNUSABLE_ROUND)} records no usable round, so R2 and R3",
+                "cannot be re-applied. It reviews the commit again. A stored refusal there",
+                "still refuses even if no fresh verdict arrives.",
+            ]
+        elif cached is not None:
+            lines += [
+                "",
+                f"pr-reviewer has a cached verdict for this exact tree: {cached}.",
+                "If that stored output still computes to a verdict, committing makes no",
+                "model call: the decision is recomputed from it rather than re-reviewed. If",
+                "it no longer does, the hook reviews again and says so. Recorded either",
+                "way, so that a commit nobody reviewed is not indistinguishable from one",
+                "that was.",
+            ]
     skipped = bypasses_hooks(command)
     if skipped == [UNREADABLE]:
         lines += [

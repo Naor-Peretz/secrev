@@ -97,6 +97,27 @@ needs one header line in exactly this grammar:
 The body follows the header: file and line, the command and its output, and
 a suggested fix.
 
+- **Put every `RESOLVED` line together at the very end**, in one run just
+  above your final `REVIEW:` line, each at column 0 under at most a `**`
+  pair. Nothing but blank lines may sit between them and that last line, and
+  a code block must not end immediately above the run — put a heading such
+  as `## Resolutions` in between. A resolution anywhere else resolves
+  nothing, and the script says so on stderr.
+
+  That is deliberate and narrow for a reason worth knowing, since it will
+  look arbitrary otherwise: deciding whether a line sits inside a code block
+  needs the whole of Markdown's fence grammar, and five spellings walked past
+  three attempts at it — two of them by *inverting* the parser's idea of
+  which side of a fence it was on, so a quoted resolution cleared a confirmed
+  security finding. One fixed position needs no such grammar.
+- **`FINDING` lines go at column 0 too**, but may appear anywhere in the
+  report.
+- **Never paste a grammar line as evidence — describe it.** A `FINDING` line
+  is read wherever it appears, code block or not, so a quoted one is a finding
+  you are raising. Write "the previous round's F1 line, security and
+  CONFIRMED" instead of copying it. The asymmetry is deliberate and is not
+  going to change: a finding is read everywhere so that wrapping one can never
+  discard it, and this rule is the cost.
 - **IDs are stable.** A finding from `review/previous.md` keeps its ID. A
   new finding takes the next free number. Never reuse a number for a
   different finding.
@@ -107,12 +128,13 @@ a suggested fix.
 - **Settle every blocking finding from `review/previous.md`** with exactly
   one of:
   - list it again as a `FINDING` line with the same ID, if it still stands;
-  - mark it resolved:
+  - mark it resolved, with a line of this shape in the trailing run described
+    above — `RESOLVED <Fn> | fixed`, `| answered` or `| recorded-open`.
 
-        RESOLVED <Fn> | fixed|answered|recorded-open
-
-  A blocking finding that you neither list nor resolve stays blocking. The
-  script treats silence as "still open".
+  Write the reasoning for each resolution in the body of your report and the
+  `RESOLVED` line itself in that final run; the two do not have to sit
+  together. A blocking finding that you neither list nor resolve stays
+  blocking: the script treats silence as "still open".
 - **Report what you filtered out.** Under the heading `Filtered`, give one
   line for each candidate you chose not to report, with the reason. The
   "important only" rule must not be invisible.

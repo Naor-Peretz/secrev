@@ -39,9 +39,20 @@
 #                        during the review. That is an incident, not a
 #                        finding.
 #
-# The verdict and its decision are cached per staged tree. Committing the same
-# tree again gets the same decision, with no new model call. A new decision
-# needs a new tree.
+# The verdict is cached per staged tree. Committing the same tree again costs no
+# new model call: the decision is RECOMPUTED from the cached output rather than
+# read back from a stored exit code, for the reason the cache block below gives.
+#
+# It is not quite "the same tree gets the same decision", and that is worth
+# stating rather than leaving as a tidier sentence (the reviewer's F7 on this
+# commit). The recomputation uses the findings file as it stands now, not the one
+# the original review ran against, so a tree reviewed clean and left uncommitted
+# can be refused later if another tree on the same parent was refused in between.
+# That direction is towards refusing, which is the safe one — and **the refusal
+# then stands until the tree changes**, which is not the same as "a fresh review
+# settles it", as this paragraph said for a round: a usable entry short-circuits
+# before the review starts, so no later attempt at that same tree reviews
+# anything (the reviewer's F24, round 5). Changing a line is what settles it.
 set -eu
 
 # Every git call here goes through git_ro (STACK.md §8), so a planted
@@ -193,6 +204,22 @@ no_verdict() {  # $1 = reason
         echo "Fix the reviewer, or commit with SECREV_REVIEW_DISABLED=1 and record why." >&2
         exit 2
     fi
+    # **A stored decision of 1 is trusted, because trusting it can only refuse.**
+    # Two routes still turned a refusal into exit 0 after the cache fix: `claude`
+    # missing, and a recomputation that returns 2 — and `no_verdict` exits 0 on a
+    # first offence, so a tree the reviewer had already refused passed. Found by
+    # the reviewer on this commit (F2, round 2), which also supplied the
+    # asymmetry the first fix missed: the byte is untrustworthy in the permissive
+    # direction only, so reading it for a refusal gives a forger nothing and
+    # restores the one direction the old line had right.
+    if [ "$(cat "$VERDICT.decision" 2>/dev/null)" = 1 ]; then
+        echo "pr-reviewer: $1" >&2
+        echo "pr-reviewer: but this tree's cached decision is a refusal, and a review that" >&2
+        echo "produced no verdict cannot clear it. Refusing (H-1)." >&2
+        echo "  cached: $VERDICT" >&2
+        echo "Fix the findings, or commit with SECREV_REVIEW_DISABLED=1 and record why." >&2
+        exit 1
+    fi
     if unreviewed_streak_open; then
         echo "pr-reviewer: $1" >&2
         echo "pr-reviewer: the previous commit also went unreviewed. Refusing a second" >&2
@@ -206,6 +233,43 @@ no_verdict() {  # $1 = reason
     exit 0
 }
 
+# What a refusal records and prints. The fresh path appends its carried findings
+# into `$VERDICT` before calling `finish`, so for it the two are the same file;
+# the cache path cannot, because `$VERDICT` is keyed by tree and must not be
+# rewritten, so it points this at an augmented copy instead.
+#
+# **It holds a temporary path or nothing, and never `$VERDICT`**, because the
+# exit trap removes whatever is in it. The first version defaulted it inside
+# `finish` with `: "${FINDINGS_SRC:=$VERDICT}"` — and `:=` *assigns*, so every
+# completed fresh review ended by deleting the entry it had just cached. Measured
+# with a stub reviewer: two runs of one tree, two model calls, the entry absent
+# after both, while four separate sentences promised the second was free (the
+# reviewer's F23, round 5). The default is read with `:-` at each use now, which
+# substitutes without assigning.
+#
+# **It was plain `cp "$VERDICT"`, and that erased another tree's findings.**
+# Tree A reviewed clean and left uncommitted, tree B refused on the same parent:
+# committing A recomputed to 1 through R4, the carried line went to `/dev/null`,
+# and `cp` replaced B's finding with A's clean text — so the *second* attempt at
+# A recomputed against A's own clean output, returned 0, and was approved with no
+# model call. Measured: exit 1 then 0, `approved-tree` written, B's finding gone,
+# and the refusal in between never named it (the reviewer's F18, round 4).
+FINDINGS_SRC=
+CACHED_CARRIED=
+# Set when the refusal is carrying someone else's findings: the file beside it
+# already holds their full reports, and overwriting it keeps only the one header
+# line `pr_review_verdict.py` prints, so the committing agent is told to fix a
+# finding with no description left and the next reviewer cannot re-run its
+# reproduction from `previous.md` (the reviewer's F25, round 5). Set only when
+# the cached output does not block on its own account as well, since then the
+# file is the only place its own findings would have lived (F27, round 6).
+FINDINGS_KEEP=
+BLOCKS_ALONE=
+# Replaces the bootstrap trap, because the cache path exits through `finish` and
+# never reaches the one set for the fresh review further down. Single-quoted, so
+# the names are read at exit; both are initialised above for `set -u`.
+trap 'rm -f "$GIT_SAFE" "$SYSPY_LIB" "$VERDICT_PY" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
+
 finish() {  # $1 = decision code from pr_review_verdict.py
     case "$1" in
         0)  rm -f "$VERDICT_PY"
@@ -213,17 +277,171 @@ finish() {  # $1 = decision code from pr_review_verdict.py
             rm -f "$STATE/unreviewed-since"
             exit 0 ;;
         1)  rm -f "$VERDICT_PY"
-            cp "$VERDICT" "$STATE/findings-$PARENT.md"
-            cat "$VERDICT" >&2
+            [ -n "$FINDINGS_KEEP" ] ||
+                cp "${FINDINGS_SRC:-$VERDICT}" "$STATE/findings-$PARENT.md"
+            cat "${FINDINGS_SRC:-$VERDICT}" >&2
             echo "pr-reviewer: commit refused. Fix each blocking finding, or answer it" >&2
-            echo "in the milestone ledger, then commit again. Same tree = same verdict." >&2
+            echo "in the milestone ledger, then commit again. The same tree gets the same" >&2
+            echo "decision while the findings beside it are the same." >&2
             exit 1 ;;
-        *)  no_verdict "cached verdict is unreadable" ;;
+        # A refusal rather than a `no_verdict`, because a decider that leaves the
+        # protocol is refused and not interpreted (H-9). It said "unreachable by
+        # design — both callers answer anything but 0 and 1 before they get here",
+        # and only the cache caller did: the fresh path filtered 2 alone, so an
+        # interpreter killed by a signal arrived here as `finish 137` (F22). Both
+        # filter now, and this stays as the backstop rather than the only check.
+        *)  echo "pr-reviewer: internal: finish called with '$1'. Refusing." >&2
+            exit 2 ;;
     esac
 }
 
 [ -n "${SECREV_REVIEW_DISABLED:-}" ] && { echo "pr-reviewer: disabled by env" >&2; exit 0; }
-[ -f "$VERDICT.decision" ] && finish "$(cat "$VERDICT.decision")"
+# **The cached decision is recomputed, and the stored byte is never read for a
+# pass.** It is read for a refusal, in `no_verdict` and only when no fresh
+# verdict arrived — which the first wording of this paragraph flattened into
+# "never read back", false of `no_verdict` in this same file (the reviewer's
+# F16; its correction then said "three hundred lines down" of a read about forty
+# lines *above* it, which is F20, and the distance was the wrong thing to give).
+# This was
+# `finish "$(cat "$VERDICT.decision")"`, so one byte in a file nothing here
+# protects bought a clean verdict with no model call and no record: `.git/` is
+# outside the protected set, so `bash_guard` permits
+# `echo 0 > .git/pr-reviewer/$(git write-tree).md.decision` and its redirect,
+# and both halves of that path are computable by whoever is committing. Found by
+# external review (M7 item 25, F93). It is R5 one level out — the computation
+# beats the reviewer's own last line — and the cache was the single path where no
+# computation ran at all. The adjacent half had been written down and this had
+# not: `snap()`'s comment names `.git/` "including this hook's own cached
+# decisions" as unreachable, which is where it could be *written*, not that it
+# would be *believed*.
+#
+# KNOWN LIMIT, stated because this raises the bar rather than closing the door: a
+# forger who writes `REVIEW: clean` into the cached *output* still passes, and no
+# local check can hold against the agent this hook runs beside. What answers that
+# is the record and not this line — `commit_review.py` reports a cache-served
+# verdict at the level it reports `--no-verify` (owner decision, 2026-12-28).
+#
+# **That record is a notice and a log, not something the commit carries**, and
+# this comment said it was carried by the commit (the reviewer's F4). The
+# checkpoint's notice is advance warning shown in the session; the line appended
+# below is durable but sits in the same directory the cache does, so it is
+# forgeable in the same breath. Both are records. Neither is a control.
+#
+# **A cache entry that cannot be recomputed is a cache MISS, not a no-verdict**,
+# and the first version of this block had that wrong in the one direction that
+# matters. It called `no_verdict`, which exits 0 on a first offence — so a tree
+# the reviewer had refused, cached as `.decision` = 1 with no round beside it,
+# went from exit 1 to exit 0. Every entry written before the round file existed
+# is in exactly that state. Measured both ways in a throwaway repository: old
+# line exit 1, first fix exit 0. Found by the reviewer on this commit (F2 of its
+# round 1), and found by reading where the probe that was supposed to catch it
+# planted only a forged `0` and never a genuine `1`.
+#
+# Falling through is also the honest answer rather than merely the safe one: the
+# diff is still there and `claude` may well be available, so "I cannot reuse the
+# old answer" means review it again, not skip it. The fresh review writes a round
+# beside its verdict, so the state heals itself on first use. Falling through is
+# not by itself enough — a miss still reaches `no_verdict` when nothing can be
+# reviewed — and what closes that is the stored-refusal check inside it.
+#
+# `-s` on the verdict as well as on the round, because an empty stored output is
+# unusable for the same reason an absent round is: it computes to no verdict and
+# the hook would skip a review it could have run (the reviewer's F2, second half).
+#
+# The round is tested with `case` and not `tr -d '0123456789\n' | grep -q .`,
+# which stripped newlines and so accepted a two-line file — the module then got
+# `1\n2`, `int()` failed, and the answer was a no-verdict rather than the miss
+# this block announces (F2 again, round 2). `$(cat …)` drops trailing newlines,
+# so `*[!0-9]*` rejects an embedded one.
+if [ -s "$VERDICT" ] && [ -s "$VERDICT.round" ]; then
+    CACHED_ROUND=$(cat "$VERDICT.round")
+else
+    CACHED_ROUND=
+fi
+case "$CACHED_ROUND" in
+    '' | *[!0-9]*) CACHED_ROUND= ;;
+esac
+if [ -n "$CACHED_ROUND" ]; then
+    PREV=-
+    [ -f "$STATE/findings-$PARENT.md" ] && PREV="$STATE/findings-$PARENT.md"
+    # The carried lines are kept, not discarded: they are the findings R4 says
+    # are still open, and sending them to /dev/null is what let a stale clean
+    # verdict overwrite them (F18).
+    CACHED_CARRIED=$(mktemp)
+    set +e
+    "$SYSPY" -I "$VERDICT_PY" "$VERDICT" "$PREV" "$CACHED_ROUND" >"$CACHED_CARRIED" 2>/dev/null
+    CACHED_CODE=$?
+    set -e
+    STORED=$(cat "$VERDICT.decision" 2>/dev/null || echo none)
+    if [ "$STORED" != "$CACHED_CODE" ]; then
+        echo "pr-reviewer: the decision stored for this tree is '$STORED'; recomputing the" >&2
+        echo "  cached output gives $CACHED_CODE. Using the computation. Either the verdict" >&2
+        echo "  module changed or the cache was edited, and both are worth seeing." >&2
+    fi
+    # A recomputed 2 is a MISS and not a decision: the stored output no longer
+    # computes to a verdict — a changed module, a truncated file — and the review
+    # can simply be run again. Serving it through `finish` sent it to
+    # `no_verdict`, which exits 0 on a first offence, so this was the second of
+    # F2's two routes from a stored refusal to a pass (round 2).
+    case "$CACHED_CODE" in
+        0 | 1)
+            # The augmented copy a refusal prints, so a finding R4 carried
+            # forward is not missing from the message (F18). Built even for a 0,
+            # since nothing reads it then.
+            FINDINGS_SRC=$(mktemp)
+            { cat "$VERDICT"
+              if [ -s "$CACHED_CARRIED" ]; then
+                  printf '\n## Carried forward (still blocking, not listed this round)\n'
+                  cat "$CACHED_CARRIED"
+                  # And the round that raised them, in full. The grammar line
+                  # alone names a finding without describing it (F25).
+                  if [ "$PREV" != - ] && [ -s "$PREV" ]; then
+                      printf '\n## The round that raised them, as it was reported\n'
+                      cat "$PREV"
+                  fi
+              fi; } >"$FINDINGS_SRC"
+            # Nothing new was reviewed on this path, so when the refusal is only
+            # carrying *someone else's* findings the file beside it stays as the
+            # record of what is open (F25). An `if` and not `a && b`, which would
+            # be a failing statement under `set -e` whenever the test is false.
+            #
+            # **"Carried" was not the same question as "not this tree's".** The
+            # first version kept the file whenever anything was carried, and a
+            # cached output can block on its own account too: tree A refused for
+            # a confirmed security finding, B refused for a second one with the
+            # first resolved, then A committed again — the file kept B's report
+            # alone, so A's finding left `previous.md` entirely and R4 had
+            # nothing to carry once B was fixed (the reviewer's F27, round 6).
+            # So the recomputation is run a second time with **no** previous
+            # file, which answers exactly "does this output block by itself".
+            set +e
+            "$SYSPY" -I "$VERDICT_PY" "$VERDICT" - "$CACHED_ROUND" >/dev/null 2>&1
+            BLOCKS_ALONE=$?
+            set -e
+            if [ -s "$CACHED_CARRIED" ] && [ "$BLOCKS_ALONE" != 1 ]; then
+                FINDINGS_KEEP=1
+            fi
+            echo "pr-reviewer: verdict served from cache, tree $TREE, round $CACHED_ROUND." >&2
+            # A durable line, because the commit checkpoint's notice is advance
+            # warning shown in the session and is not kept anywhere. This log is
+            # forgeable too — it sits in the same directory — so it is a record
+            # and never a control.
+            printf '%s %s round=%s decision=%s\n' \
+                "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$TREE" "$CACHED_ROUND" "$CACHED_CODE" \
+                >>"$STATE/served-from-cache.log" 2>/dev/null || true
+            finish "$CACHED_CODE"
+            ;;
+        *)
+            echo "pr-reviewer: the cached output for this tree no longer computes to a" >&2
+            echo "  verdict. Reviewing again rather than treating that as an answer." >&2
+            ;;
+    esac
+elif [ -f "$VERDICT" ] || [ -f "$VERDICT.round" ] || [ -f "$VERDICT.decision" ]; then
+    echo "pr-reviewer: a cached verdict for this tree is not usable, so R2" >&2
+    echo "  and R3 cannot be re-applied to it. Reviewing again rather than reading the" >&2
+    echo "  stored exit code for a pass: that byte is what F93 showed is forgeable. A" >&2
+    echo "  stored refusal still stands if no fresh verdict arrives (H-1)." >&2
+fi
 
 if ! command -v claude >/dev/null 2>&1; then
     no_verdict "claude not found"
@@ -245,7 +463,7 @@ ROUNDS="$STATE/rounds-$PARENT"
 ROUND=$(( $(cat "$ROUNDS" 2>/dev/null || echo 0) + 1 ))
 
 WORK=$(mktemp -d); PRIV=$(mktemp -d)
-trap 'rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB"' EXIT
+trap 'rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
 mkdir "$WORK/tree" "$WORK/review"
 git_ro archive "$TREE" | tar -x -C "$WORK/tree"
 # `--text`, because **`.gitattributes` can hide a staged file from the review
@@ -443,11 +661,18 @@ if [ "$CLAUDE_RC" != 0 ] && [ "$CODE" != 1 ]; then
     no_verdict "the reviewer exited $CLAUDE_RC"
 fi
 
-if [ "$CODE" = 2 ]; then
-    cp "$OUT" "$STATE/no-verdict-$TREE.md"
-    echo "  output: $STATE/no-verdict-$TREE.md" >&2
-    no_verdict "no verdict from the reviewer"
-fi
+# Anything but 0 or 1, not `= 2` alone: the module's documented codes are those
+# three, and an interpreter killed by a signal exits 137 — which fell straight
+# through to `finish 137` and the internal refusal below, where the comment
+# claimed both callers filtered first (the reviewer's F22, round 4). A code this
+# path does not recognise is "no verdict" and never "clean".
+case "$CODE" in
+    0 | 1) ;;
+    *)  cp "$OUT" "$STATE/no-verdict-$TREE.md"
+        echo "  output: $STATE/no-verdict-$TREE.md" >&2
+        no_verdict "no verdict from the reviewer (the computation exited $CODE)"
+        ;;
+esac
 # The cached verdict holds the reviewer's output plus the findings carried
 # forward from earlier rounds, so the next round's previous.md loses nothing.
 { cat "$OUT"
@@ -455,6 +680,11 @@ fi
       printf '\n## Carried forward (still blocking, not listed this round)\n'
       cat "$PRIV/carried"
   fi; } >"$VERDICT"
+# `.decision` is kept as a record and is never read **for a pass**; `no_verdict`
+# reads it for a refusal, and only when no fresh verdict arrived. The round
+# beside it is what lets the recomputation apply R2 and R3 as they were applied
+# the first time, instead of against whatever round the next attempt is.
 echo "$CODE" >"$VERDICT.decision"
+echo "$ROUND" >"$VERDICT.round"
 [ "$CODE" = 1 ] && echo "$ROUND" >"$ROUNDS"
 finish "$CODE"
