@@ -1,6 +1,7 @@
 ---
 name: web-research-specialist
 description: Researches published security rule taxonomies, CWE and OWASP Agentic Top 10 categories, advisories, and prior art, to feed the secrev pattern catalog. Use when adding or justifying a pattern, mapping a rule to an OWASP category, sourcing regression-corpus targets, or checking how a class of issue is described in the field. Read-only research: it returns sources and findings, never edits the catalog.
+tools: ['WebSearch', 'WebFetch', 'Read', 'Grep', 'Glob']
 model: sonnet
 color: blue
 ---

@@ -28,6 +28,16 @@
 # hooks do not read worktree content — `git status --porcelain` runs no clean
 # filter — so the fixed keys are the whole exposure here. A hook that starts
 # diffing content needs that mechanism, not another entry below.
+#
+# **And `diff.external=` is not a disarming at all for such a hook — it is a
+# breakage.** Setting the key to the empty string does not turn the driver off;
+# git tries to run the empty command. Measured when `pr_review.sh` became the
+# first hook here to ask for a patch: `git -c diff.external= diff --cached` gives
+# `error: cannot run : No such file or directory` and exit 128, while the same
+# call with `--stat` succeeds, because no patch means no driver. So the entry
+# below is inert for every caller that does not generate a patch and fatal for
+# every caller that does — never protective. `git_ro_patch` is the answer, and
+# it is a function rather than a fourth `-c` because no `-c` can express "off".
 
 # Run git with the keys that execute a command turned off.
 #
@@ -40,4 +50,23 @@ git_ro() {
         -c protocol.ext.allow=never \
         -c diff.external= \
         "$@"
+}
+
+# `git_ro` for a call that generates a patch. Same arguments, in the same order:
+#
+#     git_ro_patch -C "$root" diff --cached
+#
+# Two flags git itself provides, because configuration cannot express them:
+# `--no-ext-diff` turns off `diff.external` for real, and `--no-textconv` closes
+# `diff.<driver>.textconv`, the sibling execution site that is name-arbitrary and
+# so unreachable by any fixed `-c` — the same shape as `filter.<name>.clean`, and
+# the reason this is not simply a fix for the empty-string bug above.
+#
+# A caller that asks only for `--stat`, `--name-status` or `--name-only` reaches
+# neither driver and should keep using `git_ro`; the distinction this function
+# draws is a patch, not a diff. `attack.py` holds that no shell hook generates
+# one through `git_ro`, so the next hook to need one is refused rather than left
+# to rediscover the exit 128.
+git_ro_patch() {
+    git_ro "$@" --no-ext-diff --no-textconv
 }

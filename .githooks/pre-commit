@@ -11,4 +11,46 @@
 #
 # The split exists so that committing stays cheap enough that nobody learns to
 # reach for --no-verify. Nothing reaches a remote on the strength of this hook.
-exec sh "$(git rev-parse --show-toplevel)/scripts/check.sh" --fast
+# No `exec` here: it replaces the shell, so anything added after it would
+# never run. The reviewer pass below was exactly that addition.
+#
+# **`|| exit $?` is load-bearing, and removing `exec` is what made it so.**
+# With `exec` the gate's status *was* the hook's status; as an ordinary command
+# it is discarded, and the hook then returns whatever the reviewer returned. So
+# the first version of this change silently stopped enforcing lint, types,
+# self-application, the secrets scan and licences at every commit where the
+# reviewer exits 0 — which includes a missing `claude` and
+# `SECREV_REVIEW_DISABLED=1`. Measured through a real `git commit`. That is
+# `BRIEF_M0.md` §1's own finding — `|| true` was never the only way a status is
+# lost — reappearing in the commit that cites it, and H-1 besides: a gate whose
+# answer is thrown away reports nothing while looking like it ran.
+ROOT=$(git rev-parse --show-toplevel)
+sh "$ROOT/scripts/check.sh" --fast || exit $?
+# The reviewer from HEAD, not from the commit under review. Only when HEAD
+# has none yet (the commit that introduces it) is the working copy used.
+#
+# **Through a file, never a pipe.** `git show ... | sh -s` makes the shell read
+# its *program* from stdin, and the `claude -p` call inside inherits that stdin
+# — `claude -p` accepts piped input, so it can consume however much of the
+# script the shell has not buffered yet. Everything that enforces the review
+# comes after that call: the live-tree check, the execution probe, the verdict
+# computation. Swallowing the tail therefore ends the hook at the last
+# successful command, exit 0, with the blocking findings discarded and nothing
+# printed; swallowing less gives a syntax error that refuses every commit, and
+# which of the two you get depends on the shell's read buffer against the
+# script's length. Found by review (M7 item 24, F22) while it was still latent:
+# until `pr_review.sh` is in HEAD this branch is not taken, so the commit that
+# adds it is the one that would have armed it.
+if git cat-file -e HEAD:.claude/hooks/pr_review.sh 2>/dev/null; then
+    REVIEWER=$(mktemp)
+    trap 'rm -f "$REVIEWER"' EXIT
+    git show HEAD:.claude/hooks/pr_review.sh >"$REVIEWER"
+    [ -s "$REVIEWER" ] || {
+        echo "pre-commit: HEAD's pr_review.sh came back empty — refusing rather than" >&2
+        echo "committing unreviewed (H-1)." >&2
+        exit 2
+    }
+    sh "$REVIEWER"
+else
+    sh "$ROOT/.claude/hooks/pr_review.sh"
+fi

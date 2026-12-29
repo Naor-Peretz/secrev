@@ -45,9 +45,12 @@ git config are redirected for the child — and the rest is not claimed.
 
 **What it cannot see**, stated so nobody reads more into a green stage than it
 holds: a test that writes and restores a file within the run, and a process a
-test detaches that writes after the child returns. The commit checkpoint
-(`.claude/hooks/commit-review.sh`) shows protected paths in the index whatever
-put them there. The exit code is what gates: a test can print anything to the
+test detaches that writes after the child returns. The commit record
+(`.claude/hooks/commit-review.sh`) prints protected paths in the index whatever
+put them there — a **record**, since 2026-12-26, and not a checkpoint: it asked
+until then, so what covers this gap is now something available to read rather
+than something anybody is stopped to read, and `pr-reviewer`'s refusal at the
+same commit. The exit code is what gates: a test can print anything to the
 shared terminal, including a copy of the success line, but it cannot set this
 process's status.
 
