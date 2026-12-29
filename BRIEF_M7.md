@@ -56,7 +56,7 @@ enforceable is the one that has to say what is in scope when it fires*. §6 Q2 a
 | `agents/security-reviewer.md` and the restricted tool set | M11. NFR-7's enforcement half is still absent, the procedure states the rule and names M11, and a gate does not change that | M11 |
 | `environment` mode and Phase 0.5 | M12. E1 measured that a repository of many artifacts falls between the two modes and that `artifact` mode covered 29.6% of one; that is a recorded gap and not an invitation | M12 |
 | A new pattern, surface kind or structural rule | The rule that held from M1 to M6, in both directions. M7 will want rules it does not have — triaging 2,940 candidates is the first time anyone reads them in bulk — and recording the gaps is the deliverable. The catalog is closed again | recorded, not closed |
-| Harness work of any kind, **including item 36** | Not this milestone's business, and item 36 is named here so the exclusion is explicit rather than inherited: read-only flags missing from `READ_FLAGS`, each refused with an accurate message. HARNESS-FS and HARNESS-CI own what is left | their own milestone |
+| Harness work of any kind, **including `TASKS_M6.md` item 36** | Not this milestone's business, and that item is named here so the exclusion is explicit rather than inherited: read-only flags missing from `READ_FLAGS`, each refused with an accurate message. The ledger is named because `TASKS_M7.md` has its own item 36, which is a different thing. HARNESS-FS and HARNESS-CI own what is left | their own milestone |
 | Reverting `d4d197e` | Item 30 is M6's scope call, now an ancestor of `main`. Reverting it would reinstate a CI expression that matched no line for two weeks. **Kept**, and the item is closed in M6's ledger rather than carried | closed |
 
 **The harness rule, carried forward from M5 and M6 rather than re-litigated.** A harness finding
@@ -399,7 +399,8 @@ Four arrive here as boxes above — 11, 23, 27 and 28 — because M6 named this 
 rather than leaving them as standing questions, which is the mechanism M2's Q7 lacked when it was
 assigned to a brief that did not yet exist and was lost for three milestones.
 
-What is deliberately **not** carried: item 36 and every other harness item, by §1's rule; item 24,
+What is deliberately **not** carried: `TASKS_M6.md` item 36 and every other harness item, by §1's
+rule; item 24,
 which is a defect in this repository's own guard and not in the procedure; items 16 and 9, the prose
 enumerations and the absence of a derivation behind them, which are the same unfixed shape in three
 places and want one answer rather than a third partial one.

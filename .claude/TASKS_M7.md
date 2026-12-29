@@ -33,8 +33,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         names the revert. A decision defended only by its own reasons cannot be reviewed; one with
         its reversal written beside it can.
 
-        What the call does **not** license is a second one. `BRIEF_M7.md` §1 names item 36 in the
-        exclusion table rather than letting it be inherited, for exactly that reason.
+        What the call does **not** license is a second one. `BRIEF_M7.md` §1 names `TASKS_M6.md`
+        item 36 in the exclusion table rather than letting it be inherited, for exactly that reason.
+        (The ledger is named because this one has its own item 36 since `8438493`, a different
+        thing — see item 37.)
 
 29. - [x] **Eight rulings on the external review of PR #42** (owner decision, 2026-12-28), taken
         after a review raised three security findings, a false `CLAUDE.md` claim, a commit-scope
@@ -568,6 +570,78 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         inside the loop. Four mutations testing the same thing read as breadth and were not, which is
         round 11's broken-ruler lesson arriving in the check on a finding rather than in the fix.
         Hoisting the base is the whole difference.
+
+38. - [ ] **`harness.yml` runs on `push` and on `pull_request`, so a branch with an open PR queues
+        every macOS job twice** (observed 2026-12-28; **owner milestone M8**, with HARNESS-CI). Two
+        runs were created four seconds apart on one push and the duplicate pair accounts for the
+        cancellations item 37 was asked about: both copies queue, both compete for the same scarce
+        macOS runner, and GitHub gives up on whichever does not get one. `harness.yml:33` already
+        excludes `dependabot/**` with "A Dependabot branch always has a PR, and `pull_request` runs
+        it there", which is this exact argument applied to one branch prefix — `CLAUDE.md:682` states
+        the general form, "built through its PR instead, not twice", and `ci.yml:7-10` argues it in
+        its own words. The shape of an answer is to widen that exclusion to any branch with an open
+        PR, which GitHub's trigger syntax cannot express directly, so it is a condition on the job
+        rather than a `branches-ignore` entry.
+
+        **Not done with item 37's timeout change, and the distinction is the point.** A timeout is a
+        budget; this decides *which pushes run the guard suite at all*, and getting the condition
+        wrong means a push whose PR is open runs nothing. Under `BRIEF_M7.md` §1 harness work is
+        recorded and not fixed, and item 37 is an owner request that does not extend to this.
+
+        **What would make it wrong:** if the duplicate runs are cheap — a `pull_request` copy that
+        reliably gets a runner while the `push` copy is the one cancelled — then the duplication is
+        the redundancy that saved three of the four job names on 2026-12-28 and removing it would
+        cost that. Nothing has measured which copy wins, and the number that settles it is how often
+        *both* copies cancel.
+
+37. - [x] **The harness job's `timeout-minutes` raised from 10 to 30 — owner request, 2026-12-29**,
+        and the scope call is the owner's rather than this milestone's. `BRIEF_M7.md` §1 excludes
+        "Harness work of any kind" and says a harness finding is recorded and not fixed "unless it is
+        a defect in something M7 itself adds" — both in §1, at lines 59 and 62; this entry said §2
+        for the second, which is "Deliverables" and starts at line 70 (F3). Item 1 says of M6's
+        earlier `harness.yml` repair
+        that what the call does **not** license is a second one. This is that second one, and it does
+        not arrive through the exception: it arrives because the owner asked for it. The 2026-12-26
+        ruling that put harness work outside M7 and approved it anyway covers the reviewer, not this.
+
+        **What was measured, and it does not support the usual reason for the number.** The macOS
+        jobs cancelled on this branch carried `runner_name: ""` and `steps: 0` — they never got a
+        runner, and the quarter hour in those logs is GitHub's queue limit rather than this field. A
+        job that never starts never reaches its own timeout, so the old value is not what cancelled
+        them and the new one does not fix it. **No run of this job has been observed hitting 10
+        minutes**, so the entry gives no measured duration: what it gives is a budget for a start
+        that then runs long, which on macOS covers the "assertions can fail" step running the whole
+        harness gate twice more. 30 matches `codeql.yml:37`, which is the only precedent here.
+
+        **What would make this wrong:** a job that hangs rather than runs long now burns 30 minutes
+        instead of 10 before anything reports, so if a future hang is the common case the number is
+        the wrong instrument and a step-level timeout is the right one. **And it leaves the actual
+        cause of the cancellations standing**: the workflow runs on `push` *and* `pull_request`, so
+        a push to a branch with an open PR queues two identical macOS jobs four seconds apart and
+        doubles the demand that produced them. **Not changed here**, because unlike the number it
+        alters which pushes run the guard suite at all, which is a scope decision rather than a
+        budget. **Its box is item 38**, owned by M8.
+
+        **That pointer was wrong for one round and the error is worth more than the fix** (F2). It
+        read "recorded for HARNESS-CI with item 33", and neither holds this work: item 33 is the
+        reviewer's reach — reads, egress, writes, answered by a container — and names no trigger,
+        while HARNESS-CI in `TASKS_M2.md` is a check that refuses unapproved commits to protected
+        paths and says nothing about duplicate runs. So an obligation named as deferred sat inside a
+        **ticked** box with no open box anywhere, which is precisely what item 34 was opened to stop
+        and what its own closing argument forbids. One item later, in the item that cites it.
+
+        **And this entry's citation of `ci.yml` was wrong too** (F3): "built through its PR instead,
+        not twice" is `CLAUDE.md:682`; `ci.yml:7-10` makes the argument in different words, and
+        `harness.yml:33` already applies it to `dependabot/**` — which this entry did not mention
+        while proposing the same reasoning as new. Corrected in item 38.
+
+        **One further defect, found while checking F3 and not reported by the review.** `BRIEF_M7.md`
+        §1 and its §6 both say "item 36", meaning **`TASKS_M6.md`** item 36, the missing `READ_FLAGS`
+        entries. `8438493` created a `TASKS_M7.md` item 36 — the pytest exit-code gap — so three
+        references became ambiguous the moment that commit landed, and a reader holding this ledger
+        open lands on the wrong one. Numbers here are deliberately never reused, so the answer is to
+        name the ledger at each reference rather than to renumber a pushed item; the brief is edited
+        for that and that only, which is a citation and not a scope change.
 
 34. - [ ] **Three review findings were carried to M8 with item 25 as their only home, and ticking it
         left them in a closed box** (round 42, F2 **CONFIRMED**). Each was correctly recorded with an
