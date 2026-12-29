@@ -214,6 +214,15 @@ is_nfr3_path() {
       # composed without it, which is the one requirement that does not survive
       # being retrofitted (D-4).
       src/secrev/closure.py|*/src/secrev/closure.py) return 0 ;;
+      # verify.py (M7), the same step a fifth time and the first one that is not
+      # a candidate *source*. FR-4.5's verification record carries
+      # `window_sha256` and `window_spec`, so the gate stores comparison keys
+      # rather than only reading them — determinism-bearing by construction, and
+      # FR-4.6's whole trigger table is a comparison of those keys across runs.
+      # An assertion in attack.py holds the file **absent** while this name is
+      # ahead of it, and says to invert itself on arrival; closure.py's said the
+      # same and M5 did invert it.
+      src/secrev/verify.py|*/src/secrev/verify.py) return 0 ;;
       *) return 1 ;;
     esac
 }

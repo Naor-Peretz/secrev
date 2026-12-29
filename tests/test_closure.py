@@ -46,6 +46,7 @@ from secrev.closure import (
     RULE_CHANGED,
     RULE_CITATIONS,
     RULE_ESCAPING,
+    RULE_ESCAPING_LINK,
     RULE_MISSING,
     RULE_REMOTE,
     Closure,
@@ -57,6 +58,7 @@ from secrev.ledger import (
     CITATION_SET_SPEC,
     CLOSURE_DIGEST_SPEC,
     LAYERS,
+    LINK_TARGET_SPEC,
     RESERVED_NAMESPACES,
     WINDOW_SPEC,
     to_jsonl,
@@ -261,6 +263,113 @@ def test_a_root_reached_by_nothing_is_distinguishable(from_entry: Closure) -> No
     assert [item.path for item in alone.roots] == ["helpers/progressive.md"]
     assert alone.roots[0].reason == "named with --entry"
     assert alone.roots_given is True
+
+
+# --- the escaping symlink (M7 box E1) ------------------------------------
+
+
+def _linked_target(tmp_path: Path) -> Path:
+    """A target with one symlink that leaves the root and one that does not.
+
+    Both, always. A change that records *every* symlink passes any check written
+    only on the escaping one, and `STACK.md` §5's rule is about the ones that
+    leave — so the internal link is the control, not decoration.
+
+    Built here rather than in `tests/fixtures/`: a committed symlink pointing
+    outside the repository would resolve differently on every clone, and a
+    relative one that escapes would reach into whatever sits beside the
+    checkout. The fixture trees are also swept by the artifact goldens.
+    """
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "loot.txt").write_text("not in the target\n", encoding="utf-8")
+
+    target = tmp_path / "target"
+    (target / "sub").mkdir(parents=True)
+    (target / "CLAUDE.md").write_text("# Agent\n\nRead sub/inner.md.\n", encoding="utf-8")
+    (target / "sub" / "inner.md").write_text("inner\n", encoding="utf-8")
+    (target / "escape.txt").symlink_to(Path("..") / "outside" / "loot.txt")
+    (target / "internal.md").symlink_to(Path("sub") / "inner.md")
+    return target
+
+
+def test_an_escaping_symlink_enters_the_ledger(tmp_path: Path) -> None:
+    """`STACK.md` §5's rule, which no source implemented until M7.
+
+    It has said unconditionally since M1 that a symlink escaping the root "is
+    itself a candidate (a closure question, per P9)"; `CLAUDE.md` restated it and
+    FR-1.2 agreed from the other side. **The code met none of them**, measured on
+    2026-12-13: `recon.json` reported `escapes_root: true` and `hits.jsonl` held
+    no record naming the link.
+
+    Why it is a gate question rather than a tidy-up: under P4 a candidate that
+    never enters the ledger can never *be* `unresolved`, so FR-4.3 cannot see it
+    and `secrev verify` reports success over a link nobody examined — H-1's
+    collapse in the product, in the first place a hostile target would put
+    something.
+    """
+    result = closure(_linked_target(tmp_path), [])
+    links = [hit for hit in result.hits if hit.rule_id == RULE_ESCAPING_LINK]
+
+    assert len(links) == 1, f"expected one escaping-link record, got {len(links)}"
+    assert links[0].file == "escape.txt"
+    assert links[0].status == "unresolved", (
+        "a record that is not `unresolved` is one FR-4.3 does not stop the report for"
+    )
+    assert links[0].window_spec == LINK_TARGET_SPEC
+    assert links[0].line == 0, "a symlink has no lines; line 0 means 'nothing to anchor on'"
+
+
+def test_an_internal_symlink_is_not_a_candidate(tmp_path: Path) -> None:
+    """The control, and the half that makes the rule a *rule*.
+
+    Recording every symlink would satisfy the assertion above while saying
+    something `STACK.md` §5 does not: a link inside the tree points at a file the
+    walk already inventoried and the closure already reasons about. Flagging it
+    would put a question with no subject in front of a reviewer, and P4 means
+    every one of those costs a paragraph.
+
+    **Both halves in one assertion, and the first draft had only the second.**
+    "`internal.md` is not flagged" is satisfied when *nothing* is flagged, so
+    deleting the feature outright left this test green — which makes it the third
+    assertion of mine this week that could not fail (`TASKS_M7.md` items 7 and
+    10). Requiring the escaping link to be present in the same breath is what
+    tells "correctly not flagged" from "the rule is gone".
+    """
+    result = closure(_linked_target(tmp_path), [])
+    flagged = {hit.file for hit in result.hits if hit.rule_id == RULE_ESCAPING_LINK}
+    assert flagged == {"escape.txt"}, (
+        f"expected exactly the escaping link to be flagged, got {sorted(flagged)} — "
+        "an empty set means the rule is absent, not that the internal link passed"
+    )
+
+
+def test_the_escaping_record_carries_link_text_not_a_resolved_path(tmp_path: Path) -> None:
+    """Review S3 of PR #42, and the reason it was a specification gap.
+
+    `inventory._symlink_entry` already stores `link.readlink()` and confines
+    `Path.resolve` to a boolean inside `_escapes`, so the shipped behaviour was
+    right and **nothing said so** — box E1 asked only for "a ledger record". The
+    obvious implementation of that box, resolve the link and report where it
+    points, would put an absolute path from the *reviewer's* machine into
+    `hits.jsonl` and into the report: NFR-3 forbids absolute paths in
+    deterministic output, and it leaks the reviewer rather than the target.
+
+    Asserted on the artifact rather than on the call, because what NFR-3 binds is
+    what gets written.
+    """
+    target = _linked_target(tmp_path)
+    result = closure(target, [])
+    record = next(hit for hit in result.hits if hit.rule_id == RULE_ESCAPING_LINK)
+
+    assert "../outside/loot.txt" in record.match_excerpt, (
+        f"the link's own text is not in the excerpt: {record.match_excerpt!r}"
+    )
+    assert str(tmp_path) not in record.match_excerpt, (
+        "an absolute path from this machine reached the ledger — NFR-3 forbids it "
+        f"in deterministic output: {record.match_excerpt!r}"
+    )
+    assert str(target) not in record.match_excerpt
 
 
 # --- the ledger contract (owner decision, 2026-10-08) --------------------
