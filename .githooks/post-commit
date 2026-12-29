@@ -1,0 +1,10 @@
+#!/bin/sh
+# Marks the commit a review passed, so the next review starts from it.
+STATE="$(git rev-parse --absolute-git-dir)/pr-reviewer"
+[ -f "$STATE/approved-tree" ] || exit 0
+if [ "$(cat "$STATE/approved-tree")" = "$(git rev-parse 'HEAD^{tree}')" ]; then
+    git rev-parse HEAD >"$STATE/last-reviewed"
+    PARENT=$(git rev-parse -q --verify 'HEAD^' 2>/dev/null || echo root)
+    rm -f "$STATE/rounds-$PARENT" "$STATE/findings-$PARENT.md"
+fi
+rm -f "$STATE/approved-tree"

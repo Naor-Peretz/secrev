@@ -14,9 +14,11 @@
 #
 # Nothing here is a question the *tool* can answer anyway. Precedence between
 # the three documents is a judgment about the content of an edit, which a reader
-# makes from the diff — and the diff is what `commit-review.sh` puts in front of
-# them at every commit, with the whole staged set at once. One look at thirty
-# hunks rather than thirty looks at one hunk each.
+# makes from the diff — and the diff is what `commit-review.sh` prints at every
+# commit, with the whole staged set at once. One record of thirty hunks rather
+# than thirty questions about one hunk each. Since 2026-12-26 that record is no
+# longer an approval (owner decision), so the reader it addresses is whoever
+# reads the transcript or the commit afterwards, not someone being asked now.
 #
 # **What this is not is silent.** The note goes out as a `systemMessage`, the
 # one field the protocol shows a user on a permitted call; a PreToolUse hook

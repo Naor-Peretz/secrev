@@ -107,6 +107,26 @@ changed, because most of it is behaviour the rest of this file describes:
   `ALLOWED_OS_ATTRS` — the last inverted by a third review, after four more spellings walked past
   the table whose own comment had said for two milestones that it could not be enumerated with
   confidence.
+  **The import allowlist is per tree since M7** (`STACK.md` §2.1, `TREE_IMPORTS`): `ALLOWED_IMPORTS`
+  is the shared base and each tree names what it may add, which today is `subprocess` for `scripts/`
+  and nothing for the package. One flat list over both trees meant `src/secrev/` *inherited* a
+  permission it has never used — `recon.py`'s docstring had advertised "no subprocess, anywhere"
+  since M1 while the gate would have accepted one — and the obligation was carried from
+  `TASKS_M5.md` through M6's ledger to M7's box E3. A tree with no entry gets the base set and never
+  the union, so an unlisted tree is refused its extras rather than granted them (H-1), and an
+  unknown `--tree` is exit 2 rather than a silent fallback. **A known one was not enough**: a review
+  on 2026-12-17 measured `self_check.py src/secrev --tree scripts` exiting 0, so the flag could hand
+  the package the scripts tree's extras — a copy of the package carrying `import subprocess` was
+  refused without the flag and permitted with it, which made E3's promise depend on no caller ever
+  passing it. The flag is now bounded by **direction** rather than by spelling: a requested tree
+  whose extras are a subset of the derived tree's is always honoured, a widening one only outside
+  the repository, where nothing ships and there is no directory name to derive from, and it prints
+  the tree it ran under so a green result says which rules produced it. Deleting the flag was the
+  other option and the tests are why it was not taken — they invoke it as a subprocess to assert an
+  exit code, and a fixture directory may not be named `scripts`. Pointing the scan at `scripts/` in the
+  gate is **not** done and is a recorded gap, not an oversight: it reports `shutil`, `site` and
+  `os.environ` today, and each of those is a judgment about that tree rather than three entries to
+  add so a scan goes quiet.
 
 Four things were raised during M3.5 and all four are settled in
 `.claude/TASKS_M3.5.md`, none of them by leaving them alone:
@@ -151,24 +171,40 @@ exits 0 on its placeholder path by design — a green conclusion alone would hav
 advertised install pipes a fetched script into a shell, which is `net.fetch_exec`, one of the nine
 patterns this tool ships.
 
-### The current milestone is M6
+### The current milestone is M7
 
-`.claude/MILESTONE` reads `M6` — the procedure, `BRIEF_M6.md`: `SKILL.md`, the phase order, the
-Phase 2 gate, the structural test that pins it, and the first end-to-end run of the pipeline in
-order. **M0, M1, M2, M3, M3.5, M4 and M5 are closed**, the last merged as PR #23, merge commit
-`9a8fc52`; the marker moved after `BRIEF_M6.md` and M6's `scope-guard.sh` case existed and had a
-permit and a refusal asserted against them (H-6).
+`.claude/MILESTONE` reads `M7` — the gates and the records they refuse on, `BRIEF_M7.md`:
+`secrev verify` and the FR-4.3 refusal, the FR-2.2 Phase 2 gate mechanism M6 specified and did not
+build, and §7's data contracts frozen with the verification and lifecycle records in them.
+**M0, M1, M2, M3, M3.5, M4, M5 and M6 are closed**, the last merged as PR #39, merge commit
+`530e259`; the marker moved after `.claude/TASKS_M7.md`, `BRIEF_M7.md` and M7's `scope-guard.sh`
+case existed and had a permit and a refusal asserted against them (H-6).
 
-**M6's shape is the inverse of M5's.** M5 wrote data and code and was refused prose; M6 writes
-prose and is refused both of the others, each by name — `src/secrev/`, `patterns/`, `surfaces/`,
-`structure/` and `threat-models/`. Two paths are permitted by **name** rather than by directory:
-`skills/security-review/`, which is M6's own tree, and `scripts/protected_snapshot.py`, whose root
-list had to change because the procedure is a protected path. `src/` was the refusal most likely to
-move — `BRIEF_M6.md` §6 Q2 asked whether the Phase 2 gate is prose or a mechanism in `run.json`,
-and a mechanism would have brought `cli.py` into M6's remit. **Q2 answered prose (option (c),
-2026-12-10), so `src/` stays refused** and the mechanism is M7's, beside `verify_ledger.py`. The
-refusal held under test the same day: the first end-to-end run found a stale `--entry` help string
-in `cli.py` and it was recorded rather than fixed (`TASKS_M6.md` item 20).
+**M7 inverts M6 again, and the permits are a list rather than a directory.** M6 wrote prose and was
+refused `src/secrev/` and `scripts/` by name; M7 writes the gates, so both are open — to the five
+modules `BRIEF_M7.md` §2 names (`verify.py`, `ledger.py`, `closure.py`, `recon.py`, `cli.py`) and to
+`scripts/self_check.py`, and to nothing else in either tree. `patterns/`, `surfaces/`, `structure/`
+and `threat-models/` stay refused by name, not by omission (the D-1 lesson from M3): a gate reads
+rulesets and does not get to change what they ask, and resolving a candidate by editing the rule
+that asked the question is the gate deciding its own input.
+
+**The build order is the milestone's main risk, and it is M1's argument in a second place.**
+FR-4.5's verification record is M7's `inventory.py` — six of its eight fields are comparison keys and
+FR-4.6 turns each into a trigger — so the record is frozen before `verify` reads it. A gate written
+against a record that can still gain a field invalidates every judgment stored before the record
+settles, which is D-4 arriving on the very records D-4 is about. `is_nfr3_path` names
+`src/secrev/verify.py` **before the file exists**, the way it named `surfaces.py` in M2 and
+`closure.py` in `m4/close`, with an `attack.py` assertion holding the module absent and saying to
+invert itself on arrival.
+
+**M7's permit assertion is the first in `attack.py` that can fail, and an attempted bypass is what
+established that.** Its first draft used the shape every permit test in that file uses —
+`rc == PASS_THROUGH and not asks(out)` — and deleting two of the five named permits added **zero**
+failures, measured as a delta against an identical copy: a missing permit falls through to the
+directory note, and since H-10 a note is not an `ask`, so the condition held either way. Rewritten to
+assert the guard said *nothing*, the same defeat adds exactly one. A silent permit and a noted permit
+are different states, which is H-1's distinction arriving inside an assertion rather than inside a
+gate; `TASKS_M7.md` item 7 carries it, and M5's and M6's permit tests still have the old shape.
 
 **`skills/security-review/` is a protected path (H-4), added in the change that created the
 directory** — the way `surfaces/` was in M2, `threat-models/` in M3 and `structure/` in M4. It is
@@ -190,11 +226,16 @@ boundary rather than done, by owner decision — TASK-M1-010's macOS run, which 
 `BRIEF_M2.md` §4 because a carried obligation that lives only in a commit message stops being one,
 and which M2's push closed.
 
-**M6's ledger is `.claude/TASKS_M6.md`, and it was created before anything referenced it.** That
-ordering is deliberate: M5 recorded, as a finding about itself, that nothing asserts a brief's named
-ledger exists — `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full commit before the file did. The
-assertion that would catch it is still unwritten and is carried in the new ledger, because it is
-harness work rather than a defect in anything M6 adds. There is deliberately no `TASKS_M4.md`: M4
+**M7's ledger is `.claude/TASKS_M7.md`, and it was committed in its own commit ahead of the brief
+that names it** — as M6's was, and for the reason M5 recorded as a finding about itself: nothing
+asserts a brief's named ledger exists, and `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full
+commit before the file did. Creating the ledger first answers the instance and not the class, so the
+missing assertion is **carried again** (item 6) with the shape of an answer written down — an
+`attack.py` check reading each brief's `TASKS_M*.md` reference and holding that the file is there,
+the same device as the Definition-of-done check that refuses an unticked box below the marker. Four
+obligations moved out of M6's ledger into M7's rather than being left standing, which is the
+mechanism M2's Q7 lacked when it was assigned to a brief that did not yet exist and was lost for
+three milestones. There is deliberately no `TASKS_M4.md`: M4
 kept its decisions and carried obligations in `BRIEF_M4.md` §6, which worked while M4 was open and
 stopped working when it closed — a closed brief is the rule above with a longer shelf life. Writing
 one retroactively was declined (owner decision, 2026-10-07) because a ledger for a closed milestone
@@ -363,9 +404,14 @@ What costs time every session, and how it goes instead:
   a review demonstrated one: a test file writing into `threat-models/` under the auto-approved
   gate, since `pytest` is code execution and `tests/` is not protected. The first version of this
   rule said staged content was "what the guards already saw"; it is what the *session* wrote,
-  which the guards see only when it arrives through Write or Edit. So `commit-review.sh` asks at
-  every `git commit` with the staged set in the dialog, protected paths and executable bits
-  marked — the owner's look now happens there. `git add` flags are an **allowlist** (`-A`,
+  which the guards see only when it arrives through Write or Edit. So `commit-review.sh` printed
+  the staged set at every `git commit`, protected paths and executable bits marked, and **asked**
+  — the owner's look happened there. **Since 2026-12-26, by owner decision, it prints and no
+  longer asks**, so the look is available and nobody is stopped to take it; `hook_ask.py` has no
+  caller left. The hole that moved here is therefore covered after the fact by
+  `scripts/protected_snapshot.py` — **never at a commit**, since it is pytest's wrapper and
+  `pre-commit` runs `--fast`; it runs in the full gate and in `async-check.sh`'s background
+  pytest — and at the commit by `pr-reviewer`, not by anyone's judgment. `git add` flags are an **allowlist** (`-A`,
   `--all`, `-u`, `--update`), checked on *every* `git add` in the line whether or not a
   protected path is named: `-f` (gitignored files — `.env`, `notes/`), `--chmod` and
   `--pathspec-from-file` are refused, as are a chain after a stage and an option before `add`.
@@ -395,6 +441,15 @@ What costs time every session, and how it goes instead:
   ready to believe what is written there.
 - **Goldens are regenerated, never repaired**: generate into the scratchpad, diff against the
   committed file, explain every changed line, then copy.
+  **Copy with the Edit tool, not with `cp`.** `bash-guard.sh` refuses `cp` because it is a Bash
+  write, and its refusal names the remedy — "use the Write or Edit tool so the guards can see it" —
+  while `tests/golden/` carries no `ask` on either. A whole session was spent asking the owner to
+  run the `cp` by hand before that sentence was read to the end, which is H-9 from the other side:
+  the message was right and the reader stopped at "BLOCKED". Compute the hunks from the diff you
+  already made and pass them verbatim, since a golden usually changes by a handful of lines and
+  Edit wants only those; then compare digests to confirm. Transcription error is safe here for the
+  reason it is nowhere else — the byte-for-byte test is the thing that would catch it, so a bad
+  copy turns that test red rather than shipping.
 - **Test values that must look secret must not be credential-shaped.** `gitleaks` exempts only
   `tests/fixtures/`, and `.gitleaks.toml` is not widened to make a test pass.
 - **Fixture directories are never named `src`, `patterns`, `surfaces`, `structure` or `scripts`**
@@ -420,7 +475,25 @@ labelled as not being the control.
 `Bash`, and a write to `src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/` or `.claude/`
 through a shell is
 refused. It is a guardrail against mistakes: the trigger is a test over path spellings, so a glob, a
-variable or a `cd` defeats it, and the file says so in its own KNOWN LIMIT. It also over-matches in
+variable or a `cd` defeats it, and the file says so in its own KNOWN LIMITs — plural and
+deliberately uncounted, since M7's review rounds added one about shell text itself: the shared pass
+models quotes, comments, continuations and expansions, and **not** a heredoc body, `$'…'`, or an
+unparenthesised `case` pattern inside a substitution, where text it reads as ordinary can move a
+word boundary. Inside an expansion that now **refuses** rather
+than falling back to a model already known to be wrong, which is the only rule that generalises past
+the next construct. **A bash 5.3 `${ cmd; }` command body refuses as a whole**, and arriving there
+took six rounds of the other polarity: a `{ …; }` group, a bare `(`, `[[ … ]]`, a `case` pattern and
+each separator spelling of the group keyword were answered one at a time, and every fix was a
+denylist entry the next round defeated with another spelling — a tab, a continuation inside the
+word, a stray `]]`. Placing that body's end needs a shell parser, so one rule replaces all of it and
+enumerates nothing. The cost is that `: ${ git log --oneline; }` is refused, measured rather than
+assumed: the form is bash 5.3 and newer, and every occurrence in this repository is a line written
+for these tests or a record of one. The ordinary `${name…}` **word** — `"${MODE:-quiet}"`,
+`${ARR[0]}` — is untouched, which is the population a session actually writes.
+"Comments" was true of the *line* and false of an expansion's body for one round:
+the span was located before comments were stripped, so a `)` inside one closed it early and the
+command behind it ran unseen — an order-of-operations error rather than a missing construct, and the
+one fix in fifteen rounds that closed a bypass and an over-refusal with the same branch. It also over-matches in
 the other direction — a bare word equal to a protected name, such as the subcommand `secrev
 surfaces` or a branch called `m2/surfaces`, is refused as though it were a path, and the refusal
 message names the token so a reader can tell. Enforcement of the harness's own files belongs to
@@ -604,7 +677,7 @@ would be the exact mistake the catalog is designed not to make. The crude grep-s
 
 | Where | What runs | Why there |
 |---|---|---|
-| `.githooks/pre-commit` | `check.sh --fast` | Format, lint, types, guards, self-application, secrets, licences. Cheap enough that nobody learns to type `--no-verify` |
+| `.githooks/pre-commit` | `check.sh --fast`, then `.claude/hooks/pr_review.sh` | Format, lint, types, guards, self-application, secrets, licences. Cheap enough that nobody learns to type `--no-verify`. Then the `pr-reviewer` pass, which **refuses the commit** on a finding |
 | `.githooks/pre-push` | `check.sh` (full) | The last point before code leaves the machine. Adds pytest, determinism, and the dependency audit |
 | `.github/workflows/ci.yml` | `check.sh` (full) | On **every push to every branch** except `dependabot/**` (built through its PR instead, not twice), every PR, and `workflow_dispatch` |
 
@@ -625,7 +698,7 @@ bypass so much as a deferral: CI runs the identical gate and says so.
 
 | Job | Asserts |
 |---|---|
-| `gate` | The full gate on ubuntu + macos × 3.11 + 3.12 |
+| `gate` | The full gate on ubuntu + macos × 3.11 + 3.12 + 3.13 + 3.14, since 2026-12-28. `requires-python` is `>=3.11` with **no upper bound**, so the matrix cannot be "every declared version": the next release is declared and untested until someone adds it |
 | `install-paths` | Both documented pip routes work: `pip install -e .` and `pip install -e '.[dev]'` (STACK.md §3) |
 | `catalog` | A malformed catalog exits **2** *and* names the offending pattern id (BRIEF §4, §7) |
 | `cross-platform-determinism` → `compare-platforms` | The artifact hashes from Linux and macOS are identical |
@@ -659,7 +732,7 @@ them, no tool that can write to a protected path is unwatched (H-3).
 |---|---|---|
 | `bash-guard.sh` | PreToolUse Bash | **Refuses** a Bash command touching `src/`, `patterns/`, `surfaces/`, `structure/`, `scripts/` or `.claude/` unless it reads (allowlisted command), stages (`git add`), or runs an existing script (`sh <x.sh>`, `python3 <x.py>`, no flags). Every shell operator refuses — chaining carries a write past the command that was checked |
 | *(every hook)* | — | **Starts Python isolated, and starts an interpreter the reviewed code cannot rewrite**: `-I` always, `-S` where the script is stdlib-only, and the interpreter comes from `lib/syspy.sh` — fixed absolute candidates ahead of PATH, the chosen one not *replaceable* by this user — stronger than unwritable three times over: replacing a file needs write permission on its *directory* rather than on the file, `-w` follows a symlink and so answers about the target, and a directory its owner closed at mode 0555 is still one `chmod` from writable, so `-O` sits beside `-w`. A symlinked *ancestor* is the known gap, documented in `lib/syspy.sh` with why it is not closed. `.venv/bin/python` was writable by the suite and watched by nothing, and `command -v python3` searches a PATH whose first entries the user owns; the flags are the replaced interpreter's own, so they protected nothing. A decider exiting outside the protocol (0 permit, 2 refuse) is a refusal, because exit 1 is non-blocking and every way of breaking a guard was a way of making it permit. Python puts a script's own directory first on `sys.path`, so a `json.py` planted in `lib/` owned every guard until M4's third review. No hook imports our own code through the bytecode cache — `commit_review.py` loads `bash_guard` from source — so a planted `.pyc` has nothing to replace. Both are held by `attack.py`, statically and by running the plants against the real hooks |
-| `commit-review.sh` | PreToolUse Bash | **Asks** on any `git commit`, with the staged set in the approval dialog — protected paths and executable bits marked, unstaged tracked changes listed. The replacement for hand-staging (2026-09-22), not an optional extra; refuses when the index cannot be read (H-9) |
+| `commit-review.sh` | PreToolUse Bash | **Reports** on any `git commit`, with the staged set printed — protected paths and executable bits marked, unstaged tracked changes listed. Asked until 2026-12-26 (owner decision); it was the replacement for hand-staging (2026-09-22), and what replaces *it* is a record plus `pr-reviewer`'s refusal. Still refuses when the index cannot be read (H-9) |
 | `self-application-guard.sh` | PreToolUse Write/Edit | **Reports** a write that would put `eval`, `exec`, `pickle`, `shell=True`, `yaml.load`, `Loader=`, or a network client into Python under `src/` or `scripts/`. Blocked until 2026-11-29 (H-10); `check.sh --fast` in `pre-commit` is what stops it now |
 | `scope-guard.sh` | PreToolUse Write/Edit | **Reports** when a write reaches past the milestone in `.claude/MILESTONE`, and on every write to `.claude/` whatever the milestone — the harness is what writes the project, and a change to it takes effect immediately rather than at commit. Asked and refused until 2026-11-29 (H-10) |
 | `spec-guard.sh` | PreToolUse Write/Edit | **Reports** every edit to the PRD, `STACK.md`, or a brief, restating precedence (H-10) |
@@ -671,8 +744,53 @@ them, no tool that can write to a protected path is unwatched (H-3).
 | `session-start.sh` | SessionStart | States milestone, branch and uncommitted count, points at the milestone's brief (or says it is absent), and warns when `src/secrev/` or `.venv` is missing |
 | `session-end.sh` | Stop | Silent unless a source file changed after the last green gate |
 
-Agents: `plan-reviewer`, `python-reviewer`, `gate-resolver`, `documentation-architect`,
-`web-research-specialist`. Planning is the built-in `Plan` agent plus `/milestone`;
+Agents: `plan-reviewer`, `python-reviewer`, `pr-reviewer`, `gate-resolver`,
+`documentation-architect`, `web-research-specialist`. **`pr-reviewer` is the only one a hook
+blocks on**: `.claude/hooks/pr_review.sh` runs it over an export of the staged tree on every local
+commit. **Nothing confines it to that export, and an OS sandbox was tried and removed** (owner
+decision, 2026-12-27): it could not start here — every command including `echo ok` died in its
+seccomp step, `failIfUnavailable: true` did not fail, and `$HOME/sandbox-probe` was absent only
+because nothing ran, so "confined" read exactly like "could not execute" (H-1). What replaces it is
+detection rather than prevention: the hook compares the repository's `git status` and diffs before
+and after, and a commit whose tree changed is refused as an incident. **It is not a content hash and
+the earlier wording said it was** — `git status` lists an existing untracked or ignored file by name
+rather than by content, so an overwritten `.env` or anything under `.git/` passes it (M7 item 24,
+F18). The reviewer must also delete `review/exec-probe` with Bash, and a run that leaves it gets **no
+verdict — permitted once, refused the second time in a row** — because a review that executed nothing
+has not checked what it claims, and asking the reviewer instead of measuring would be the
+self-certifying gate its own prompt tells it to report as a finding. That is the no-verdict rule
+rather than an immediate exit 2, and it had been written as a flat "exit 2" in three places while the
+code did something milder. **The verdict is computed, not
+declared**: the reviewer writes one
+`FINDING <Fn> | security|requirement | CONFIRMED|UNEXECUTED | introduced|pre-existing |
+blocking|note` line per finding and `RESOLVED <Fn> | fixed|answered|recorded-open` per settled one,
+and `scripts/pr_review_verdict.py` derives the decision from those lines. Its rules are R1
+pre-existing never blocks, R2 `recorded-open` resolves nothing before round 3, R3 it never closes a
+`security` + `CONFIRMED` finding, R4 silence on an earlier blocking finding leaves it blocking, R5
+the computation beats the reviewer's own last line **in both directions**, R6 a downgrade is a
+resolution and needs a resolution line, R7 a repeated id keeps its strongest reading in this round
+and in the history, and R8 nothing blocking is clean only when the output ends in a verdict line.
+They are listed without a count, because the count was wrong twice within one branch while every
+rule beside it was right — a number is a second place to state the same thing, and the docstring is
+the one that has to be true. R5 is what makes the others hold: a gate that believes
+`REVIEW: clean` from the party it gates is not a gate, and removing R5 turns five tests red where
+removing any other turns one or two. R6 came later and from the reviewer: without it, relisting a
+blocking `security` + `CONFIRMED` finding as a `note` cleared it with no resolution line at all,
+walking past R3 — the one rule the owner made unconditional. Its script, its prompt, the verdict
+module **and the git helper the script sources first** are read from `HEAD` rather than from the
+commit under review, so a change weakening the reviewer is judged by the reviewer from before it.
+The helper was the exception for a while, and sourcing it from the tree meant one appended `exit 0`
+ended the hook as a pass without the edit ever being staged. `.githooks/pre-commit` itself is **not**
+pinned that way, because git runs it from disk, and that gap is item 20 of `.claude/TASKS_M7.md`;
+what it *does* do is run HEAD's copy through a **file rather than a pipe**, because `git show … | sh
+-s` makes the shell read its program from stdin and `claude -p` inherits that stdin, so the reviewer
+could consume the tail of its own script and strand every check that follows the model call.
+Two reviewer definitions
+claimed to be "read-only" while holding `Bash`, which writes; `plan-reviewer` lost `Bash` (it ran
+nothing), `python-reviewer` keeps it for `check.sh` and now says so, and
+`web-research-specialist` had **no** `tools:` line at all — meaning every tool, `Write` and `Bash`
+included, in an agent whose description says "Read-only research" and which reads untrusted web
+pages. Planning is the built-in `Plan` agent plus `/milestone`;
 `architect` and `planner` are in `.claude/disabled/` with the reason.
 Skills: `secrev-invariants`, `pattern-author`, `testing-contract`, `spec-precedence`,
 `debugging`, plus `skill-developer`, `iterative-retrieval`, `eval-harness`,
@@ -702,9 +820,14 @@ writes the project** (`settings.local.json`, `hooks/state/`). A rule about how c
 should never have to be read as a rule about the code. The rest of `.claude/` is committed — a
 contributor who clones without it loses every guard while the gate still says green.
 
-`settings.json` allows `git add`, branch creation, and read-only `git`/`gh`. It deliberately does
-not allow `git commit` or `git push`: push is outward-facing and is asked every time, and commit is
-the last checkpoint before work becomes history.
+`settings.json` allows `git add`, branch creation, read-only `git`/`gh`, and — since 2026-12-26, by
+owner decision — `git commit`. It deliberately does not allow `git push`, which is outward-facing
+and is asked every time. Commit used to be refused on the same reasoning, as the last checkpoint
+before work becomes history; what replaces that checkpoint is mechanical rather than a dialog, which
+is the point of the change: `commit-review.sh` prints the staged set at every commit, and
+`pr-reviewer` **refuses** the commit on a blocking finding. The sentence above said the opposite
+from the commit that added the entry until 2026-12-28, which is the class of defect `pr-reviewer`
+exists to catch and which it **missed** — an external review found it.
 
 ## The binding documents and their precedence
 
@@ -719,7 +842,8 @@ the last checkpoint before work becomes history.
 | `BRIEF_M3.5.md` | Hardening the reviewer against a hostile target. Closed. Written against a review that ran the tool, not from the PRD — where a finding contradicts binding text, the text is corrected through spec-guard. |
 | `BRIEF_M4.md` | The structural source. Closed as PR #16. Four of its twenty-two commits were the source; the rest were the harness, after review found that the layer verifying the project could be defeated. |
 | `BRIEF_M5.md` | The closure (FR-1.2) and the instruction and manifest layers (FR-3.13, FR-3.14). Closed as PR #23. All five §6 questions are answered, and the reasoning is kept in place beside each rather than collapsed into the decision. Two more arrived during implementation and are in `.claude/TASKS_M5.md`, which is where a live decision belongs: a rule *file* is versioned, not the catalog. |
-| `BRIEF_M6.md` | The procedure (PRD §13: "the procedure becomes real") — `SKILL.md`, the phase order, the Phase 2 gate. **Current, and all eighteen Definition-of-done boxes are ticked** — the last two, A1 and E1, on 2026-12-13 against `github.com/anthropics/skills` at `c82f95bc`, whose run answered two findings this project had raised about itself: the instruction-layer amplifier is **prose whose subject is agentic components** and not our own records, measured at 60.1% of records in prose against 33.3% here. Six §6 questions, **all six answered** in `.claude/TASKS_M6.md` — Q1 and Q4 on 2026-11-29, Q2 and Q3 on 2026-12-10, Q5 and Q6 on 2026-12-13. **Q2 was a conflict raised rather than resolved, and raising it is what corrected the PRD**: FR-2.2 made the Phase 2 gate "enforced by SKILL.md structure and validated in evals", the evals are M10, and H-1 does not accept a paragraph as a check — so §12.2's 100% gate-compliance target had nothing measuring it in between. Answered as option (c), prose in M6 with the mechanism specified now and built in M7, and FR-2.2 now names three enforcement layers with the milestone each arrives in. That correction is the signal `BRIEF_M1.md` §8 says not to lose by resolving quietly — the conflict meant the PRD needed correcting, which is the case §8 predicts. |
+| `BRIEF_M6.md` | The procedure (PRD §13: "the procedure becomes real") — `SKILL.md`, the phase order, the Phase 2 gate. **Closed as PR #39, merge commit `530e259`, with all eighteen Definition-of-done boxes ticked** — the last two, A1 and E1, on 2026-12-13 against `github.com/anthropics/skills` at `c82f95bc`, whose run answered two findings this project had raised about itself: the instruction-layer amplifier is **prose whose subject is agentic components** and not our own records, measured at 60.1% of records in prose against 33.3% here. Six §6 questions, **all six answered** in `.claude/TASKS_M6.md` — Q1 and Q4 on 2026-11-29, Q2 and Q3 on 2026-12-10, Q5 and Q6 on 2026-12-13. **Q2 was a conflict raised rather than resolved, and raising it is what corrected the PRD**: FR-2.2 made the Phase 2 gate "enforced by SKILL.md structure and validated in evals", the evals are M10, and H-1 does not accept a paragraph as a check — so §12.2's 100% gate-compliance target had nothing measuring it in between. Answered as option (c), prose in M6 with the mechanism specified now and built in M7, and FR-2.2 now names three enforcement layers with the milestone each arrives in. That correction is the signal `BRIEF_M1.md` §8 says not to lose by resolving quietly — the conflict meant the PRD needed correcting, which is the case §8 predicts. |
+| `BRIEF_M7.md` | The gates and the records they refuse on (PRD §13: "coverage becomes provable, and the ordering gate stops being a paragraph") — `secrev verify` and FR-4.3, the FR-2.2 Phase 2 mechanism M6 specified and did not build, and §7's contracts frozen. **Current: four of twenty-seven boxes ticked** — E1, E2, E3 and F1, the carried corrections and the scope sweep; the gates themselves are unwritten. Four of its boxes carry obligations M6 named this milestone as owner of: the per-tree import allowlist, the scope decision behind FR-4.3, the escaping symlink that enters no ledger, and the marketplace manifest `recon` does not know. Four §6 questions, **all four decided by the owner on 2026-12-17**, and **Q1 was a conflict raised rather than resolved**, in M6's Q2 shape: FR-4.5 put `verified_at` inside a `hits.jsonl` record while NFR-3 forbids a timestamp in deterministic output, with `run.json` the only exempt artifact. Three readings were stated and none chosen — including the one the shipped code already behaved as, which was an argument for saying it out loud and not evidence it had been decided. Approved as reading 2, and **raising it corrected the PRD a second milestone running**: the verification record is now a sibling artifact, `verifications.jsonl`, keyed by candidate `id`, and §7 no longer carries a mutable dated field inside the byte-compared ledger. The owner also bounded the standing instruction in the same ruling — implementation choices inside a brief proceed, **a change to the PRD, to §7's contract, or to a gate's scope definition does not** — a line drawn at what a later milestone cannot undo, which is D-4's subject. |
 
 Resolution order: **a brief loses to `STACK.md`; `STACK.md` loses to the PRD on intent and wins on
 mechanism.** Where a brief and the PRD conflict, raise it rather than silently resolving — a
@@ -805,12 +929,53 @@ wrong invalidates everything above.
   exclusions applied, never silently. Binary = more than 5% non-text bytes in the first 8 KiB,
   inventoried but not swept — **not** a single NUL, which was a one-byte scope evasion until M3.5
   (`STACK.md` §5 carries the measurements behind the threshold).
-  Symlinks never followed; one escaping the root is itself a candidate — **which `STACK.md` §5
-  states unconditionally and no source implements.** Measured 2026-12-13: a target with an escaping
-  symlink yields the correct `escapes_root: true` in `recon.json` and **no ledger record at all**,
-  so under P4 it has no exit and `secrev verify` cannot see it. M2's Q7 resolved the ownership to M5
-  in September and M5 closed without it; `.claude/TASKS_M6.md` item 27 carries the measurement and
-  the remedy, which is `closure.py`'s and refused to M6 by name.
+  Symlinks never followed to read and never followed to classify, and followed to **place** only
+  where the link's own text does not already say the destination is outside — §5 spells the clauses
+  out, and qualifies the last, because for a long time the first was the only one that held: the
+  traversal classified each entry with a call that resolves the link, and deciding whether one
+  escapes resolved it too (owner decision,
+  2026-12-28). One escaping the root is itself a candidate — `STACK.md` §5 states it
+  unconditionally and **`closure.py` implements it since 2026-12-16**, as one
+  `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
+  `link-target`. It went unimplemented from M1 to M7, which is five milestones of a binding sentence
+  being true on paper: measured 2026-12-13, a target with an escaping symlink yielded the correct
+  `escapes_root: true` in `recon.json` and **no ledger record at all**, so under P4 it had no exit
+  and `secrev verify` could not have seen it. M2's Q7 resolved the ownership to M5 in September and
+  M5 closed without it; M6 measured it and was refused the fix by name; M7's box E1 took it, and the
+  record is deliberately emitted for **every** escaping link rather than only closure members —
+  a link nothing references would otherwise sit in `unreachable`, which is a coverage-gap line and
+  not a candidate, leaving the gap exactly where it was. The span is the link text and never a
+  resolved path: that would be absolute, which NFR-3 forbids, and would name the reviewer's machine
+  rather than the target.
+  **The same sentence produced no candidate a second time, and an interpreter upgrade is what did
+  it.** `_escapes` recorded a link it could not resolve as leaving the tree by catching the
+  `RuntimeError` CPython 3.12 raises on a symlink loop; from 3.13 `resolve()` returns a path
+  *inside* the tree and raises nothing, so on 3.14 a loop came back `escapes_root: false` — no
+  candidate, no exit under P4, the same silence E1 had just closed. `requires-python` is `>=3.11`
+  with no upper bound while `ci.yml`'s matrix **stopped at 3.12 until 2026-12-28**, so the gate was
+  green for as long as the invariant was broken: H-1 arriving through a version this project
+  supported and did not test. The matrix runs 3.11 to 3.14 since then, by owner decision — **not
+  "every declared version", which an open-ended `>=3.11` makes unreachable**: each new release is
+  declared the day it ships and untested until someone adds it, so the shape of the gap survives its
+  instance. Bounding `requires-python`, or adding a release as it lands, is the owner's to decide. The destination is now asked of the **kernel** — `inventory._unresolvable`, one `stat`
+  — rather than inferred from an exception, because the answer has to be the same on every
+  interpreter while the signal is not. **And "3.12 raised, 3.13 stopped raising" is true of a plain
+  loop and false of a loop behind a missing component**, where review found the two still disagreeing
+  with nothing raised at all: `resolve()` returns a path inside the root on 3.12 and outside it on
+  3.14, because 3.12 stops following symlinks past the missing component and 3.14 carries on, and
+  `os.path.realpath(strict=False)` agrees with its own version either way. For a path that does not
+  exist no resolution function is stable, so a dangling link is answered from its **text** — `..`
+  resolved lexically, each component `lstat`ed as the path is built, a symlinked component making the
+  destination *unknown* and therefore outside. A plain broken link inside the tree stays a
+  non-candidate, because broken is not escaping and reporting it as escaping would be a false claim.
+  There is no hop bound and no cycle set: a first version
+  walked the chain in Python with a 64-hop limit, and review found three ways past it, all one
+  mistake — it read `Path.is_symlink()` returning `False` as "reached a non-link", which is also
+  what that method returns when `lstat` failed. So a loop *through a path component* resolved
+  cleanly, chains of 41–63 links sat on the resolved side of a bound the kernel refuses at 40, and
+  `EACCES` escaping the `try` let one link into an unsearchable directory end the whole review.
+  `_escapes` asks about the **resolved path** as well, since a link through a missing component
+  into a loop defeated asking only once (M7 item 22, and item 24 for the review that corrected it).
 - Two names that differ only by normalisation are refused, not merged
   (`inventory.NormalisationCollision`, exit 2). Both would derive one candidate id, so resolving one
   would resolve the other — and APFS cannot hold both in one directory anyway.

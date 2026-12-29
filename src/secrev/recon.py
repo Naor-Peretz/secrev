@@ -11,11 +11,20 @@ Like `sweep.py` this returns data and writes nothing. `cli.py` owns output.
 **No subprocess, anywhere.** `STACK.md` §1 permits shelling out to `git`, and
 this module does not take that permission. The version and SHA are read
 straight out of `.git/` with `pathlib`, which costs about fifteen lines and
-buys three things: the codebase keeps the property that it contains no
+buys three things: this *package* keeps the property that it contains no
 subprocess call at all, which is the cleanest possible answer when the tool
 reviews itself under AC-10; there is no `PATH` lookup, so the result cannot
 depend on which `git` is installed; and it cannot block, which matters because
 NFR-4 forbids network egress and a misconfigured `git` can reach for one.
+
+Two corrections to that paragraph, both landed with the per-tree allowlist in
+M7 (`BRIEF_M7.md` box E3). It said "the codebase", which was never true:
+`scripts/` has shelled out to `git` and to `pip-audit` since M1, and §2.1
+permits an argument list there. And the property was **asserted here and
+enforced nowhere** — one flat import allowlist covered both trees, so the
+package inherited `scripts/`'s permission and an `import subprocess` added to
+`src/secrev/` passed the gate in silence. `self_check.TREE_IMPORTS` now refuses
+it, so this docstring describes a check rather than a habit.
 
 It degrades honestly rather than guessing. A tree that is not a checkout, a
 worktree file, an unreadable ref: each yields `source: "directory"` and a null
@@ -138,7 +147,7 @@ def _within_real_path(base: Path, relative: str) -> Path | None:
 
     Walked component by component rather than with `resolve()`, for the reason
     `_resolve_ref` gives below: `resolve()` follows links, which is the thing
-    being defended against, and it raises `RuntimeError` on a loop.
+    being defended against.
     """
     current = base
     for part in Path(relative).parts:
@@ -159,10 +168,17 @@ def _resolve_ref(git_dir: Path, ref: str) -> str | None:
     tool ships `path.traversal` as a rule, so being subject to it is the
     self-application failure AC-10 exists to prevent.
 
-    Checked as a string rather than with `resolve()`. `resolve()` follows
-    symlinks, which is the thing being defended against, and M3.5-002 already
-    established that it raises `RuntimeError` on a symlink loop — a containment
-    check that can be hung by the tree it is containing is not a check.
+    Checked as a string rather than with `resolve()`, because `resolve()`
+    follows symlinks, which is the thing being defended against. That reason
+    stands on its own and is the one to keep.
+
+    M3.5-002's second reason — that `resolve()` raises `RuntimeError` on a
+    symlink loop, so a containment check built on it could be hung by the tree
+    it is containing — **no longer holds as stated**: from CPython 3.13 it
+    returns a path and raises nothing, measured on 3.14.4. It is
+    recorded here rather than deleted because it is why *this* spelling was
+    chosen, and a reader who finds the claim false in the interpreter is owed
+    the fact that the conclusion never depended on it.
     """
     if ref.startswith("/") or ".." in Path(ref).parts:
         return None
@@ -296,11 +312,16 @@ def _entrypoints(root: Path, found: frozenset[str], unreadable: list[str]) -> di
     # its declared entry points copied into `recon.json` — a quiet leak, since
     # the entry points simply appear and nothing records where they came from.
     #
-    # `inventory.walk` has never followed a symlink. These two files, and the
+    # `inventory.walk` never followed a symlink **to read one**, which is what
+    # this comment used to say without the qualifier — and the qualifier matters,
+    # because until 2026-12-28 the walk's own classification resolved every link
+    # it listed. These two files, and the
     # `.git` pair above, are reached *by name* rather than found by the walk,
     # so containment held for every file the tool discovered and failed for
     # every file it went looking for. That is the shape worth remembering: the
-    # exception to a rule is wherever the rule is not the thing doing the work.
+    # exception to a rule is wherever the rule is not the thing doing the work —
+    # and the walk turned out to be a second instance of it, in the direction
+    # nobody checked, since the attention had all gone to what it *reads*.
     # A key that is present with the wrong shape is recorded as unreadable, not
     # read as absent. The first version guarded the type with `isinstance` and
     # stopped there, which stopped the crash and made the case silent: `project
@@ -325,6 +346,52 @@ def _entrypoints(root: Path, found: frozenset[str], unreadable: list[str]) -> di
         elif binaries is not None:
             unreadable.append(
                 f"package.json (`bin` is {type(binaries).__name__}, not an object or string)"
+            )
+
+    # `.claude-plugin/marketplace.json` (M7 box E2, M6 item 28). A marketplace
+    # manifest declares what a host installs, which is this function's whole
+    # subject — and it was absent from the list until now, found by running the
+    # procedure against `anthropics/skills` at `c82f95bc`, where `declared` came
+    # back **empty** for a target that ships one. Read by name like the two
+    # manifests above, so the same symlink note applies.
+    #
+    # **Each plugin by name, plus its source only when that source is a path.**
+    # The format also allows a source that is a remote reference rather than a
+    # string, and this function does not guess which key of such an object is the
+    # location: resolving a remote source would be a fetch, which §2.1 forbids at
+    # runtime, and naming the wrong key would put a claim in `declared` that the
+    # manifest does not make. The plugin is still declared either way, so it is
+    # still reported — by name alone, which is the honest half.
+    #
+    # The paths under `skills` are reported too. Each is a component a host
+    # installs on its own, so omitting them would report the collections and not
+    # the things collected.
+    if ".claude-plugin/marketplace.json" in found:
+        data = _read_manifest(root / ".claude-plugin" / "marketplace.json", json.loads, unreadable)
+        plugins = data.get("plugins")
+        if isinstance(plugins, list):
+            for index, plugin in enumerate(plugins):
+                if not isinstance(plugin, dict):
+                    unreadable.append(
+                        f"marketplace.json (`plugins[{index}]` is "
+                        f"{type(plugin).__name__}, not an object)"
+                    )
+                    continue
+                name = plugin.get("name")
+                label = name if isinstance(name, str) else f"plugins[{index}]"
+                source = plugin.get("source")
+                declared.append(f"{label} = {source}" if isinstance(source, str) else label)
+                skills = plugin.get("skills")
+                if isinstance(skills, list):
+                    declared += [item for item in skills if isinstance(item, str)]
+                elif skills is not None:
+                    unreadable.append(
+                        f"marketplace.json (`plugins[{index}].skills` is "
+                        f"{type(skills).__name__}, not an array)"
+                    )
+        elif plugins is not None:
+            unreadable.append(
+                f"marketplace.json (`plugins` is {type(plugins).__name__}, not an array)"
             )
 
     # From the walk, never from `glob`. `Path.glob` follows a symlinked
@@ -633,6 +700,18 @@ _CATALOG_LAYER_GAPS = (
     "patterns narrow that gap and do not close it",
 )
 
+# What `_entrypoints` cannot say about a *declaration*, prefixed for the reason
+# above. One line, added with M7's box E2: the marketplace manifest joined the
+# list and brought a limit with it, and stating the limit beside the new
+# capability is the difference between a field a reader can check and one that
+# merely looks authoritative.
+_ENTRYPOINT_GAPS = (
+    "entrypoints: a marketplace plugin whose `source` is a remote reference rather "
+    "than a path is reported by name only — which key of that object names the "
+    "location is not guessed, and resolving it would be a fetch (STACK.md §2.1 "
+    "forbids runtime network calls)",
+)
+
 _CLOSURE_GAPS = (
     "closure: a reference is read line by line and recognised by its file suffix "
     "or by a Markdown link target, so a path built from variables, split across "
@@ -741,6 +820,7 @@ def _coverage_gaps(
         f"closure: a member in a code language no rule set reads is in the closure "
         f"and nothing examines its contents; {unparsed_languages}",
         *_CLOSURE_GAPS,
+        *_ENTRYPOINT_GAPS,
         *_CATALOG_LAYER_GAPS,
         f"structure: rules are read in Python only; {unparsed_languages}",
         *_STRUCTURE_GAPS,
@@ -868,6 +948,11 @@ def recon(
                     "path": item.path,
                     "target": item.symlink_target,
                     "escapes_root": item.escapes_root,
+                    # PRD §7: `inside` | `outside` | `unknown`. A reason, never
+                    # a gate — nothing may use `unknown` to drop a candidate
+                    # that `escapes_root` raised (owner decision 2026-12-28,
+                    # ruling 8).
+                    "destination": item.destination,
                 }
                 for item in sorted(entries, key=lambda item: item.path)
                 if item.is_symlink

@@ -65,7 +65,16 @@ Per AC-10 the tool is reviewed by its own rules. Non-negotiable consequences:
   `.claude/skills/secrev-invariants` repeated them as though they were here. The rules are right
   and were never in dispute; what was wrong is that two places attributed them to a paragraph that
   did not say them, which is how a rule becomes unfalsifiable.
-- No `subprocess` with a shell string; argument lists only.
+- No `subprocess` with a shell string; argument lists only. **And no `subprocess` at all under
+  `src/secrev/` — the rule is per tree, amended 2026-12-16 (M7, box E3).** `scripts/` must invoke
+  `git`, `pip-audit` and the CodeQL CLI, and five of its modules do; the package has never imported
+  it and `recon.py`'s docstring has advertised that since M1. One flat allowlist over both trees
+  meant the package *inherited* a permission it does not use, so an `import subprocess` added to
+  `src/secrev/` passed the gate in silence — measured, carried from `TASKS_M5.md` through two
+  milestones' ledgers, and now enforced by `self_check.TREE_IMPORTS` rather than claimed in a
+  docstring. The earlier wording is kept above because it still binds `scripts/`: an argument list
+  there is correct, a shell string is not. A tree with no entry in that table gets the shared set
+  and never the union, so an unlisted tree is refused its extras rather than granted them (H-1).
 - No network calls at runtime (NFR-4). Tests included.
 - No writes outside the workspace directory (§6).
 
@@ -351,8 +360,69 @@ unachievable without fixing the following explicitly:
   **Skipping is recorded, never silent.** The path appears in `recon.json` beside `unreadable` and
   `not_regular`, for the reason those exist: a file absent from every list reads as reviewed and
   clean. A size cap that quietly drops a file would recreate the exact evasion A3 and C1 closed.
-- **Symlinks** — never followed. Recorded as symlinks with their target. A symlink pointing
-  outside the target tree is itself a candidate (a closure question, per P9).
+- **Symlinks** — never followed to read content, never followed to **classify**, and followed to
+  **place** only where the link's own text does not already answer (owner decision, 2026-12-28).
+  That last clause is a qualification and not a guarantee, and saying it as one was itself a finding:
+  "never followed to place" is contradicted three paragraphs below by this very bullet, and placing
+  the link is the only purpose of the `stat` and `resolve` calls that run for every link whose text
+  leaves the question open — including `inside -> real.txt`, where the text answers *inside* and the
+  resolver still confirms it. Each clause was separately untrue of the code, each was found by a
+  different review round, and the remainder is stated here rather than left to the reader:
+  - **Deciding whether a link escapes** called `stat()`, which follows the whole chain, so a link
+    naming an autofs mount or a FUSE path was followed before anything asked whether its destination
+    was in scope. `inventory._escapes` now collapses `.` and `..` on the **text** first and answers
+    from it where it can.
+  - **Enumerating the tree** followed every link. `os.walk` sorts entries with
+    `DirEntry.is_dir()`, which resolves the link; `followlinks=False` only stops it descending. So
+    the guarantee above was true of `_escapes` and false of the tool, which had already touched the
+    destination before `_escapes` ran. `inventory._scandir_walk` classifies with `lstat`, so a
+    symlink is a symlink whatever it points at.
+  - **A lexical answer is not sound in either direction on its own.** The kernel applies `..` to a
+    symlinked component's *destination*, not to its name, so collapsing text that crosses one lands
+    where the kernel never goes: measured, a link the kernel opens **inside** the root was reported
+    as escaping. Each prefix inside the tree is therefore `lstat`ed **as the text reaches it**, and
+    text crossing a link declines to answer. Reached, not popped: a guard testing only the components
+    a `..` removes had already asked about a prefix *below* an in-root link, which goes through it.
+  Where the text says *outside*, the destination is untouched and nothing beyond the tree is asked
+  about at all. Everywhere else — text that stays inside, and text that declines — the existing
+  resolution runs and follows, so an in-root symlinked component **is** still followed, and **text
+  naming a path outside the tree does not prevent that**: crossing such a component is what makes the
+  text decline, so
+  `l -> comp/../../../../outside`, with `comp` a link inside the root, is resolved and followed
+  however plainly it points away. The first version of this paragraph said the opposite, which is a
+  false bound on a remainder — worse than none, since a reader checks a stated bound rather than the
+  code. The remainder is recorded in `TASKS_M7.md` and not described as closed.
+
+  In the other direction the text **over-reports, and the rule is simply that any text leaving the
+  tree is answered as escaping.** *Escaping*, not `outside`: since PRD §7 gained `destination` these
+  shapes record `escapes_root: true` with `destination: unknown`, and the paragraph below is where
+  that word comes from — the filesystem was never asked, so there is no resolved fact to report.
+  This read "answered *outside*" for one commit, which was the boolean's direction wearing the name
+  of a field value it never takes. Two shapes reach it and neither is a resolved fact:
+  `l -> ../alias/real.txt`, where `alias` points back at the root, and `l -> ../sib/../tree/x`,
+  where `sib` is an ordinary directory beside the root and both the text and the kernel land inside.
+  Earlier wordings here described the *mechanism* instead — "each popped component is `lstat`ed" —
+  and were wrong twice over: that mechanism was itself the defect round 27 replaced, and as a
+  description it covered only the first shape, so the second read as a new breach rather than as the
+  accepted cost. **A statement of mechanism goes stale the next time the mechanism changes; a
+  statement of the rule does not.** The cost is not merely accepted, it is **forced**: the obvious
+  refinement — skip the outside prefix without touching it and compare the landing at the end — loses
+  an escape. `l -> ../awaylink/../tree/x`, where `awaylink` points **below** the root's own parent,
+  lands at `<root>/x` by the text while the kernel reads a different file outside the tree; telling
+  that from the `sib` shape means asking whether `<parent>/awaylink` is a link, which is a path we may
+  not touch. So text passing through anything outside the tree is *unknown*, and unknown is a
+  candidate. An extra candidate costs a paragraph and P4 resolves it; a missed one has no symptom. What would make that wrong is a target able to
+  flood the ledger with false escaping candidates cheaply enough to bury the real ones. **Nothing
+  reading such a candidate may present it as a resolved fact** — for any of them the filesystem was
+  not asked. Recorded as
+  symlinks with their target. A symlink pointing
+  outside the target tree is itself a candidate (a closure question, per P9) — `closure.py` emits
+  one `closure.escaping_symlink` record per escaping link, windowed on the link's own text under
+  `link-target`. **This sentence was unimplemented from M1 until 2026-12-16** and the sentence was
+  never the thing that was wrong: `recon.json` reported `escapes_root: true` and the ledger held no
+  record, so under P4 the link had no exit and FR-4.3's gate could not see it. The rule id is named
+  here so the claim is checkable rather than merely stated, which is what five milestones of it
+  being true-on-paper argues for.
 - **No timestamps or absolute paths in deterministic outputs.** Paths are relative to the target
   root. Run metadata with timestamps belongs in a separate `run.json`, which is explicitly exempt
   from NFR-3.
@@ -575,7 +645,12 @@ It is in scope for AC-10, and the rules below are binding on it.
   (`TASKS_M2.md`, C-1), in the same change that created it — protecting an input after it exists
   leaves a window in which it is not. `.claude/` is **refused to `Bash` and asked about for
   `Write`/`Edit`** — a write there is never blocked, so repairing the harness from the session that
-  noticed the breakage remains possible; `scope-guard.sh` asks, so it remains visible. Those two
+  noticed the breakage remains possible; `scope-guard.sh` **reports**, so it remains visible. It
+  asked until 2026-11-29 and this sentence still said so until 2026-12-28, which H-10 four
+  paragraphs below had contradicted for a month: the stale permission claim this document binds
+  other files against, in the document itself. A dialog per edit was the single largest reason the
+  harness had to come off to get work done — a session repairing a guard, which is exactly the
+  session the branch exists to permit, paid for every edit. Those two
   halves were written together here and only the first was built: until M4's fifth review a write
   to a guard produced silence, and the look came at commit, after the session had already run with
   the changed guard. The question is answered ahead of the per-milestone dispatch — a milestone
@@ -653,11 +728,23 @@ It is in scope for AC-10, and the rules below are binding on it.
     The self-application stage is deliberately in the fast half, so an `eval` is caught at the
     commit that would have introduced it. The window the keystroke-level block used to cover is
     now one commit's worth of work.
-  - `commit-review.sh`, which is **unchanged and still asks**, at every `git commit`, with the
-    whole staged set in the dialog and protected paths marked. One look at thirty hunks in a
-    readable diff rather than thirty looks at one hunk each, which is the better look and not
-    merely the cheaper one. A guard that asks once per commit is not the thing that made the tool
-    unusable.
+  - `commit-review.sh`, which **prints the staged set at every `git commit` and, since
+    2026-12-26, no longer asks** (owner decision). It survived the H-10 conversion on the
+    argument recorded here — one look at thirty hunks in a readable diff rather than thirty looks
+    at one hunk each, the better look and not merely the cheaper one, and a guard that asks once
+    per commit is not the thing that made the tool unusable. That argument is still true and the
+    owner's is narrower: a dialog the owner is not present to answer is friction and not a
+    control, so the look it offered was not being taken. **The record remains and the decision is
+    gone**, and with it the last approval any guard in `.claude/` asked for — `hook_ask.py` now
+    has no caller. What answers for a protected path changed without a Write or Edit is
+    `pr-reviewer`, which refuses the commit on a finding, and that is the only one that answers
+    **here**. `scripts/protected_snapshot.py` answers afterwards: it wraps pytest, `pre-commit` runs
+    `check.sh --fast`, and `--fast` skips pytest — so it **never runs at a commit**, firing in the
+    full gate and in `async-check.sh`'s background run instead. This sentence listed it beside the
+    commit until 2026-12-28, which overstates the control inside the argument for removing a
+    control. `pr-reviewer` had never run when this was decided, which is stated here rather than in
+    a commit message because the gap is the cost; it has now, and `TASKS_M7.md` items 22, 24 and 25
+    carry what its rounds refused.
   - `bash-guard.sh`, which is **unchanged in polarity**: `Bash` against a protected path still
     refuses. Write/Edit are watched by guards that can see the content; a shell command is not,
     which is the asymmetry BRIEF_M0.md §1 is about.

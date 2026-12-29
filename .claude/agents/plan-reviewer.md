@@ -1,7 +1,7 @@
 ---
 name: plan-reviewer
 description: Reviews an implementation plan against the secrev specification before any code is written. Checks the plan for milestone scope creep, conflicts with the PRD or STACK.md, violated principles, and uncovered Definition-of-Done items. Use after ExitPlanMode, and whenever a plan for a milestone exists but implementation has not started.
-tools: ['Read', 'Grep', 'Glob', 'Bash']
+tools: ['Read', 'Grep', 'Glob']
 model: opus
 color: yellow
 ---

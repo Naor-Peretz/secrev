@@ -20,6 +20,7 @@
       "Bash(git ls-files:*)",
       "Bash(git stash list:*)",
       "Bash(git add:*)",
+      "Bash(git commit:*)",
       "Bash(git restore --staged:*)",
       "Bash(git checkout -b:*)",
       "Bash(git switch -c:*)",
