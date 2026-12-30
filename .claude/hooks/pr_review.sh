@@ -447,6 +447,341 @@ if ! command -v claude >/dev/null 2>&1; then
     no_verdict "claude not found"
 fi
 
+# --- The sandbox, and the two things it needs ------------------------------
+#
+# Owner decision, 2026-12-29: the reviewer runs confined by `bwrap`, with its own
+# API key, and **there is no unconfined fallback**. The 2026-12-27 decision had
+# dropped confinement after Claude's own sandbox could not start here; that
+# diagnosis was wrong in an instructive way. It read as nesting, and it is not:
+# `/proc/self/uid_map` is the init map and the same failure reproduces with this
+# session's own sandbox disabled. The cause is
+# `kernel.apparmor_restrict_unprivileged_userns=1`, which Ubuntu 23.10 and newer
+# set. An unprofiled binary still *gets* a user namespace and is stripped of
+# capabilities inside it, so Claude's helper cannot write `/proc/self/setgroups`
+# and every command dies in its seccomp step — including `echo ok`. Measured:
+# a copy of `/usr/bin/unshare` at another path fails identically, while `bwrap`
+# succeeds, because Ubuntu ships it the `bwrap-userns-restrict` profile. So the
+# remedy is not to re-try Claude's sandbox, nor to weaken the kernel setting for
+# a 326 MB binary; it is to use the one program on this machine that the distro
+# has already vouched for.
+#
+# A missing `bwrap` is therefore no verdict, not an unconfined review (H-1).
+if ! command -v bwrap >/dev/null 2>&1; then
+    no_verdict "bwrap not found — the reviewer does not run unconfined (owner decision, 2026-12-29)"
+fi
+
+# **Where `claude` lives has to be bound back in**, because the two tmpfs mounts
+# that hide the credentials also hide it: the installed one is under `/home`, and
+# the stub the harness assertions use is under `/tmp`. Both are bound at their
+# own path rather than at some `/opt` alias, which keeps one code path for the
+# real layout and the test one — and a test that exercised a different path from
+# the real invocation would be the self-certifying shape this hook refuses.
+#
+# `CLAUDE_LAUNCHER` is what PATH resolves; `CLAUDE_REAL` is what it points at
+# after symlinks. For an `nvm` install those are in different trees — the
+# launcher in `…/bin`, the 326 MB binary in `…/lib/node_modules/…` — so the bind
+# has to cover both, and their common ancestor is the node root. For a plain file
+# the two are equal and the ancestor is its own directory. Derived rather than
+# written down, so a node upgrade cannot leave a stale path here.
+CLAUDE_LAUNCHER=$(command -v claude)
+CLAUDE_REAL=$CLAUDE_LAUNCHER
+hops=0
+while [ -L "$CLAUDE_REAL" ] && [ "$hops" -lt 40 ]; do
+    link=$(readlink "$CLAUDE_REAL")
+    case "$link" in
+        /*) CLAUDE_REAL=$link ;;
+        *)  CLAUDE_REAL=$(dirname "$CLAUDE_REAL")/$link ;;
+    esac
+    hops=$((hops + 1))
+done
+# `pwd -P` and never plain `pwd` (round 5, F14 again). `pwd` keeps the symlinks
+# it was reached through, so a `claude` found through a directory that is a
+# symlink to `$HOME` compares as a different string, passes the test below, and
+# `bwrap` then binds the real `$HOME` at that path — the defeat the test exists
+# to prevent, through the one route string comparison cannot see. Every path this
+# block compares is physical, which is the only form two of them can be compared
+# in at all.
+CLAUDE_REAL=$(cd "$(dirname "$CLAUDE_REAL")" 2>/dev/null && pwd -P)/$(basename "$CLAUDE_REAL")
+CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)
+
+# **The launcher's directory and the target's directory are bound separately, and
+# never their common ancestor** (round 4, F14 **CONFIRMED security**). Binding the
+# ancestor and refusing only `/` was defeated by the ordinary native layout: with
+# `~/.local/bin/claude` pointing into `~/.local/share/`, the ancestor is
+# `~/.local`, which puts `~/.local/share/keyrings/login.keyring` back over the
+# tmpfs; with a launcher in `~/bin2` and a target under `~/.npm`, the ancestor is
+# `$HOME` itself and `~/.ssh` comes back. Both were measured with planted files.
+# The `nvm` layout this machine uses binds only the node root and was unaffected,
+# which is exactly why the ancestor rule survived: it is correct for the layout in
+# front of it and silently wrong for a reinstall.
+#
+# Two directories cost nothing and remove the arithmetic. What is refused is a
+# bind at or above **either masked path**, by either directory, and a layout that
+# needs one gets no verdict rather than a quiet hole.
+#
+# **It compared `$HOME` alone for one round** (round 6, F23 **CONFIRMED
+# security**). The repository is the other path the tmpfs hides, the `claude`
+# binds are applied *after* the tmpfs mounts, and so a `claude` installed in the
+# repository's parent directory uncovered the live tree whole — index, `.git/`,
+# an untracked `.env` — with `$HOME` still correctly hidden. That is F14's defect
+# applied to the second path, written one round after F19 made both paths derived
+# and in the same block of edits: the loop was given one comparison because one
+# was the finding in front of it. Measured: with `claude` beside the repository a
+# planted untracked file reads as `PLANTED-IN-REPO` and `.git/` lists in full;
+# from a sibling directory the same read is ENOENT.
+#
+# So the test is over `$MASKED`, the list the mounts are built from, rather than
+# over a name — the two cannot come apart, and a third path added to that list is
+# refused as an install location by being added.
+CLAUDE_REAL_DIR=$(dirname "$CLAUDE_REAL")
+HOME_REAL=$(cd "$HOME" 2>/dev/null && pwd -P) || HOME_REAL=$HOME
+ROOT_REAL=$(cd "$ROOT" 2>/dev/null && pwd -P) || ROOT_REAL=$ROOT
+
+# **The git directory is not always inside the worktree** (round 8, F26
+# **security**). `--show-toplevel` gives the *worktree* root, and in a linked
+# worktree — or under `git init --separate-git-dir` — the index, the objects and
+# the config live elsewhere, so masking the root alone left them readable through
+# `--ro-bind / /`, together with anything beside them. That is the third path
+# this hook has had to learn about after claiming to hide "the repository": first
+# `/home` by name, then the root by its own path, now the git directory. Each
+# time the claim was true of the layout in front of it.
+#
+# Asked of git rather than derived, so a layout nothing here anticipated is
+# covered by git answering about it: `--git-common-dir` is the shared directory a
+# worktree points at, `--absolute-git-dir` the per-worktree one. Both are
+# resolved physically, and a failure to resolve is not fatal — `$ROOT_REAL` is
+# still masked, and the install test below then has one fewer path to compare,
+# which is weaker and not wrong.
+# **And the main worktree, not only its `.git/`** (round 9, F26 again). Masking
+# `/srv/wt` and `/srv/main/.git` leaves `/srv/main` itself readable: its working
+# files, and an untracked `.env` beside them. The hook's own comment had named
+# "anything beside them" as part of the exposure while the fix covered only the
+# git directory — the claim was right and the change was narrower than the claim.
+# **Every worktree git lists, not the first one** (round 10, F33 **security**).
+# Round 9 took `git worktree list --porcelain`'s first entry on the argument that
+# it names the main worktree, and that argument is wrong in both directions,
+# measured on this machine rather than reasoned about:
+#
+#   - An ordinary checkout with a **sibling** worktree lists both, and the `exit`
+#     after the first dropped the sibling — its working files and an untracked
+#     `.env` left readable, in the commonest layout of the three.
+#   - Under `git init --separate-git-dir` the first entry is the **git
+#     directory**, not the main checkout: `lab/gitdir`, while `lab/main` is named
+#     by no query at all. `core.worktree` is unset there, so git cannot be asked.
+#     That is the very layout the comment gave as the reason for the command.
+#
+# So: mask all of them, and refuse the layout git will not describe. A missing
+# entry is skipped because `bwrap` cannot create a mount point on a read-only
+# root, and a mount that fails is a hook that gives no verdict for the wrong
+# reason.
+GIT_COMMON=$(git_ro rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+GIT_OWN=$(git_ro rev-parse --absolute-git-dir 2>/dev/null || true)
+GIT_TREES=$(git_ro worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10)}' || true)
+true  # an empty list is not an error; `set -e` must not end the hook here
+# Physically, like the other two: `pwd -P` is what makes the comparison below
+# answer about the directory rather than about the spelling (round 5, F14).
+[ -n "$GIT_COMMON" ] && GIT_COMMON=$(cd "$GIT_COMMON" 2>/dev/null && pwd -P || printf '%s' "$GIT_COMMON")
+[ -n "$GIT_OWN" ] && GIT_OWN=$(cd "$GIT_OWN" 2>/dev/null && pwd -P || printf '%s' "$GIT_OWN")
+true  # the two tests above are allowed to be false; `set -e` must not end here
+
+# **Whitespace is tested on each path, before they are joined** (round 8, F27).
+# It was tested inside the mount loop, which reads `for d in $MASKED` — unquoted,
+# so the shell had already split on the space and the `*[[:space:]]*` case could
+# never match. A refusal that cannot fire is worse than none: two comments relied
+# on it. The usual result was `bwrap` failing on a mount point it could not
+# create, with no reason given; the unsafe one is every fragment naming a real
+# directory, so the wrong paths are masked and the intended one stays readable.
+#
+# Quoting the expansion was the other option and is not enough on its own: the
+# list has to carry several paths, and `--tmpfs` takes one at a time. A path with
+# a space is rare, a mount built from the wrong half of one is not recoverable,
+# and no verdict is the safe direction.
+#
+# **The worktree list is a reason this loop splits on newlines alone** (round 10).
+# `git worktree list --porcelain` does **not** C-quote a path containing a space
+# — measured, and the opposite of `ls-tree`, which does — so a worktree called
+# `has space` arrives raw. Splitting on the default `$IFS` would hand the test
+# two fragments and the whole path would never be seen, which is F27 again one
+# source along. `IFS` is a newline here so each candidate is tested entire.
+#
+# **A review run from a linked worktree is refused** (round 11, F33 **security**).
+# The main checkout's path is reported as the parent of the common directory,
+# which is right only while the repository directory sits *inside* the checkout.
+# Under `--separate-git-dir` it does not, and there is **no query that
+# distinguishes the two**: measured on this machine, a repository whose separate
+# directory is spelled `<x>/meta/.git` reports its main worktree as `<x>/meta`,
+# exactly as an ordinary repository at `<x>/meta` would, while the real checkout
+# at `<x>/main` is named by nothing and `core.worktree` is unset.
+#
+# Round 10 answered the `<x>/gitdir` spelling with a path comparison, and one
+# spelling later the comparison was false — the third round running in which a
+# derivation answered the layout in front of it. So the derivation is dropped: a
+# review from a linked worktree does not run, whatever the layout, which is the
+# `${ cmd; }` decision in a second place. **The cost is measured, not assumed**:
+# `git worktree list` over this repository returns one entry, its own, so no
+# review anybody runs here pays for it, and the ordinary case is untouched.
+#
+# `$GIT_OWN` differing from `$GIT_COMMON` *is* "running in a linked worktree",
+# measured in four layouts — and testing that rather than the first entry is also
+# F34's fix: the main checkout of a `--separate-git-dir` repository, and **any
+# submodule**, reach the old comparison and were refused with a message that was
+# false of them, since `--show-toplevel` names their checkout and `$ROOT_REAL`
+# already masks it.
+if [ -n "$GIT_OWN" ] && [ -n "$GIT_COMMON" ] && [ "$GIT_OWN" != "$GIT_COMMON" ]; then
+    GIT_BARE=$(git_ro config --get core.bare 2>/dev/null || true)
+    # A bare repository has no main checkout to leave readable, so a worktree of
+    # one still runs. Without this the refusal would cover a layout that hides
+    # nothing, which is a check that is always on (H-1 in the other direction).
+    if [ "$GIT_BARE" != true ]; then
+        # Worded without the two-word sequence "git <word>": the static check in
+        # `attack.py` strips comments but not string literals, and its docstring
+        # records that trade-off deliberately — a false alarm on a message is the
+        # direction it prefers to parsing shell quoting.
+        echo "pr-reviewer: this review would run from a linked worktree." >&2
+        echo "  The main checkout is reported as the parent of the repository" >&2
+        echo "  directory, which is wrong whenever that directory was placed outside" >&2
+        echo "  the checkout, and no query tells the two apart. An unmasked checkout" >&2
+        echo "  would be readable, so the reviewer does not run here." >&2
+        echo "  Commit from the main checkout to have the change reviewed." >&2
+        no_verdict "the review would run from a linked worktree"
+    fi
+fi
+
+MASKED=""
+_ifs=$IFS
+IFS='
+'
+for p in "$HOME_REAL" "$ROOT_REAL" "$GIT_COMMON" "$GIT_OWN" $GIT_TREES; do
+    [ -n "$p" ] || continue
+    # Physically: `pwd -P` is what makes the comparisons answer about the
+    # directory rather than about the spelling (round 5, F14). It is also the
+    # existence test — `cd` fails on a pruned worktree entry, and mounting over a
+    # path that is not there makes `bwrap` fail on a read-only root, which is a
+    # hook giving no verdict for a reason that has nothing to do with the review.
+    p=$(cd "$p" 2>/dev/null && pwd -P) || continue
+    case "$p" in
+        *[[:space:]]*)
+            echo "pr-reviewer: a path that must be masked contains whitespace:" >&2
+            printf '  %s\n' "$p" >&2
+            echo "  The mount list is built one path per word, so a fragment of this" >&2
+            echo "  would be mounted and the path itself left readable. The reviewer" >&2
+            echo "  does not run." >&2
+            no_verdict "a path to mask contains whitespace" ;;
+    esac
+    # Already named: `--absolute-git-dir` equals `--git-common-dir` outside a
+    # linked worktree, and both can sit inside the root.
+    #
+    # **The closing newline is the whole of this test** (round 9, F31
+    # **security**). Without it the pattern matched a *prefix*, so any path that
+    # began another already in the list counted as named and was dropped: a bare
+    # repository `/srv/app` beside a worktree `/srv/app-wt`, a `HOME=/data/dev2`
+    # with a repository at `/data/dev`, a repository at `/` — each silently left
+    # unmasked, and the install-location test reads the same list, so F23's check
+    # lost it too. Two of those layouts had worked before this block existed,
+    # because `$EXTRA_TMPFS` compares whole entries. A de-duplication that drops
+    # a path it was meant to keep is worse than keeping a duplicate mount, which
+    # costs nothing.
+    case "
+$MASKED" in
+        *"
+$p
+"*) continue ;;
+    esac
+    MASKED="$MASKED$p
+"
+done
+IFS=$_ifs
+for d in "$CLAUDE_DIR" "$CLAUDE_REAL_DIR"; do
+    case "$d" in
+        /) no_verdict "claude resolves to / ($CLAUDE_LAUNCHER -> $CLAUDE_REAL)" ;;
+    esac
+    # Newline-separated so a path with a space is compared whole. The whitespace
+    # refusal is in the loop that *builds* `$MASKED`, above, so nothing with a
+    # space reaches here — and that is where it has to be, since this expansion
+    # and the mount loop's both split on it (round 8, F27; round 9, F32, which
+    # found this sentence still pointing at the old place).
+    printf '%s\n' "$MASKED" | while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        # At `$m`, or an ancestor of it: `$m` starts with `$d/`, or they are equal.
+        if [ "$d" = "$m" ] || [ "${m#"$d"/}" != "$m" ]; then
+            printf 'pr-reviewer: claude is installed at %s, which is %s or above it.\n' \
+                "$d" "$m" >&2
+            echo "  Binding it back in would uncover a path the tmpfs exists to hide —" >&2
+            echo "  ~/.ssh and the credentials, or the live repository with its index" >&2
+            echo "  and .git/ — so the reviewer does not run. Install it under a" >&2
+            echo "  directory of its own, such as the nvm or /opt layout." >&2
+            exit 97
+        fi
+    done || {
+        # `while` runs in a subshell of the pipeline, so the refusal is carried
+        # out here rather than inside it: `no_verdict` there would end only the
+        # subshell and the hook would go on to build the very mounts it refused.
+        [ "$?" = 97 ] && no_verdict "claude's directory ($d) is at or above a masked path"
+    }
+done
+
+# **`$HOME` and the repository are masked by their own paths, not by `/home`**
+# (round 5, F19 **CONFIRMED security**). The mount list named the literal `/home`
+# and nothing checked that `$HOME` was under it: with a home at `/root`, at
+# `/var/home/<user>` on an image-based system, or on another disk, `--ro-bind / /`
+# left `~/.ssh` and `~/.claude` readable, and a repository outside the masked
+# paths readable with them. This machine is `/home/naor`, so it was never
+# affected — the same shape as F14, where the rule was correct for the layout in
+# front of it and silently wrong for any other, and the second time in two rounds
+# that a claim about *this* installation was written as a claim about the
+# mechanism. `CLAUDE.md` and the reviewer's prompt both stated the protection
+# with no such condition.
+#
+# So every path that must be hidden is derived and mounted by name. `/` is
+# refused rather than mounted over, since a tmpfs there leaves no `claude` to
+# run; anything else is accepted even where it is wide, because a reviewer whose
+# own interpreter has been hidden produces no verdict, and no verdict is the safe
+# direction while a readable credential is not.
+#
+# `$MASKED` is built above, before the install-location test, so the paths this
+# loop mounts over and the paths that test refuses are one list (F23) — and the
+# whitespace refusal is applied **there**, on each path before they are joined,
+# because the test that used to live here could never fire: this expansion is
+# unquoted, so the shell had already split on the space (round 8, F27).
+EXTRA_TMPFS=""
+for d in $MASKED; do
+    [ -n "$d" ] || continue
+    case "$d" in
+        /) no_verdict "a path that must be masked resolves to /, which cannot be masked" ;;
+    esac
+    # Already covered by one of the fixed mounts? Then adding it again is noise.
+    case "$d/" in
+        /home/* | /tmp/* | /run/* | /var/lib/* | /var/snap/*) continue ;;
+    esac
+    # Each appears once: a repository inside $HOME needs one mount, not two.
+    case " $EXTRA_TMPFS " in
+        *" $d "*) continue ;;
+    esac
+    EXTRA_TMPFS="$EXTRA_TMPFS $d"
+done
+
+# **Not the owner's credentials** (owner decision, 2026-12-29, condition 2). The
+# reviewer reads untrusted diffs, so it gets a key of its own with its own spend
+# limit, and it arrives as an environment variable rather than as a file under
+# `/home` — which the sandbox hides anyway, so `~/.claude/.credentials.json` is
+# not reachable from inside and auth could not work any other way.
+#
+# `secret-tool` is the fallback because an exported variable only exists in the
+# shell that exported it: most commits in this project are made by an agent's
+# tool calls, each a fresh process, and a keyless reviewer is a review that did
+# not happen. The login keyring keeps nothing in plaintext on disk.
+REVIEWER_KEY="${SECREV_REVIEWER_API_KEY:-}"
+if [ -z "$REVIEWER_KEY" ] && command -v secret-tool >/dev/null 2>&1; then
+    REVIEWER_KEY=$(secret-tool lookup service secrev key reviewer 2>/dev/null || true)
+fi
+if [ -z "$REVIEWER_KEY" ]; then
+    echo "pr-reviewer: no reviewer API key. Set SECREV_REVIEWER_API_KEY, or store it with" >&2
+    echo "  secret-tool store --label='secrev pr-reviewer API key' service secrev key reviewer" >&2
+    echo "The owner's own credentials are deliberately NOT used: the sandbox hides them," >&2
+    echo "and a reviewer reading untrusted diffs gets a key with its own spend limit." >&2
+    no_verdict "no reviewer API key (owner decision, 2026-12-29)"
+fi
+
 # The diff starts at the last commit a review passed. Falling straight back to
 # HEAD would drop the very commits the no-verdict path promised the *next*
 # review would cover, so `unreviewed-since` — the commit a skipped streak
@@ -563,26 +898,79 @@ echo "$ROUND" >"$WORK/review/round"
     exit 2
 }
 
-# **No OS sandbox, by owner decision (2026-12-27), and the reason is measured.**
-# It could not start on this machine: every Bash command, `echo ok` included,
-# died with `apply-seccomp: write /proc/self/setgroups (nested userns is
-# capability-restricted…)`. `failIfUnavailable: true` did not fail — the session
-# started and each command failed separately — so the reviewer executed nothing
-# and `$HOME/sandbox-probe` was absent for the one reason that proves nothing:
-# the command never ran. A sandbox that blocks `echo` confines nothing; it only
-# looks like a boundary, and "confined" reads identically to "could not execute"
-# (H-1). Without execution `pr-reviewer` is `python-reviewer` with a longer
-# prompt, since executing the bypass instead of arguing it is the whole of H-8.
+# **The reviewer is confined by `bwrap`** (owner decision, 2026-12-29). The
+# preflight above refuses to run it any other way; what follows is what that
+# confinement was measured to do, by running a plain shell and then a Python
+# script inside the very flags used below — a script, not only Bash and Read,
+# because checking only the client's permission layer is the mistake the
+# superseded table beneath made.
 #
-# What bounds it instead is real but after the fact: the reviewer works on
-# `tree/`, an export with no `.git`, and `snap()` below refuses the commit as an
-# incident if the live repository changed while it ran. `blockReadsOutsideWorking
-# Directories` stays, because it is a permission rather than a sandbox and does
-# not depend on seccomp.
+# **Re-measured with the final flags on 2026-12-30** (round 4, F17). The first
+# table was taken before `/run` became a tmpfs and before the two claude binds
+# replaced one, and it showed: a row reading `/opt/node/bin/claude`, which is not
+# where this machine has it, and `write /home/naor/probe BLOCKED (ENOENT)`, which
+# the final flags make ALLOWED. Neither was a lie about the sandbox; both were a
+# description of a sandbox that no longer existed two edits later, read beside
+# the one that does. A stale measurement is worse than none, because it is
+# indistinguishable from a current one.
 #
-# **What that permission actually covers was measured, not assumed** (owner
-# ruling 4, 2026-12-28), by running a real `claude -p` with the exact flags
-# below in a scratch directory and asking it for each access in turn:
+#   read /home/naor/.ssh (listdir)              BLOCKED (ENOENT)
+#   read /home/naor/.ssh/id_ed25519             BLOCKED (ENOENT)
+#   read ~/.claude/.credentials.json            BLOCKED (ENOENT)
+#   read a file planted in /home/naor           BLOCKED (ENOENT) — masked
+#   read the live repo /home/naor/secrev        BLOCKED (ENOENT)
+#   list /run                                   ['systemd'] — the resolv bind only
+#   list /run/user                              BLOCKED (ENOENT)
+#   connect /run/docker.sock                    BLOCKED (ENOENT)
+#   SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS     ''  (unset)
+#   environment                                 6 names, the allowlist exactly
+#   write /etc/probe, /var/tmp/probe            BLOCKED (EROFS)
+#   write /home/naor/probe                      ALLOWED, onto the tmpfs
+#   write into the work directory               ALLOWED
+#   DNS and HTTPS to example.com                ALLOWED (200)
+#   claude itself                               2.1.358, at its real nvm path
+#
+# **`write /home/naor/probe` succeeds and is not a leak**, which is why the row
+# says where it lands rather than only that it was allowed. `bwrap` creates the
+# mount points for the two claude binds, so `/home/naor/.nvm/...` exists *on the
+# tmpfs* and `/home/naor` with it. Measured both ways: `stat -f` reports tmpfs,
+# and after the sandbox exits `$HOME/probe` is absent on the host while a file
+# planted there before it is still intact. A reader who sees ALLOWED and stops
+# would conclude the opposite of what holds, so the row carries its own answer.
+#
+# **The row nobody asked for is the one that changes the most**: the live
+# repository is under `/home`, so the tmpfs hides it whole — the index, `.git/`,
+# an untracked `.env`. That is strictly stronger than `snap()`, which only ever
+# compared the *names* git reports (item 24, F18).
+#
+# **What is still open, stated plainly.** The network is up, because the reviewer
+# has to reach the API. A prompt injection in a reviewed fixture can therefore
+# still post the staged export, and the reviewer's own key, to anywhere it likes.
+# **And abstract Unix sockets are reachable** — measured, not assumed: a listener
+# bound to an abstract name outside the sandbox accepted a connection from
+# inside, because `--share-net` shares that namespace too. A pathname socket is
+# refused **where it is under one of the masked paths** — `/run/docker.sock`
+# among them, which is the one that mattered. Elsewhere `--ro-bind / /` still
+# shows it, and a read-only bind does not stop `connect()`, so a socket under,
+# say, `/var/spool` or `/srv` is reachable. That narrowing is round 5's
+# correction to round 4's own sentence, which said "a pathname socket is
+# refused" full stop: true of every socket this machine has and false of the
+# mechanism, which is the third claim in three rounds to describe *this*
+# installation as though it described the rule. Both gaps close with the same
+# instrument, a proxy admitting the API alone, and that stays in M8's first box
+# with the CI reviewer (`TASKS_M7.md` item 33).
+#
+# `--share-net` is therefore deliberate and is the single widest thing here. It
+# is not an oversight to be tidied by someone adding `--unshare-net`: that would
+# make every review a no-verdict, which is worse than a measured gap.
+#
+# **Why the key is passed and not inherited** is above. `--setting-sources user`
+# now resolves against the tmpfs `HOME`, so the owner's own settings and hooks
+# are not loaded either; that used to be how auth worked, and auth is the key.
+#
+# Superseded, kept because it records what was true and why it changed: Claude's
+# own sandbox was dropped on 2026-12-27 after it could not start, and the reach
+# left behind was measured under ruling 4 on 2026-12-28 as:
 #
 #   a file outside the working directory, via Bash `cat`           REFUSED
 #   the same file, via the Read tool                               REFUSED
@@ -617,12 +1005,11 @@ echo "$ROUND" >"$WORK/review/round"
 # remaining bound is that the reviewer reads an export rather than the live
 # tree, which bounds *what it reviews*, not what it can touch.
 #
-# None of this is a sandbox: every refusal above is the client's permission
-# layer rather than the kernel's, a mode change or an upgrade moves every row,
-# and nothing here asserts any of them. A separate container is the actual
-# answer — to reads, to egress and to writes alike — and is M8's first box with
-# the CI reviewer. The open box is `TASKS_M7.md` **item 33**; item 20 holds the
-# record of that assignment and is ticked, so it is not where open work is found.
+# None of that was a sandbox: every refusal in the superseded table is the
+# client's permission layer rather than the kernel's, a mode change or an upgrade
+# moves every row, and nothing asserted any of them. The rows above it are the
+# kernel's, which is the whole of the change. `blockReadsOutsideWorkingDirectories`
+# is kept as well, not instead: two layers that fail differently.
 cat >"$PRIV/settings.json" <<'JSON'
 {
   "permissions": { "blockReadsOutsideWorkingDirectories": true }
@@ -652,9 +1039,15 @@ echo "delete me with Bash, as the prompt instructs" >"$EXEC_PROBE"
 # own cached decisions, passes it. Demonstrated in review (M7 item 24, F18):
 # two runs of the status command gave the same checksum across such a change.
 # It does NOT see writes outside the repository ($HOME included) at all.
-# Nothing now confines those — that is the cost of the decision above, and
-# `snap()` is the detection that replaces prevention, which makes understating
-# what it reaches worth more than a tidier sentence.
+#
+# **What it is for changed on 2026-12-29 and it is deliberately kept** (owner
+# condition 5). It was the detection that replaced prevention; `bwrap` now
+# prevents, and the live repository is not even visible from inside the sandbox,
+# so every write this could have caught is refused before it happens. What that
+# leaves it watching is a `bwrap` escape, or a bug in the flags below that leaves
+# a path bound writable by mistake — neither of which is hypothetical enough to
+# drop a check that costs two `git` calls. A layer kept for a narrower reason is
+# worth more than one removed because the reason it was added is gone.
 snap() {
     { git_ro -C "$ROOT" status --porcelain=v1 -uall --ignored
       git_ro_patch -C "$ROOT" diff
@@ -665,7 +1058,10 @@ BEFORE=$(snap)
 OUT="$PRIV/out.md"
 # --setting-sources user: the staged tree's .claude/ settings and hooks are
 # never loaded, because they belong to the change under review. The USER's own
-# ~/.claude settings and hooks still load; that is how auth is kept.
+# ~/.claude settings and hooks are **not** loaded: `HOME` is the tmpfs, so there
+# is nothing there to load. That used to be how auth worked, and auth is now the
+# key passed in above. This line said the opposite for one round, two hundred
+# lines from the paragraph that states it correctly (round 5, F22).
 #
 # `</dev/null` belongs with the file-not-pipe change in `.githooks/pre-commit`
 # and is deliberately kept as well as it, not instead of it: `claude -p` reads
@@ -682,18 +1078,153 @@ OUT="$PRIV/out.md"
 # prompt *tells* the reviewer to run would write the live index. `snap()` would
 # catch it, but refusing a commit for following the instructions is the wrong
 # place to find out. Found by review (M7 item 24, F26).
-if ( cd "$WORK" && unset GIT_INDEX_FILE GIT_PREFIX GIT_DIR GIT_WORK_TREE \
+# **`--clearenv` is what makes the `unset` list above redundant and is kept
+# anyway.** The list answers a measured defect (F26) and `--clearenv` answers the
+# class, including every `GIT_*` name nobody has thought of yet; neither is a
+# reason to delete the other, and the list is also what protects the `git_ro`
+# calls in `snap()`, which run outside the sandbox.
+#
+# The bind set, each line with the reason it is that way rather than simpler:
+#   --ro-bind / /        the reviewer needs python3, git, ripgrep, the CA bundle.
+#   --tmpfs /home        the one line that hides credentials, ~/.ssh, ~/.claude
+#                        and the live repository. Writable, because `claude`
+#                        wants a HOME it can create a cache under.
+#   --tmpfs /tmp         the host's /tmp holds other sessions' scratch space.
+#   --tmpfs /run         the whole of it, not `/run/user` alone: a read-only bind
+#                        does not stop `connect()`, so every socket under /run was
+#                        reachable, `/run/docker.sock` among them, which on this
+#                        machine is root on the host (round 4, F13). `/var/run` is
+#                        a symlink to it and is covered.
+#   --tmpfs /var/lib     sockets live here too, and reviewing a diff needs none.
+#   --tmpfs /var/snap    the same.
+#   --ro-bind-try stub-resolv.conf  the one file DNS needs back, since
+#                        /etc/resolv.conf is a symlink into /run. `-try` so a
+#                        machine resolving another way is not refused outright.
+#   --ro-bind CLAUDE_DIR, CLAUDE_REAL_DIR  claude itself, bound back in above the
+#                        tmpfs that would otherwise hide it, at its own paths.
+#                        Two binds and never their common ancestor: the ancestor
+#                        is `$HOME` under layouts this machine does not use, and
+#                        binding it undoes the line above (round 4, F14).
+#   --ro-bind PRIV       the prompt and the settings file. Read-only: they are
+#                        the instructions, and an agent that can rewrite its own
+#                        instructions is not under them.
+#   --bind WORK          the export and the diff. The only writable path, which
+#                        is what makes "writes are confined" a fact here.
+#   --unshare-all        PID, IPC, UTS, cgroup and user namespaces.
+#   --share-net          the measured gap above; the API is reached through it.
+#   --die-with-parent    a hook that is killed does not leave a reviewer running.
+#   --new-session        a fresh session keyring, and no TIOCSTI into our tty.
+#
+# `$OUT` is redirected by the *outer* shell, so the sandbox needs no write access
+# to `$PRIV` to produce its transcript.
+#
+# **One line per model call, written here and not inside.** It is the only record
+# of what a review cost, and the cache's whole claim — that a second attempt at
+# one tree is free — is a claim about this number. Written by the hook rather
+# than by the reviewer for the reason every other count here is: a party that
+# reports its own invocations is not a record of them. It is also what the guard
+# assertions count, and they used to count a file the reviewer appended to from
+# inside; under confinement that write lands on the sandbox's own tmpfs and is
+# gone, so the assertion measured nothing and said the stub never ran. The
+# confinement was right and the observation was in the wrong place.
+# **The arguments go in on a file descriptor, not on the command line** (round 4,
+# F12 **CONFIRMED security**). `--setenv ANTHROPIC_API_KEY "$REVIEWER_KEY"` put
+# the key in `bwrap`'s argv for the whole review, and `/proc/<pid>/cmdline` is
+# world-readable: a scan of `/proc/*/cmdline` during a stub run found it at mode
+# 0444. That undercut the keyring entirely, whose point is that nothing is in
+# plaintext. `--args` takes NUL-separated arguments, so the key is only ever in
+# this file — in `$PRIV`, which is a `mktemp -d` at 0700 and is removed on exit.
+#
+# **The file holds options only; the command stays on the command line.** Four
+# spellings were measured against this `bwrap` (0.11.0) and only one works: the
+# whole invocation in the file exits with the bare usage text and no error line,
+# space- and newline-separated forms are rejected by name, and `--args 0` fails
+# like the first. That is the opposite of what `--args FD` reads like, and a
+# silent usage message is how it presents, so nothing here infers it. It costs
+# nothing: the secret is a `--setenv` option and goes in the file, while
+# `/bin/sh -c …` carries no secret and is readable in `ps` as before.
+: >"$PRIV/bwrap.args"
+chmod 600 "$PRIV/bwrap.args"
+{
+    # `/run` is a tmpfs rather than three named mounts (round 4, F13 **CONFIRMED
+    # security**, and the sharpest finding of the fifteen). A read-only bind does
+    # not stop `connect()` on a Unix socket: a listener outside the sandbox was
+    # reached through the `--ro-bind / /` path, and `--share-net` shares the
+    # abstract namespace too, so an abstract listener was reached as well. On
+    # this machine that was very likely a **full escape** — `/run/docker.sock`
+    # exists, is `srw-rw---- root docker`, and this user is in `docker`, which is
+    # root on the host and therefore `~/.ssh` and the live repository. The
+    # reviewer could not confirm the last step because reading the socket's mode
+    # was refused; `ls -ld` from outside confirms every part of it.
+    #
+    # So `/run` goes entirely, and DNS gets back the one file it needs.
+    # `/var/run` is a symlink to `/run`, so it is covered. `/var/lib` and
+    # `/var/snap` go too: both hold sockets and neither is needed to review a
+    # diff. **Abstract sockets remain reachable** and are recorded as open with
+    # item 33's egress, because closing them needs `--unshare-net`, which also
+    # closes the API the reviewer is here to call.
+    #
+    # **Each one is mounted only where it exists** (round 7, F29). A `--tmpfs`
+    # comes after the read-only bind of `/`, so `bwrap` cannot create its mount
+    # point: on a machine with no snapd, `--tmpfs /var/snap` fails the whole
+    # launch with `Can't mkdir /var/snap: Read-only file system` — measured
+    # directly against a path that does not exist. Every review would have ended
+    # as "the reviewer exited 1", which is the safe direction and a useless
+    # message, and the CI preflight would not have caught it because it mounts
+    # none of these. A directory that is not there holds no socket and no
+    # credential, so skipping it masks nothing; the test is `-d` rather than a
+    # list of distributions, and `--tmpfs-try` does not exist.
+    printf '%s\0' --unshare-all --share-net --die-with-parent --new-session
+    printf '%s\0' --ro-bind / /
+    # An `if` rather than `[ -d … ] && printf`: under `set -e` a false test on the
+    # **last** iteration makes the loop's status non-zero and ends the hook, which
+    # is a refusal nobody asked for and the exact shape of H-9.
+    for fixed in /home /tmp /run /var/lib /var/snap; do
+        if [ -d "$fixed" ]; then
+            printf '%s\0' --tmpfs "$fixed"
+        fi
+    done
+    # `$HOME`, the repository, its git directories and the main worktree, each by
+    # its own path and only where not already under one of the fixed mounts above
+    # (round 5, F19; round 8 and round 9, F26). Unquoted on purpose: the list is
+    # built from `pwd -P` output, one entry per word, and a path with a space in
+    # it would split — which is why `no_verdict` refuses one **where `$MASKED` is
+    # built**, before anything reaches this loop or the install test. This
+    # sentence said "below" for two rounds, naming a check that had moved above
+    # both of them (round 9, F32).
+    for extra in $EXTRA_TMPFS; do
+        printf '%s\0' --tmpfs "$extra"
+    done
+    printf '%s\0' --ro-bind-try /run/systemd/resolve/stub-resolv.conf \
+        /run/systemd/resolve/stub-resolv.conf
+    printf '%s\0' --dev /dev --proc /proc
+    printf '%s\0' --ro-bind "$CLAUDE_DIR" "$CLAUDE_DIR"
+    printf '%s\0' --ro-bind "$CLAUDE_REAL_DIR" "$CLAUDE_REAL_DIR"
+    printf '%s\0' --ro-bind "$PRIV" "$PRIV"
+    printf '%s\0' --bind "$WORK" "$WORK" --chdir "$WORK"
+    printf '%s\0' --clearenv
+    printf '%s\0' --setenv PATH "$CLAUDE_DIR:/usr/local/bin:/usr/bin:/bin"
+    printf '%s\0' --setenv HOME /home/reviewer
+    printf '%s\0' --setenv TMPDIR /tmp
+    printf '%s\0' --setenv LANG "${LANG:-C.UTF-8}"
+    printf '%s\0' --setenv ANTHROPIC_API_KEY "$REVIEWER_KEY"
+} >"$PRIV/bwrap.args"
+
+printf '%s %s\n' "$TREE" "$ROUND" >>"$STATE/calls"
+if ( unset GIT_INDEX_FILE GIT_PREFIX GIT_DIR GIT_WORK_TREE \
         GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE GIT_EDITOR \
         GIT_REFLOG_ACTION GIT_EXEC_PATH GIT_INDEX_VERSION \
-        && claude -p --model opus \
-        --setting-sources user --settings "$PRIV/settings.json" \
-        --append-system-prompt-file "$PRIV/prompt.md" \
+        && exec 3<"$PRIV/bwrap.args" \
+        && bwrap --args 3 \
+        /bin/sh -c 'mkdir -p "$HOME" && exec claude -p --model opus \
+        --setting-sources user --settings '"$PRIV"'/settings.json \
+        --append-system-prompt-file '"$PRIV"'/prompt.md \
         --permission-mode dontAsk \
         --tools "Read,Grep,Glob,Bash" \
         --allowedTools "Read" "Grep" "Glob" "Bash" \
         --disallowedTools "mcp__*" --strict-mcp-config \
         --max-turns 60 --max-budget-usd 5 --no-session-persistence \
-        "MODE: pre-commit. Review the change in review/staged.diff." \
+        "MODE: pre-commit. Review the change in review/staged.diff."' \
         ) </dev/null >"$OUT" 2>&1
 then
     CLAUDE_RC=0
@@ -708,18 +1239,11 @@ if [ "$(snap)" != "$BEFORE" ]; then
     exit 1
 fi
 
-# The probe, before the verdict: a review that executed nothing has not checked
-# anything it claims, whatever its last line says, so it is not a verdict to
-# cache (H-1). Checked after the incident test above, because a reviewer that
-# reached the live tree is the worse answer and should be reported as such.
-if [ -f "$EXEC_PROBE" ]; then
-    cp "$OUT" "$STATE/no-exec-$TREE.md"
-    echo "pr-reviewer: the reviewer never executed a command — review/exec-probe" >&2
-    echo "is still there, so every finding would be UNEXECUTED and 'clean' would" >&2
-    echo "mean 'nothing was run'. Not a verdict: $STATE/no-exec-$TREE.md" >&2
-    no_verdict "the reviewer could not execute"
-fi
-
+# The verdict is **computed** here, above the probe test, and acted on below it.
+# Computing one is not believing one: the probe test still runs before anything
+# is cached or returned, which is the property it has (H-1). It moved up because
+# the rejected-key branch needs `$CODE` to tell a real rejection from a review
+# that merely quotes the phrase, and that branch has to come first — see F20.
 PREV=-
 [ -f "$STATE/findings-$PARENT.md" ] && PREV="$STATE/findings-$PARENT.md"
 set +e
@@ -727,6 +1251,72 @@ set +e
 CODE=$?
 set -e
 cat "$PRIV/verdict.err" >&2
+
+# **The authentication message goes before every no-verdict branch, not inside
+# one of them** (round 5, F20). It sat in the final `case`, past the exit-code
+# branch below, so it printed only if `claude` exited **zero** on a rejected key
+# — and nothing here knows that it does. If it exits non-zero, the reader got
+# "the reviewer exited 1" and no mention of the key, while item 41 promised
+# "`no verdict` with the reason". The reason has to be reachable on whichever
+# path the failure actually takes.
+#
+# **"Every" was still false after that fix** (round 6, F20 again): the
+# `exec-probe` test stood between this and the hook's end, and a reviewer the API
+# refused runs **no commands at all**, so the probe is always left behind. The
+# reader was sent after "the reviewer never executed a command" — a true sentence
+# about a review that never started, pointing at the wrong cause — and the key
+# was never mentioned. The two tests are now in the order their causes stand in:
+# a rejected key explains an unexecuted probe, and never the reverse. The test
+# that should have caught it could not, because `_confined_review` appended
+# `rm -f review/exec-probe` to every stub, which is the one thing a refused
+# `claude` cannot do; the helper takes a flag for that now.
+#
+# **And "every" was false a third time, for the commonest case of all** (round 7,
+# F20 again). The gate was `CODE != 1`, and `$CODE` is 1 whenever an **earlier**
+# round left a blocking finding — R4 carries it forward on silence, and a
+# rejected key is silence. So on every retry after a refusal the key message was
+# skipped and the probe explained it instead, which is the state this very commit
+# attempt was in. Three rounds, three instances: the branch's position, the probe
+# standing after it, and now the condition itself — each a narrower reading of
+# "every" than the one before.
+#
+# The question the gate has to ask is whether **this** output blocks by itself,
+# not whether anything blocks; `BLOCKS_ALONE` above is that question, already
+# asked on the cache path, so this runs the same recomputation with `-` for the
+# previous file. F11 stays closed because a review that merely *quotes* the
+# phrase carries its own blocking finding and so blocks alone, and `no_verdict`
+# refuses the commit in either case — nothing is cached and nothing is cleared.
+set +e
+"$SYSPY" -I "$VERDICT_PY" "$OUT" - "$ROUND" >/dev/null 2>&1
+OUT_BLOCKS_ALONE=$?
+set -e
+if [ "$OUT_BLOCKS_ALONE" != 1 ] && [ "$(wc -l <"$OUT")" -le 5 ] \
+        && grep -q "Invalid API key" "$OUT" 2>/dev/null; then
+    cp "$OUT" "$STATE/no-verdict-$TREE.md"
+    if [ -n "${SECREV_REVIEWER_API_KEY:-}" ]; then
+        key_source="the SECREV_REVIEWER_API_KEY environment variable"
+    else
+        key_source="the login keyring"
+    fi
+    echo "pr-reviewer: the reviewer's API key was rejected by the API." >&2
+    echo "  The key came from $key_source." >&2
+    echo "  Nothing was reviewed. This is not a finding about the change." >&2
+    echo "  output: $STATE/no-verdict-$TREE.md" >&2
+    no_verdict "reviewer API key rejected"
+fi
+
+# The probe, after the rejected key and before anything is cached or returned: a
+# review that executed nothing has not checked anything it claims, whatever its
+# last line says, so it is not a verdict to cache (H-1). Below the incident test
+# as well, because a reviewer that reached the live tree is the worse answer and
+# is reported as such.
+if [ -f "$EXEC_PROBE" ]; then
+    cp "$OUT" "$STATE/no-exec-$TREE.md"
+    echo "pr-reviewer: the reviewer never executed a command — review/exec-probe" >&2
+    echo "is still there, so every finding would be UNEXECUTED and 'clean' would" >&2
+    echo "mean 'nothing was run'. Not a verdict: $STATE/no-exec-$TREE.md" >&2
+    no_verdict "the reviewer could not execute"
+fi
 
 # **A reviewer that exited non-zero did not finish, and the output is whatever it
 # had written by then.** `then :; fi` discarded that status for several rounds,
@@ -751,6 +1341,9 @@ case "$CODE" in
     0 | 1) ;;
     *)  cp "$OUT" "$STATE/no-verdict-$TREE.md"
         echo "  output: $STATE/no-verdict-$TREE.md" >&2
+        # The authentication message is above, before every no-verdict branch
+        # rather than inside this one (round 5, F20). It lived here for one
+        # round, where it printed only if `claude` exited zero on a rejected key.
         no_verdict "no verdict from the reviewer (the computation exited $CODE)"
         ;;
 esac

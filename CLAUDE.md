@@ -226,6 +226,18 @@ boundary rather than done, by owner decision — TASK-M1-010's macOS run, which 
 `BRIEF_M2.md` §4 because a carried obligation that lives only in a commit message stops being one,
 and which M2's push closed.
 
+**A ledger holds decisions, boxes and open items; the rounds behind them live in
+`.claude/REVIEW_LOG_M*.md`** (owner decision, 2026-12-29). `TASKS_M7.md` had reached 4,633 lines,
+most of it round-by-round review transcript, and a decision buried in that is a decision nobody
+finds — which is the one thing a ledger exists to prevent. **A new round is written to the log, not
+to the ledger**, and M8 starts with the separation rather than arriving at it. The two stay one
+reference apart: an item whose evidence moved carries a "Rounds and evidence" line naming its
+section, and `tests/test_ledger_references.py` holds that every such reference resolves — the
+cross-references broke five ways on the first attempt at the split and nothing here could see it,
+so the test is the check that sentence used to only claim. An **answer** to a reviewer finding still
+belongs in the ledger: `pr-reviewer` reads `TASKS_M*.md` for one and nothing else, so an answer
+written only in the log settles nothing.
+
 **M7's ledger is `.claude/TASKS_M7.md`, and it was committed in its own commit ahead of the brief
 that names it** — as M6's was, and for the reason M5 recorded as a finding about itself: nothing
 asserts a brief's named ledger exists, and `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full
@@ -747,15 +759,31 @@ them, no tool that can write to a protected path is unwatched (H-3).
 Agents: `plan-reviewer`, `python-reviewer`, `pr-reviewer`, `gate-resolver`,
 `documentation-architect`, `web-research-specialist`. **`pr-reviewer` is the only one a hook
 blocks on**: `.claude/hooks/pr_review.sh` runs it over an export of the staged tree on every local
-commit. **Nothing confines it to that export, and an OS sandbox was tried and removed** (owner
-decision, 2026-12-27): it could not start here — every command including `echo ok` died in its
-seccomp step, `failIfUnavailable: true` did not fail, and `$HOME/sandbox-probe` was absent only
-because nothing ran, so "confined" read exactly like "could not execute" (H-1). What replaces it is
-detection rather than prevention: the hook compares the repository's `git status` and diffs before
-and after, and a commit whose tree changed is refused as an incident. **It is not a content hash and
-the earlier wording said it was** — `git status` lists an existing untracked or ignored file by name
-rather than by content, so an overwritten `.env` or anything under `.git/` passes it (M7 item 24,
-F18). The reviewer must also delete `review/exec-probe` with Bash, and a run that leaves it gets **no
+commit. **It is confined by `bwrap`** (owner decision, 2026-12-29, six conditions), and the
+confinement is measured rather than described — the table is in `pr_review.sh`. `/home`, `/tmp`,
+`/run`, `/var/lib` and `/var/snap` are tmpfs, `/` is bound read-only, the work directory is the one
+writable path, the environment holds six names, and the key is a separate one with its own spend cap
+passed through `bwrap --args` on a file descriptor rather than on a command line that
+`/proc/<pid>/cmdline` makes world-readable. **The row nobody asked for is the one that matters
+most**: the repository is under `/home`, so the tmpfs hides it whole — index, `.git/`, an untracked
+`.env`. Three things stay open and are recorded: the network is up, because the API is reached
+through it, so the export and the key can be sent out (item 33); **abstract Unix sockets are
+reachable**, measured, because `--share-net` shares that namespace; and the before-and-after
+comparison below is by name, not content.
+
+**Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
+start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`
+did not fail, and `$HOME/sandbox-probe` was absent only because nothing ran, so "confined" read
+exactly like "could not execute" (H-1). The cause was diagnosed later and was **not** what item 24
+first recorded: `/proc/self/uid_map` is the init map, so nesting was never it. This distribution
+restricts unprivileged user namespaces for a binary with no AppArmor profile, and `bwrap` ships with
+one — which is why the same machine refuses one and runs the other, and why a copy of
+`/usr/bin/unshare` at another path fails identically. What replaced it for two days, and is now the
+**second** layer rather than the only one, is detection: the hook compares the repository's
+`git status` and diffs before and after, and a commit whose tree changed is refused as an incident.
+**It is not a content hash and the earlier wording said it was** — `git status` lists an existing
+untracked or ignored file by name rather than by content, so an overwritten `.env` or anything under
+`.git/` passes it (M7 item 24, F18). The reviewer must also delete `review/exec-probe` with Bash, and a run that leaves it gets **no
 verdict — permitted once, refused the second time in a row** — because a review that executed nothing
 has not checked what it claims, and asking the reviewer instead of measuring would be the
 self-certifying gate its own prompt tells it to report as a finding. That is the no-verdict rule

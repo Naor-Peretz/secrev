@@ -5091,6 +5091,7 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
     a run that died is H-1's two states collapsed, so the expected answer is no
     verdict: the commit is permitted once and the next one is refused.
     """
+    _requires_bwrap()
     git = shutil.which("git")
     assert git, "git is required for the pre-commit hook tests"
     identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
@@ -5115,10 +5116,18 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
 
         stub = Path(tmp) / "bin"
         stub.mkdir()
-        seen = Path(tmp) / "git-env"
+        # **Reported on stdout, not written to a file**, because since 2026-12-29
+        # the reviewer runs under `bwrap` with a tmpfs over `/tmp`: a file written
+        # here would land on the sandbox's own tmpfs and vanish with it, and the
+        # assertion would then pass for the one reason that proves nothing. The
+        # hook preserves this transcript in `$STATE` from outside the sandbox, so
+        # the inherited names — if any survived — are visible there. The mutation
+        # that has to redden it is removing `--clearenv` and the `unset` list.
         (stub / "claude").write_text(
             "#!/bin/sh\n"
-            f"env | grep '^GIT_' >'{seen}' || true\n"
+            "echo 'INHERITED-BEGIN'\n"
+            "env | grep '^GIT_' || true\n"
+            "echo 'INHERITED-END'\n"
             'printf "%s\\n" "FINDING F1 | requirement | UNEXECUTED | introduced | note"\n'
             'printf "%s\\n" "REVIEW: findings"\n'
             "rm -f review/exec-probe\n"
@@ -5150,6 +5159,11 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
                 "PATH": f"{stub}:/usr/bin:/bin",
                 "HOME": tmp,
                 "CLAUDE_PROJECT_DIR": str(repo),
+                # The reviewer refuses to run without a key of its own since
+                # 2026-12-29, and a stub needs no real one. Passing a placeholder
+                # keeps this assertion about what it is about; the refusal itself
+                # has its own assertion, so the seam is not silent.
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
                 # What git gives a hook, and the whole point of F26: an absolute
                 # index path would make a scratch `git add` write the live index.
                 "GIT_INDEX_FILE": str(repo / ".git" / "index"),
@@ -5157,13 +5171,27 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
             },
         )
         # **Read inside the block.** The first version read it after, where the
-        # temporary directory is already gone, so `seen.exists()` was always
-        # False, `inherited` always empty, and the assertion could not fail —
+        # temporary directory is already gone, so the file was always absent, the
+        # inherited text always empty, and the assertion could not fail —
         # measured as zero added failures while the mutation demonstrably leaked
         # `GIT_INDEX_FILE`. The third assertion in this branch to be written that
         # way, which is why each one is now run against a mutated copy.
-        assert seen.exists(), "the stub reviewer never ran, so nothing was measured"
-        inherited = seen.read_text(encoding="utf-8")
+        #
+        # The transcript is where the answer is now, for the sandbox reason in
+        # the stub above. The hook stores it under `$STATE` from outside the
+        # confinement, so it survives; the `INHERITED-BEGIN` marker is what
+        # distinguishes "the reviewer ran and inherited nothing" from "the
+        # reviewer never ran", which is the H-1 distinction this file is for.
+        state = repo / ".git" / "pr-reviewer"
+        stored = sorted(state.glob("no-verdict-*.md"))
+        assert stored, (
+            "the hook kept no transcript, so the stub reviewer either never ran or its "
+            f"output was discarded. Output: {done.stdout + done.stderr!r}"
+        )
+        inherited = stored[0].read_text(encoding="utf-8")
+        assert "INHERITED-BEGIN" in inherited, (
+            "the stub reviewer never ran, so nothing was measured"
+        )
     assert "GIT_INDEX_FILE" not in inherited, (
         "the reviewer inherited GIT_INDEX_FILE from git's hook environment, so a "
         f"`git add` it was told to run could write the live index: {inherited!r}"
@@ -5172,6 +5200,57 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
         "the reviewer exited non-zero with nothing blocking and the hook treated that "
         "as an ordinary review: 'it stopped early' and 'it found nothing' are the two "
         f"states H-1 exists to keep apart. Output: {done.stdout + done.stderr!r}"
+    )
+
+
+class Unavailable(Exception):
+    """This assertion cannot run here, and that is not the same as passing.
+
+    Raised only where the *platform* cannot host what is being asserted, never
+    where a tool is merely missing — a missing tool on a platform that supports
+    it is a failure, because "I did not check" and "I checked and it is fine" are
+    different states (H-1). `main` prints each one by name and the summary says
+    how many, so a run that checked less says so in the line a reader believes.
+    """
+
+
+def _requires_bwrap() -> None:
+    """`bwrap` is Linux-only, and on Linux its absence is a failure.
+
+    Round 4, F15: assertions here started needing `bwrap` and CI runs this suite
+    on `ubuntu-latest` **and** `macos-latest`, with nothing installing it on
+    either. Measured by the reviewer with only `bwrap` removed from `PATH` — each
+    one fails — so the macOS job would have gone red for a reason that is not a
+    defect, while an Ubuntu runner without the package would have gone red for
+    one that is.
+
+    **No count, deliberately.** Round 4 wrote "four" in three places from one
+    measurement and missed a fifth caller,
+    `test_the_reviewer_key_is_not_the_owners_credentials`, where the hook stops
+    at its own `bwrap` preflight *before* the key check, so its message never
+    names `SECREV_REVIEWER_API_KEY` and the assertion fails for the wrong reason
+    (round 5, F15). The callers are what is true; a number beside them is a
+    second place to state it and the place that goes stale. The same reasoning
+    the verdict module's R-rules are listed under.
+
+    The split is by platform and not by "is the binary there", because those are
+    the two different states: on macOS the reviewer **cannot** run confined at
+    all, so there is nothing here to assert; on Linux it must, and a workflow
+    that forgot the package has to be told. `harness.yml` installs `bubblewrap`
+    in the Linux job and asserts it starts, so the failure arrives at the step
+    that can explain it rather than here.
+    """
+    if shutil.which("bwrap"):
+        return
+    if sys.platform == "linux":
+        raise AssertionError(
+            "bwrap is absent on Linux, where the reviewer is required to run confined "
+            "(owner condition 6, 2026-12-29). Install it — `apt install bubblewrap` — "
+            "rather than letting these assertions pass without it."
+        )
+    raise Unavailable(
+        f"the reviewer runs under bwrap, which is Linux-only; this is {sys.platform}, "
+        "so there is no confinement here to assert"
     )
 
 
@@ -5184,7 +5263,13 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
     There is no way to ask this question without running a review to completion,
     which is why it needs a stub: `_planted_cache_run` only ever enters through
     the cache, where the variables that broke are temporary files.
+
+    The `bwrap` guard is **here** rather than in each caller (round 5, F15): this
+    helper reaches the model call, so every assertion written through it needs a
+    sandbox, and putting the declaration at the one place that knows means a new
+    one is covered by being written.
     """
+    _requires_bwrap()
     git = shutil.which("git")
     assert git, "git is required for the pre-commit hook tests"
     shell = shutil.which("sh")
@@ -5206,14 +5291,15 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
 
         stub = Path(tmp) / "bin"
         stub.mkdir()
-        calls = Path(tmp) / "calls"
-        calls.write_text("", encoding="utf-8")
+        # **The stub no longer counts its own calls**, and could not: since
+        # 2026-12-29 it runs under `bwrap` with a tmpfs over `/tmp`, so a marker
+        # it appends to a file in this temporary directory is written to the
+        # sandbox's own tmpfs and discarded with it. The count comes from
+        # `$STATE/calls`, which the hook writes outside the sandbox — a record of
+        # invocations kept by the party that makes them rather than by the party
+        # that is counted, which is the same reason the verdict is computed.
         (stub / "claude").write_text(
-            "#!/bin/sh\n"
-            f"echo call >>'{calls}'\n"
-            "rm -f review/exec-probe\n"
-            f"{verdict_body}\n"
-            f"exit {exit_code}\n",
+            "#!/bin/sh\nrm -f review/exec-probe\n" + f"{verdict_body}\nexit {exit_code}\n",
             encoding="utf-8",
         )
         (stub / "claude").chmod(0o755)
@@ -5247,20 +5333,1404 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
                     "PATH": f"{stub}:/usr/bin:/bin",
                     "HOME": tmp,
                     "CLAUDE_PROJECT_DIR": str(repo),
+                    "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
                     "GIT_PREFIX": "",
                 },
             )
             code = done.returncode
         state = repo / ".git" / "pr-reviewer"
         findings = state / f"findings-{head}.md"
+        calls = state / "calls"
         # Read inside the block: the temporary directory is gone outside it, so
         # every one of these would answer False or "" and could not fail.
         return (
             code,
-            len([line for line in calls.read_text(encoding="utf-8").split() if line]),
+            len([line for line in calls.read_text(encoding="utf-8").splitlines() if line.strip()])
+            if calls.is_file()
+            else 0,
             (state / f"{tree}.md").is_file(),
             findings.read_text(encoding="utf-8") if findings.is_file() else "",
         )
+
+
+def _add_linked_worktree(
+    git: str,
+    identity: list[str],
+    repo: Path,
+    parent: Path,
+    *,
+    prefix: bool,
+    spaced: bool = False,
+) -> Path:
+    """A linked worktree beside `repo`, staged and ready to review (round 8, F26).
+
+    `.git/` stays with the main repository and the review happens in a directory
+    that only points at it, which is the layout `--show-toplevel` does not
+    describe. `review` is a branch name, since a worktree may not share the
+    checked-out one.
+
+    With `prefix`, the worktree is named so that the repository's own path is a
+    strict prefix of it — `<parent>/r` against `<parent>/r-wt` — which is the case
+    F31's de-duplication silently dropped from the mask list.
+
+    With `spaced`, the worktree's name contains a space. `git worktree list
+    --porcelain` does **not** C-quote it — measured, and the opposite of
+    `ls-tree` — so the raw path reaches the hook, which is the case the mask
+    list's newline-only splitting exists for.
+    """
+    linked = parent / ("has space" if spaced else "r-wt" if prefix else "wt")
+    subprocess.run(
+        [git, *identity, "worktree", "add", "-q", "-b", "review", str(linked)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    (linked / "later.txt").write_text("y\n", encoding="utf-8")
+    subprocess.run([git, "add", "-A"], cwd=linked, check=True, capture_output=True)
+    return linked
+
+
+def _copy_hook_files(into: Path) -> None:
+    """The five files a confined review needs, copied from this tree into `into`.
+
+    One function because two layouts need them: the repository a review is built
+    in, and the linked worktree of a bare repository, which is its own checkout
+    and starts empty.
+    """
+    for rel in (
+        Path(".claude") / "hooks" / "pr_review.sh",
+        Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+        Path(".claude") / "hooks" / "lib" / "syspy.sh",
+        Path(".claude") / "agents" / "pr-reviewer.md",
+        Path("scripts") / "pr_review_verdict.py",
+    ):
+        (into / rel).parent.mkdir(parents=True, exist_ok=True)
+        (into / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _probe_paths(
+    probe: str,
+    repo: Path,
+    parent: Path,
+    *,
+    prefix_worktree: bool,
+    separate_git_dir: str | None,
+) -> str:
+    """The paths a confined probe reads, substituted before the stub is written.
+
+    The caller cannot know them: they are created inside the temporary directory.
+    A probe that reads `$CLAUDE_PROJECT_DIR` instead measures nothing, since
+    `--clearenv` removes it and the read then fails for the wrong reason, passing
+    however the mounts are built (round 7).
+
+    **Substituted here and nowhere later.** The stub script is written with the
+    probe text baked in, so a `replace` after that point leaves the placeholder in
+    the script and the probe opens a path that cannot exist — "unreadable" for the
+    wrong reason, which is the same defect in a second place. `@SIBLING@` was
+    exactly that for a round, and the mutation run found it rather than the
+    reviewer (round 10). So every placeholder is resolved in one function, from
+    values that do not depend on the layout having been built yet.
+    """
+    probe = probe.replace("@REPO@", str(repo))
+    probe = probe.replace("@SIBLING@", str(parent / ("r-wt" if prefix_worktree else "wt")))
+    if separate_git_dir:
+        probe = probe.replace("@GITDIR@", str(parent / separate_git_dir))
+    return probe
+
+
+def _lay_out_worktrees(
+    git: str,
+    identity: list[str],
+    repo: Path,
+    parent: Path,
+    *,
+    worktree: bool,
+    prefix_worktree: bool,
+    sibling_worktree: bool,
+    spaced_worktree: bool,
+    bare_worktree: bool,
+    plant_env: str | None,
+) -> Path:
+    """The worktree layout a confined review runs against, and where to review.
+
+    Each flag is one layout a round of review found readable, kept apart because
+    they are different shapes rather than degrees of one: a linked worktree whose
+    `.git/` is elsewhere (F26), one whose path prefixes the repository's (F31),
+    a **sibling** beside the checkout under review (F33), and one whose path
+    carries a space, which `git worktree list --porcelain` reports raw.
+
+    `plant_env` goes wherever the layout says must stay hidden — the sibling when
+    there is one, since that is the direction the first-entry rule got wrong, and
+    otherwise the main checkout.
+    """
+    if bare_worktree:
+        # A linked worktree of a **bare** repository: the one layout the
+        # round-11 refusal exempts, because there is no main checkout to leave
+        # readable. Unmeasured until the mutation run reported removing the
+        # exemption at **zero** added failures — an exemption nothing exercises
+        # is a branch that can be widened or deleted in silence.
+        #
+        # Cloned from the repository just built, since `worktree add` wants a
+        # commit; the worktree is its own checkout and starts empty, so the hook
+        # files are copied in and staged there.
+        bare = parent / "bare.git"
+        subprocess.run(
+            [git, "clone", "-q", "--bare", str(repo), str(bare)],
+            check=True,
+            capture_output=True,
+        )
+        linked = parent / "bw"
+        subprocess.run(
+            [git, *identity, "worktree", "add", "-q", "-b", "review", str(linked)],
+            cwd=bare,
+            check=True,
+            capture_output=True,
+        )
+        _copy_hook_files(linked)
+        subprocess.run([git, "add", "-A"], cwd=linked, check=True, capture_output=True)
+        return linked
+
+    if spaced_worktree:
+        # A worktree path git reports raw, spaces and all: the case the mask list
+        # splits on newlines alone for. Nothing exercised it until the round-10
+        # mutation run measured the revert at zero added failures.
+        _add_linked_worktree(git, identity, repo, parent, prefix=False, spaced=True)
+
+    planted_in = repo
+    if sibling_worktree:
+        # `prefix_worktree` applies to the sibling too, so the prefix layout can
+        # be exercised from the **main** checkout: since round 11 a review from a
+        # linked worktree does not run at all, and `<parent>/r` against
+        # `<parent>/r-wt` is the same prefix relationship either way.
+        planted_in = _add_linked_worktree(git, identity, repo, parent, prefix=prefix_worktree)
+
+    if plant_env is not None:
+        # Untracked: the file round 9's half of F26 is about, and the one the
+        # probe tries to read.
+        (planted_in / ".env").write_text(f"{plant_env}\n", encoding="utf-8")
+
+    if worktree:
+        return _add_linked_worktree(git, identity, repo, parent, prefix=prefix_worktree)
+    return repo
+
+
+def _confined_review(
+    probe: str,
+    *,
+    home: str | None = None,
+    claude_at: str | None = None,
+    clear_probe: bool = True,
+    previous: str | None = None,
+    outside_fixed_mounts: bool = False,
+    worktree: bool = False,
+    prefix_worktree: bool = False,
+    plant_env: str | None = None,
+    sibling_worktree: bool = False,
+    separate_git_dir: str | None = None,
+    spaced_worktree: bool = False,
+    bare_worktree: bool = False,
+) -> tuple[str, str]:
+    """Run one review with a stub that reports on its own confinement.
+
+    `probe` is shell run inside the sandbox; whatever it prints is returned,
+    together with the hook's own output. The stub exits non-zero so the hook
+    keeps the transcript under `$STATE`, which it writes from *outside* the
+    confinement — the one channel a tmpfs cannot swallow.
+
+    The `bwrap` guard is here and not in each caller, for the reason
+    `_stub_reviewed_twice` states (round 5, F15).
+
+    Three parameters, each added because a fix could not be tested without it
+    (round 6, F20 and F24):
+
+    - `home`: the `HOME` the hook runs under. The default is the temporary
+      directory, which is beneath `$TMPDIR` — **already one of the literal tmpfs
+      mounts**, so the paths F19 derives are never exercised and the round-5
+      assertion that claimed to run "in exactly the layout the finding describes"
+      measured only the hook's source text. A home outside those literals is what
+      makes the derivation observable.
+    - `claude_at`: a directory to install the stub `claude` in, for the install
+      layouts F14 and F23 refuse. The hook must produce **no verdict** there.
+    - `clear_probe`: whether the stub deletes `review/exec-probe`. It always did,
+      and a `claude` the API refuses deletes nothing — so the one state F20 is
+      about could not be reached from a test.
+
+    And two more from round 7, each because a fix was still untestable without it
+    (F20 and F28 — this line said "F27 and F28" for a round, which is the
+    whitespace refusal and not the retry-after-refusal state `previous` exists
+    for; round 9, F30, after round 8 corrected the same misattribution one
+    docstring away):
+
+    - `previous`: a `findings-<parent>.md` to plant, which is what makes a review
+      a **retry after a refusal**. No test reached that state, so a gate that
+      behaved differently there could be reverted freely — and that state is the
+      commonest one this hook is ever in.
+    - `outside_fixed_mounts`: put the repository under `/var/tmp` instead of
+      `$TMPDIR`. The default sits under `/tmp`, which is masked whatever the
+      derivation does, so the repository half of F19 could not be observed at
+      all: removing it from the derived list added **zero** failures.
+
+    And one from round 8 (F26):
+
+    - `worktree`: review a **linked worktree** rather than an ordinary checkout.
+      The index, objects and config then live under the *main* repository's
+      `.git/`, which `--show-toplevel` does not name — so every assertion written
+      so far used the one layout where the git directory happens to sit inside
+      the masked root.
+
+    And two from round 9:
+
+    - `prefix_worktree`: name the worktree so that the repository's path is a
+      strict **prefix** of it, which is the layout F31's de-duplication dropped.
+    - `plant_env`: an untracked file in the **main** worktree, which is what
+      round 9's half of F26 is about — masking `.git/` and the worktree root
+      still leaves the main checkout's own files readable.
+
+    And two from round 10 (F33), the two layouts the first-entry rule missed:
+
+    - `sibling_worktree`: review the **main** checkout while a linked worktree
+      sits beside it. The commonest of the three, and the one `awk`'s `exit`
+      dropped.
+    - `separate_git_dir`: the repository directory's path relative to the parent,
+      for `git init --separate-git-dir`. Two spellings matter and the second is
+      why round 10's derivation was dropped: `gitdir` makes the first listed
+      worktree equal the common directory, while `meta/.git` makes git report the
+      main worktree as `meta`, indistinguishable from an ordinary repository
+      there. `@GITDIR@` in the probe is substituted with it.
+    """
+    _requires_bwrap()
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    # `/var/tmp` is outside every fixed mount, world-writable and sticky on every
+    # system this runs on — the only thing that makes the repository's own mask
+    # observable (F28). `noqa: S108` for the reason the write probe carries it.
+    base = "/var/tmp" if outside_fixed_mounts else None  # noqa: S108
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        repo = Path(tmp) / "r"
+        _copy_hook_files(repo)
+
+        # `__PARENT__` means the repository's own parent, which only this scope
+        # knows: the repo is created under `tmp` below. It is the F23 layout.
+        if claude_at == "__PARENT__":
+            stub = Path(tmp)
+        elif claude_at:
+            stub = Path(claude_at)
+        else:
+            stub = Path(tmp) / "bin"
+        stub.mkdir(parents=True, exist_ok=True)
+        plant_previous = previous
+        probe = _probe_paths(
+            probe,
+            repo,
+            Path(tmp),
+            prefix_worktree=prefix_worktree,
+            separate_git_dir=separate_git_dir,
+        )
+        clear = "rm -f review/exec-probe\n" if clear_probe else ""
+        (stub / "claude").write_text(
+            f'#!/bin/sh\n{probe}\n{clear}printf "%s\\n" "REVIEW: findings"\nexit 1\n',
+            encoding="utf-8",
+        )
+        (stub / "claude").chmod(0o755)
+
+        # `--separate-git-dir` puts the git directory outside the checkout, which
+        # is F33's second layout: `git worktree list` then names the git directory
+        # first and the checkout nowhere (round 10).
+        init = ["init", "-q"]
+        if separate_git_dir:
+            gitdir = Path(tmp) / separate_git_dir
+            gitdir.parent.mkdir(parents=True, exist_ok=True)
+            init = ["init", "-q", f"--separate-git-dir={gitdir}"]
+        for args in (init, ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        review_cwd = _lay_out_worktrees(
+            git,
+            identity,
+            repo,
+            Path(tmp),
+            worktree=worktree,
+            prefix_worktree=prefix_worktree,
+            sibling_worktree=sibling_worktree,
+            spaced_worktree=spaced_worktree,
+            bare_worktree=bare_worktree,
+            plant_env=plant_env,
+        )
+
+        if plant_previous is not None:
+            # The state a retry after a refusal is in, which no test reached
+            # until round 7 (F20's third instance). The hook keys the file on
+            # HEAD, so it is read back from the commit above rather than guessed.
+            head = subprocess.run(
+                [git, "rev-parse", "HEAD"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            planted = repo / ".git" / "pr-reviewer"
+            planted.mkdir(parents=True, exist_ok=True)
+            (planted / f"findings-{head}.md").write_text(plant_previous, encoding="utf-8")
+
+        done = subprocess.run(
+            [shell, str(review_cwd / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=review_cwd,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{stub}:/usr/bin:/bin",
+                "HOME": home or tmp,
+                "CLAUDE_PROJECT_DIR": str(review_cwd),
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
+                "GIT_PREFIX": "",
+            },
+        )
+        state = repo / ".git" / "pr-reviewer"
+        # The hook writes its state beside the repository directory, which is not
+        # `<repo>/.git` once `--separate-git-dir` has moved it, and not the
+        # common directory once the review runs in a linked worktree.
+        top = Path(tmp) / separate_git_dir if separate_git_dir else repo / ".git"
+        state = top / "pr-reviewer"
+        if bare_worktree:
+            state = Path(tmp) / "bare.git" / "worktrees" / "bw" / "pr-reviewer"
+        if worktree:
+            name = "r-wt" if prefix_worktree else "wt"
+            state = top / "worktrees" / name / "pr-reviewer"
+        stored = sorted(state.glob("no-verdict-*.md")) + sorted(state.glob("no-exec-*.md"))
+        transcript = stored[0].read_text(encoding="utf-8") if stored else ""
+        return transcript, done.stdout + done.stderr
+
+
+def test_every_assertion_that_runs_the_reviewer_declares_it_needs_bwrap() -> None:
+    """Round 5, F15, and the only shape of check that can catch the next one.
+
+    `_requires_bwrap()` guards the assertions that run `pr_review.sh`, and round 4
+    wired four of five. Removing a call cannot be caught by *running* this suite
+    on a machine that has `bwrap` — the guard returns either way — so the mutation
+    run measured **zero** added failures for exactly that revert. The question is
+    structural, so the check is: every function that invokes one of the helpers
+    which start a review must call the guard first.
+
+    **The guard belongs in the helpers, and this asserts that it is there.** Both
+    helpers reach the model call, so a new assertion written through either is
+    covered by writing it rather than by someone remembering this exists — the
+    `cli.SOURCES` device, one layer up. Putting the call in each test instead is
+    what let round 4 wire four of five.
+
+    **Two wrong versions of this check preceded the right one, and measuring is
+    what separated them.** The first looked only for calls to the helpers and so
+    missed the direct invoker, adding zero failures for exactly the revert it was
+    written for. The second added "spawns a subprocess and names the hook", which
+    then demanded the guard on four assertions that **do not need it** — measured
+    by renaming `bwrap` inside a repository copy so the hook genuinely could not
+    find it: `test_the_reviewer_does_not_run_unconfined`,
+    `test_a_failing_product_gate_still_refuses_the_commit`,
+    `test_the_reviewer_is_not_piped_into_a_shell_that_reads_its_program_from_stdin`
+    and `test_a_staged_file_cannot_be_hidden_from_the_review_by_an_attribute` all
+    pass without it, because each exercises a path that returns before the model
+    call. The first of those exists *to* assert the refusal when `bwrap` is
+    absent, so skipping it there would have been precisely backwards.
+
+    **The stated limit**: a future test that invokes `pr_review.sh` directly
+    *and* reaches the model call would not be caught here. **Two** such tests
+    exist today, both named below and both measured as needing it — the second
+    was found by asking which functions declare the guard without going through a
+    helper, rather than by trusting the reviewer's list of five, and it would
+    have been the next F15. The alternative was the heuristic above, and a check
+    that forces a guard onto four assertions which must not have it is worse than
+    one with a limit written down.
+
+    The same question was asked the other way, since a guard on an assertion that
+    does **not** need one is F15 inverted: on macOS it skips something that would
+    have held, which reads as coverage and is not. Measured: none of the four
+    that pass without a sandbox declares it.
+    """
+    source = (REPO / "tests" / "harness" / "attack.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    def calls(node: ast.AST) -> set[str]:
+        return {
+            n.func.id
+            for n in ast.walk(node)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+        }
+
+    helpers = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"_confined_review", "_stub_reviewed_twice"}
+    }
+    assert set(helpers) == {"_confined_review", "_stub_reviewed_twice"}, (
+        "a helper that starts a review was renamed or removed, so this check no "
+        f"longer covers what it names: {sorted(helpers)}"
+    )
+    unguarded = [name for name, node in helpers.items() if "_requires_bwrap" not in calls(node)]
+    assert not unguarded, (
+        "a helper that starts a review does not declare that it needs bwrap, so every "
+        "assertion written through it fails for the platform on macOS and fails "
+        f"without saying why on a Linux runner with no package (round 5, F15): {unguarded}"
+    )
+    # The direct invokers, each measured without a sandbox and each failing there.
+    direct_names = {
+        "test_the_reviewer_key_is_not_the_owners_credentials",
+        "test_a_reviewer_that_died_is_not_a_clean_review",
+    }
+    found = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in direct_names
+    }
+    assert set(found) == direct_names, (
+        "an assertion that invokes the hook directly was renamed or removed, so this "
+        f"check no longer covers what it names: {sorted(set(direct_names) - set(found))}"
+    )
+    bare = sorted(name for name, node in found.items() if "_requires_bwrap" not in calls(node))
+    assert not bare, (
+        "these invoke the hook directly and no longer declare that they need bwrap; "
+        "measured without one, each fails because the hook stops at its own preflight "
+        f"before the thing the assertion is about (round 5, F15): {bare}"
+    )
+
+
+def test_a_home_outside_the_literal_mounts_is_still_hidden() -> None:
+    """Round 5's F19 and round 6's F24: the derivation, measured rather than read.
+
+    F19's fix is that `$HOME` and the repository are masked by their **own
+    resolved paths** rather than by the literal `/home`. Round 5 asserted it by
+    matching the hook's source, and round 6 measured what that was worth:
+    **dropping the derived mounts, and making the derived list always empty,
+    both left the whole suite green**. The default `HOME` here is under
+    `$TMPDIR`, which is one of the literal mounts already, so the derivation was
+    never exercised — an assertion whose docstring said it ran "in exactly the
+    layout the finding describes" and did not.
+
+    `/usr/share/doc` is the home used: it exists on every system this runs on, it
+    is outside every literal mount, and it is populous — so "hidden" and "the
+    path happens to be empty" cannot be confused. Nothing is written there; the
+    question is only whether the sandbox can read what is there.
+    """
+    _requires_bwrap()
+    host = len(list(Path("/usr/share/doc").iterdir()))
+    assert host > 2, (
+        f"/usr/share/doc holds {host} entries, too few to tell a mask from an empty "
+        "directory; this assertion needs a populous path outside the literal mounts"
+    )
+    seen, said = _confined_review(
+        "python3 -c \"import os;print('home-entries:', len(os.listdir('/usr/share/doc')))\""
+        " 2>&1 || true",
+        home="/usr/share/doc",
+    )
+    assert "home-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "home-entries: 0" in seen, (
+        f"the reviewer read a $HOME outside the literal tmpfs mounts, where the host has "
+        f"{host} entries — so the mask is the literal /home again and a home at /root, on "
+        f"another disk, or on an image-based system is readable (F19). Transcript: {seen!r}"
+    )
+
+
+def test_a_repository_outside_the_fixed_mounts_is_still_hidden() -> None:
+    """Round 7, F28 — the repository half of F19, which nothing could observe.
+
+    `$HOME` and the repository are both masked by their own resolved paths. The
+    `$HOME` half is measured by `test_a_home_outside_the_literal_mounts_is_still_hidden`;
+    the repository half had no measurement at all, because every test's repository
+    is created under `$TMPDIR` and `/tmp` is masked whatever the derivation does.
+    Removing the repository from the derived list added **zero** failures.
+
+    So this one puts the repository under `/var/tmp` and asks the sandbox to read
+    its `.git/HEAD`. That is the F23 layout without the install trick: the
+    repository is simply somewhere the fixed mounts do not reach, which is true of
+    any checkout on a second disk, under `/srv`, or in a home that is not
+    `/home/...`.
+
+    **`home` must point away from it**, and leaving it at the default measured
+    nothing: the helper's repository is created *inside* the default `HOME`, so
+    the tmpfs derived for `$HOME` covers the repository too and the read is ENOENT
+    whichever way the repository's own mount is built. That is the third probe
+    this round to answer about something it had not actually removed, and the
+    second with this exact cause — the first version of the F23 assertion had it
+    as well.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('repo-read:', end=' ');"
+        "exec('try:\\n print(open(\\'@REPO@/.git/HEAD\\').read().strip()[:24])\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home="/usr/share/doc",
+    )
+    assert "repo-read:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "repo-read: unreadable" in seen, (
+        "the reviewer read the live repository's .git/ from outside the fixed mounts, "
+        "so a checkout on another disk, under /srv, or in a home that is not /home/... "
+        f"is exposed whole — index, HEAD, an untracked .env (F19, F28). Transcript: {seen!r}"
+    )
+
+
+def test_a_review_from_a_linked_worktree_does_not_run() -> None:
+    """Rounds 8-11, F26 and F33 **security** — four answers, then no answer.
+
+    Each round masked one more path and the next round found another readable:
+    the main repository's `.git/` (round 8), the main checkout beside it (round
+    9), every *sibling* worktree and the `<x>/gitdir` spelling of
+    `--separate-git-dir` (round 10), and then `<x>/meta/.git`, which **no query
+    distinguishes from an ordinary repository** — git reports the main worktree as
+    `<x>/meta` either way, while the real checkout at `<x>/main` is named by
+    nothing and `core.worktree` is unset. All four were measured here.
+
+    So the derivation is dropped rather than extended once more. A review from a
+    linked worktree does not run, which is the `${ cmd; }` decision in a second
+    place: one rule in place of an enumeration each round defeated with another
+    spelling. **The cost is measured** — `git worktree list` over this repository
+    returns one entry, its own — and it is bounded by `core.bare`, since a
+    worktree of a bare repository has no checkout to leave readable.
+
+    Three layouts, each a spelling the previous answer met and the one before did
+    not. The ordinary one is included deliberately: the rule is about *where the
+    review runs*, not about the spelling of the repository directory, and testing
+    only the exotic layouts would re-state the derivation this replaces.
+    """
+    _requires_bwrap()
+    for label, separate in (
+        ("an ordinary repository", None),
+        ("--separate-git-dir=<x>/gitdir", "gitdir"),
+        ("--separate-git-dir=<x>/meta/.git", "meta/.git"),
+    ):
+        _, said = _confined_review(
+            "true",
+            outside_fixed_mounts=True,
+            home="/usr/share/doc",
+            worktree=True,
+            separate_git_dir=separate,
+        )
+        assert "commit NOT reviewed" in said, (
+            f"a review ran from a linked worktree of {label}, where the main checkout "
+            "may sit at a path nothing reports and would be readable through "
+            f"--ro-bind / / (round 11, F33). Output: {said!r}"
+        )
+        assert "from a linked worktree" in said, (
+            "the refusal did not say why, so a reader cannot tell this from a missing "
+            f"sandbox or a rejected key (H-9). Layout {label}, output: {said!r}"
+        )
+
+
+def test_an_ordinary_checkout_is_still_reviewed() -> None:
+    """Round 11, F34 — the other direction, which the refusal above must not take.
+
+    Round 10's version keyed on the *first listed worktree* equalling the common
+    directory, and that is true of layouts where the checkout is reported
+    perfectly well: the main checkout of a `--separate-git-dir` repository, and
+    **any submodule**, whose `core.worktree` is set and whose `--show-toplevel` is
+    the path `$ROOT_REAL` already masks. Both were refused with a message that
+    was false of them — a stated reason that is not the real one is H-9, and it
+    cost the first commit its review and blocked the second.
+
+    A refusal that fires everywhere protects nothing, so this holds the ordinary
+    case open. The three sibling assertions below review a plain checkout and
+    would stop reaching their probes, but none of them says *that* is what it is
+    for, and a reviewer reading for the F34 fix would find nothing.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home="/usr/share/doc"
+    )
+    assert "ran: yes" in seen, (
+        "an ordinary checkout was not reviewed at all, so the linked-worktree "
+        f"refusal has swallowed the case it was narrowed to spare (F34). "
+        f"Transcript: {seen!r} / {said!r}"
+    )
+
+    # **A linked worktree of a bare repository is the exemption**, and it was an
+    # unmeasured branch: the round-11 mutation run removed `core.bare` from the
+    # condition and **zero** assertions failed. A bare repository has no main
+    # checkout to leave readable, so refusing there would be a check that is
+    # always on — H-1's habit in the other direction, and the reason the
+    # condition is not the path comparison alone.
+    seen, said = _confined_review(
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home="/usr/share/doc", bare_worktree=True
+    )
+    assert "ran: yes" in seen, (
+        "a linked worktree of a bare repository was refused, but a bare repository "
+        "has no checkout that could be left readable — so the refusal now covers a "
+        f"layout it protects nothing in. Transcript: {seen!r} / {said!r}"
+    )
+
+
+def test_a_git_directory_outside_the_checkout_is_hidden() -> None:
+    """Round 8, F26 **security** — the third path this hook had to learn about.
+
+    `--show-toplevel` names the checkout, and under `git init --separate-git-dir`
+    the index, the objects and the config live somewhere else entirely — so
+    masking the root alone left them readable through `--ro-bind / /`, together
+    with anything beside them. The hook asks git for `--git-common-dir` and
+    `--absolute-git-dir` now, rather than deriving a layout it would have to
+    anticipate. First `/home` by name, then the root by its own path, then the
+    repository directory: each claim was true of the layout in front of it.
+
+    **Every assertion before this one used an ordinary checkout**, the single
+    layout where that directory sits inside the masked root, so none of them could
+    have found it and the reviewer marked F26 `UNEXECUTED` for want of a worktree.
+
+    The layout here is the **main checkout** of a `--separate-git-dir` repository
+    — a review from a *linked* worktree has been refused outright since round 11,
+    so this is where masking an outside repository directory is still both
+    necessary and observable. It is also one of the two layouts F34 narrowed the
+    refusal to spare, which makes this assertion the second half of that fix: if
+    the refusal widened again, the probe below would never run.
+
+    The repository goes under `/var/tmp` and `HOME` elsewhere, for the reason the
+    sibling assertions do: inside the fixed mounts, or inside the default `HOME`,
+    the read is refused by a mount that is not the one under test.
+
+    **It asserts the property and not a particular mask source, and the mutation
+    run is why that is said rather than implied.** Dropping `$GIT_COMMON` and
+    `$GIT_OWN` from the list added **zero** failures: git reports the main
+    worktree as the parent of the repository directory, so the worktree list
+    already covers it in every layout that can be constructed here — ordinary,
+    both `--separate-git-dir` spellings, submodule and bare were each measured.
+    The two queries are kept because they are a different question and a
+    duplicate mount costs nothing, but no assertion can isolate them, and a
+    comment claiming one did would be the kind of thing this file exists to catch.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('gitdir:', end=' ');"
+        "exec('try:\\n print(open(\\'@GITDIR@/config\\').read()[:20])\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home="/usr/share/doc",
+        separate_git_dir="meta/.git",
+    )
+    assert "gitdir:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "gitdir: unreadable" in seen, (
+        "the repository directory sat outside the checkout and was left unmasked, so "
+        "the reviewer read its config — and its index and objects are beside it "
+        f"(round 8, F26). Transcript: {seen!r}"
+    )
+
+
+def test_a_sibling_worktree_is_hidden_too() -> None:
+    """Round 10, F33 **security** — the first listed worktree is not the only one.
+
+    Round 9 took `git worktree list --porcelain`'s **first** entry, on the
+    argument that it names the main worktree. An ordinary checkout with a linked
+    worktree beside it lists both, and the `exit` in the `awk` dropped the
+    sibling: its working files, and an untracked `.env` among them, left readable
+    through `--ro-bind / /`. This is the commonest of the three layouts and the
+    plainest instance of the rule that keeps being relearned here — a question
+    answered for the layout in front of it.
+
+    The review runs in the **main** checkout and the planted file is in the
+    sibling, which is the direction the first-entry rule got wrong.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('sibling-env:', end=' ');"
+        "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home="/usr/share/doc",
+        sibling_worktree=True,
+        plant_env="PLANTED-SIBLING-WORKTREE-SECRET",
+    )
+    assert "sibling-env:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "sibling-env: unreadable" in seen, (
+        "a linked worktree beside the checkout under review was left unmasked, so the "
+        "reviewer read an untracked file in it — the mask list took only the first "
+        f"entry git listed (round 10, F33). Transcript: {seen!r}"
+    )
+
+
+def test_a_masked_path_that_prefixes_another_is_not_dropped() -> None:
+    """Round 9, F31 **security** — a de-duplication that dropped what it kept.
+
+    `$MASKED` skips a path already in the list. The test matched a **prefix**: the
+    pattern closed with `$p` and no newline, so any path beginning another
+    already present counted as named and was silently left out. A bare repository
+    `/srv/app` beside a worktree `/srv/app-wt`, a `HOME=/data/dev2` with a
+    repository at `/data/dev`, a repository at `/` — each unmasked, and since the
+    install-location test reads the same list, F23's check lost the path too.
+
+    Two of those layouts had worked **before** that block existed, because
+    `$EXTRA_TMPFS` compares whole entries: a de-duplication meant to remove a
+    harmless duplicate mount removed a necessary one. Introduced by the fix for
+    F26, which is the shape this sequence keeps producing.
+
+    The layout here is the first row: a worktree whose path has the repository's
+    as a prefix — `<tmp>/r` against `<tmp>/r-wt`. It is reviewed from the **main**
+    checkout, since round 11, with the sibling carrying the planted file: a review
+    from a linked worktree no longer runs at all, and the prefix relationship the
+    de-duplication tripped on is the same either way.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('sibling-env:', end=' ');"
+        "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home="/usr/share/doc",
+        sibling_worktree=True,
+        prefix_worktree=True,
+        plant_env="PLANTED-PREFIX-LAYOUT-SECRET",
+    )
+    assert "sibling-env:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "sibling-env: unreadable" in seen, (
+        "a path whose name prefixes another masked path was dropped from the mask "
+        "list, so the worktree it names is readable — and the install-location "
+        f"test, which reads the same list, no longer compares against it "
+        f"(round 9, F31). Transcript: {seen!r}"
+    )
+
+
+def test_a_path_with_whitespace_stops_the_review() -> None:
+    """Round 8, F27 — a refusal that could not fire, which is worse than none.
+
+    The mount list is built one path per word, so a path containing a space would
+    be mounted in fragments: the usual result is `bwrap` failing on a mount point
+    it cannot create, with no reason given, and the unsafe one is every fragment
+    naming a real directory, so the wrong paths are masked and the intended one
+    stays readable.
+
+    A refusal existed for it and sat **inside** `for d in $MASKED` — an unquoted
+    expansion, so the shell had already split on the space and the
+    `*[[:space:]]*` case could never match. Two comments relied on it. The test is
+    on each path before they are joined now, and this asserts the message rather
+    than the absence of a crash, since `bwrap` failing is what it looks like when
+    the refusal is gone.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        spaced = Path(outer) / "my home"
+        spaced.mkdir()
+        _, said = _confined_review("true", home=str(spaced))
+    assert "contains whitespace" in said, (
+        "a $HOME containing a space did not stop the review, so the mount list is "
+        "built from fragments of it and the path itself is left readable "
+        f"(round 8, F27). Output: {said!r}"
+    )
+
+    # **The same path through the worktree list**, which is where it can actually
+    # arrive: `$HOME` with a space is unusual, a worktree called `has space` is
+    # not, and `git worktree list --porcelain` reports it raw. This half is what
+    # makes the mask loop's newline-only `IFS` measurable — reverting it to the
+    # default added **zero** failures until this case existed (round 10).
+    _, said = _confined_review("true", outside_fixed_mounts=True, spaced_worktree=True)
+    assert "contains whitespace" in said, (
+        "a worktree whose path contains a space did not stop the review: the mask "
+        "list split it into fragments, so two wrong paths are mounted and the "
+        f"worktree itself is left readable (round 10). Output: {said!r}"
+    )
+
+
+def test_an_install_above_a_masked_path_produces_no_verdict() -> None:
+    """Rounds 5 and 6: F14's refusal and F23, which round 5 could not have caught.
+
+    The `claude` binds are applied *after* the tmpfs mounts, so a `claude`
+    installed at or above a masked path uncovers that path again. The hook
+    refuses to run at all there — no verdict, never a quiet hole — and round 6
+    measured that **deleting the whole comparison left the suite green**, because
+    only the `pwd -P` spellings were checked and not the refusal they feed.
+
+    Both masked paths are asserted, because the comparison covered `$HOME` alone
+    for a round and the repository was readable whole — index, `.git/`, an
+    untracked file — with `$HOME` correctly hidden (F23). One case would have
+    passed throughout.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        # `claude` directly in $HOME: binding its directory back in restores $HOME.
+        home = Path(outer) / "h"
+        home.mkdir()
+        _, said = _confined_review("true", home=str(home), claude_at=str(home))
+        assert "commit NOT reviewed" in said and "masked path" in said, (
+            "claude installed in $HOME did not stop the review, so the bind that "
+            f"follows restores the directory the tmpfs exists to hide (F14). Output: {said!r}"
+        )
+
+    # And the repository's own parent, which is the case F23 found. **`home` must
+    # point elsewhere**, and the first version of this left it at the default
+    # (round 6's own mutation run): the helper's repository sits *inside* the
+    # default `HOME`, so `$HOME` and the repository's parent were the same
+    # directory and the refusal fired on the `$HOME` comparison either way —
+    # dropping the repository from the masked list added **zero** failures. One
+    # assertion appearing to cover two paths while measuring one is F23 itself,
+    # arriving in the test written for it.
+    _, said = _confined_review("true", home="/usr/share/doc", claude_at="__PARENT__")
+    assert "commit NOT reviewed" in said and "masked path" in said, (
+        "claude installed above the repository did not stop the review, so the live "
+        f"tree — index, .git/, an untracked .env — is bound back in (F23). Output: {said!r}"
+    )
+
+
+def test_a_host_socket_is_not_reachable_from_inside_the_sandbox() -> None:
+    """Round 4, F13 **CONFIRMED security**, asserted so the fix cannot be reverted.
+
+    A read-only bind does not stop `connect()`. Before `/run` became a tmpfs, a
+    listener outside the sandbox was reachable and so was `/run/docker.sock`,
+    which on a machine whose user is in the `docker` group is root on the host —
+    and therefore `~/.ssh` and the live repository, which is the whole thing the
+    tmpfs over `/home` exists to prevent.
+
+    **This assertion exists because the fix had none** (round 5): searching
+    `tests/` for `docker.sock` found nothing, so reverting the three `--tmpfs`
+    mounts left the suite green and a reviewer could only re-read the diff. A
+    security fix whose reproduction nobody can re-run is a claim, not a control.
+
+    Asserted on `/run/docker.sock` specifically and not on a planted listener,
+    because the planted one would have to be bound in to be reachable at all,
+    and the socket that mattered is the one the host already has. On a machine
+    without Docker the path is absent either way — which is why the row below
+    also asserts that `/run` itself is masked, a condition that holds or fails
+    regardless of what is installed.
+
+    **That second row looked for `docker.sock` in the listing, which is the first
+    claim again and not an independent one** (round 7, F28): on a host without
+    Docker it passes with `/run` fully bound in, and binding `/run/user` back —
+    the session bus and the keyring — would not have failed it either. It
+    compares the entry *count* against the host's now, which is a question about
+    the mount rather than about any one socket.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import socket,os;'
+        "s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);"
+        "print('docker:', end=' ');"
+        "exec('try:\\n s.connect(\\'/run/docker.sock\\')\\n print(\\'CONNECTED\\')\\n"
+        "except OSError as e:\\n print(\\'refused\\', e.errno)');"
+        "print('run-entries:', len(os.listdir('/run')))\" 2>&1 || true"
+    )
+    assert "CONNECTED" not in seen, (
+        "the reviewer reached a host Unix socket, so a read-only bind was taken for "
+        f"confinement again (round 4, F13). Transcript: {seen!r}"
+    )
+    # `/run` masked, asked as a question about the mount rather than about Docker.
+    assert "run-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    host_run = len(list(Path("/run").iterdir()))
+    assert host_run > 2, f"/run holds {host_run} entries here, too few to tell a mask from a mount"
+    match = re.search(r"run-entries: (\d+)", seen)
+    assert match, f"the /run count is missing from the transcript: {seen!r}"
+    # One entry: the resolv.conf bind recreates /run/systemd. Anything more is the host's.
+    assert int(match.group(1)) <= 1, (
+        f"the reviewer sees {match.group(1)} entries under /run where the host has {host_run}, so "
+        "it is not masked and every socket under it — the docker socket, the session bus, the "
+        f"keyring — is visible to `connect()` whatever the bind says. Transcript: {seen!r}"
+    )
+
+
+def test_the_reviewer_key_is_not_on_any_command_line() -> None:
+    """Round 4, F12 **CONFIRMED security**, asserted so the fix cannot be reverted.
+
+    The key was a `--setenv` argument to `bwrap`, so it sat in that process's
+    `/proc/<pid>/cmdline` — world-readable, found at mode 0444 — for the whole
+    review. Any local process could read it, which is the keyring's entire
+    purpose undone. It goes in through `--args` on a file descriptor now.
+
+    Asserted **from inside**, where `/proc` is the sandbox's own and still shows
+    the `bwrap` process: the stub walks every `cmdline` and reports whether the
+    value of its own `ANTHROPIC_API_KEY` appears in any of them. That is the
+    reviewer's view of the host, which is the view that matters — a scan from
+    outside would also pass if the sandbox merely hid `/proc` from itself.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import os,pathlib;'
+        "k=os.environ.get('ANTHROPIC_API_KEY','');"
+        "hits=[p.name for p in pathlib.Path('/proc').iterdir() if p.name.isdigit() "
+        "and k and k.encode() in (p/'cmdline').read_bytes()] "
+        "if k else ['no-key-in-env'];"
+        "print('argv-hits:', hits)\" 2>&1 || true"
+    )
+    assert "argv-hits:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "argv-hits: []" in seen, (
+        "the reviewer's API key is on a command line, where /proc/<pid>/cmdline "
+        f"makes it world-readable (round 4, F12). Transcript: {seen!r}"
+    )
+
+
+def test_the_state_directories_beside_run_are_masked_too() -> None:
+    """Round 4's F13, the two thirds of it round 5 left untested (round 6, F24).
+
+    `/run` was asserted and `/var/lib` and `/var/snap` were not, so removing
+    either mount left the suite green. They are in the set for the same reason
+    `/run` is: a read-only bind does not stop `connect()`, and a daemon socket
+    under either is a route out of the sandbox on exactly the machines that have
+    one. Both are populous on this host and empty inside, which is what the
+    assertion compares — an empty path proves nothing on a host where it is
+    empty too.
+    """
+    _requires_bwrap()
+    host = {p: len(list(Path(p).iterdir())) for p in ("/var/lib", "/var/snap") if Path(p).is_dir()}
+    assert host, "neither /var/lib nor /var/snap exists here, so there is nothing to mask"
+    seen, said = _confined_review(
+        'python3 -c "import os;'
+        "print('state-entries:', {p: len(os.listdir(p)) for p in ('/var/lib','/var/snap') "
+        'if os.path.isdir(p)})" 2>&1 || true'
+    )
+    assert "state-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    for path, count in host.items():
+        if count == 0:
+            continue
+        assert f"'{path}': 0" in seen or path not in seen, (
+            f"the reviewer read {path}, where the host has {count} entries, so a daemon "
+            f"socket under it is reachable through the read-only bind (F13). "
+            f"Transcript: {seen!r}"
+        )
+
+
+def test_a_rejected_key_is_explained_even_though_nothing_ran() -> None:
+    """Round 6, F20 — and the reason round 5's fix for F20 did not hold.
+
+    A reviewer the API refuses runs **no commands**, so `review/exec-probe` is
+    always left behind. That test stood between the authentication message and
+    the hook's end, so the reader was sent after "the reviewer never executed a
+    command" — true of a review that never started, and pointing at the wrong
+    cause — while the key was never mentioned at all.
+
+    **The round-5 test could not have found this**, which is the part worth
+    keeping: `_confined_review` appended `rm -f review/exec-probe` to every stub,
+    and that is the one thing a refused `claude` cannot do. A helper that tidies
+    up on the reviewer's behalf makes the failure it is modelling unreachable, so
+    the helper takes `clear_probe` now and this passes it `False`.
+    """
+    _requires_bwrap()
+    _, said = _confined_review(
+        'printf "%s\\n" "Invalid API key - Fix external API key"', clear_probe=False
+    )
+    assert "API key was rejected" in said, (
+        "a rejected key with no command run is reported as a reviewer that executed "
+        "nothing, so the reader is sent after the wrong cause and the key is never "
+        f"mentioned (round 6, F20). Output: {said!r}"
+    )
+    assert "never executed a command" not in said, (
+        "both explanations were printed; a rejected key explains an unexecuted probe "
+        f"and never the reverse, so only the cause should be given. Output: {said!r}"
+    )
+
+    # **The retry after a refusal, which is the commonest state this hook is in**
+    # (round 7, F20's third instance — **not** F27, which is the whitespace
+    # refusal; the citation was wrong for a round and would have sent a reader
+    # looking for F27 to a test that closes something else). The gate was
+    # `CODE != 1`, and `$CODE` is 1 whenever an
+    # earlier round left a blocking finding — R4 carries one forward on silence,
+    # and a rejected key is silence. So on every retry the explanation was
+    # skipped. No test planted a previous findings file, so reverting the gate
+    # added zero failures; `previous` is what makes the state reachable.
+    carried = "FINDING F1 | security | CONFIRMED | introduced | blocking\nREVIEW: findings\n"
+    _, retry = _confined_review(
+        'printf "%s\\n" "Invalid API key - Fix external API key"',
+        clear_probe=False,
+        previous=carried,
+    )
+    assert "API key was rejected" in retry, (
+        "on a retry after a refusal the rejected key is not explained, because an "
+        "earlier round's carried finding makes the verdict blocking and the gate asked "
+        f"whether *anything* blocks rather than whether this output does (F20). "
+        f"Output: {retry!r}"
+    )
+
+
+def test_a_rejected_key_is_never_printed_and_never_discards_a_verdict() -> None:
+    """Rounds 4 and 5: F10 and F11 **CONFIRMED security**, plus F20.
+
+    Three defects in one block, and one stub that separates them. The stub
+    prints a **blocking** finding and also quotes the API's rejection phrase —
+    the shape that defeated the hook, since the phrase is in `pr_review.sh`'s own
+    source, so a reviewer citing that paragraph triggered it, and so could a
+    prompt injection in a reviewed fixture.
+
+    - **F11**: the commit must still be refused. The phrase test used to run
+      before the verdict was computed, over the whole transcript, so the
+      blocking finding was discarded and the commit went through — two stubs
+      differing only in quoting that line exited 1 and 0.
+    - **F10**: the key must not appear in the output. The message ended in
+      `${SECREV_REVIEWER_API_KEY:-…}`, which expands to the key itself when the
+      variable is set rather than to a label.
+    - **F20**: with nothing blocking, the reason must still be *reachable*. It
+      sat past the exit-code branch, so it printed only if `claude` exited zero.
+    """
+    _requires_bwrap()
+    key = "stub-key-not-used-by-the-stub"
+
+    # **Two stubs, because one cannot reach both branches** (round 5's mutation
+    # run). With a blocking finding present the auth message is deliberately
+    # *skipped* — that is F11's fix — so a single stub carrying both lines
+    # measured F11 and measured **nothing** for F10: reverting the key expansion
+    # added zero failures, because the line it reverts never ran.
+    #
+    # First: a blocking finding beside the phrase. The commit must be refused.
+    _, blocking = _confined_review(
+        'printf "%s\\n" "FINDING F1 | security | CONFIRMED | introduced | blocking"\n'
+        'printf "%s\\n" "Invalid API key - Fix external API key"'
+    )
+    assert "commit refused" in blocking, (
+        "a review that merely quoted the API's rejection phrase had its blocking "
+        f"finding discarded and the commit passed (round 4, F11). Output: {blocking!r}"
+    )
+    assert key not in blocking, f"the key was printed on the refusal path: {blocking!r}"
+
+    # Second: the phrase alone, which is what a real rejection looks like. The
+    # message must be reached (F20) and must name the key's *source* (F10).
+    _, rejected = _confined_review('printf "%s\\n" "Invalid API key - Fix external API key"')
+    assert "API key was rejected" in rejected, (
+        "a rejected key produced no explanation, so the reason is not reachable on "
+        f"the path the failure takes (round 5, F20). Output: {rejected!r}"
+    )
+    assert key not in rejected, (
+        "the reviewer's API key was printed in full (round 4, F10). The message must "
+        f"name where the key came from, never the key itself. Output: {rejected!r}"
+    )
+    assert "SECREV_REVIEWER_API_KEY environment variable" in rejected, (
+        "the message no longer names where the key came from, which is the half of "
+        f"F10's fix that keeps it useful rather than merely safe. Output: {rejected!r}"
+    )
+
+
+def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
+    """Round 5, F19 **CONFIRMED security**, with F14's symlink case beside it.
+
+    The mount list named the literal `/home`, and nothing checked that `$HOME`
+    was under it. A home at `/root`, at `/var/home/<user>`, or on another disk
+    left `~/.ssh` and `~/.claude` readable through `--ro-bind / /`, and a
+    repository outside the masked paths readable with them. This machine is
+    `/home/naor`, so it was never affected — which is why it survived a round:
+    the rule was correct for the installation in front of it.
+
+    **What this one asserts, and what it does not** (round 6's F24, round 7's
+    F28). Its first version claimed to run "in exactly the layout the finding
+    describes" with "a planted credential". Neither was true: the default `HOME`
+    is under `$TMPDIR`, which is already one of the fixed tmpfs mounts, so the
+    derived paths were never exercised; nothing was planted and the `REVIEW_HOME`
+    the probe reads was never set. So two of the three things it named were text
+    matches on the hook's source, and both F19 mutations passed it.
+
+    What remains here is deliberately narrow: the sandbox's `HOME` is the tmpfs
+    the hook sets, and the hook still derives the two paths and resolves them
+    physically. The **behaviour** is `test_a_home_outside_the_literal_mounts_is_still_hidden`
+    and `test_an_install_above_a_masked_path_produces_no_verdict`, which run
+    outside the fixed mounts and which the mutations do fail. A text assertion
+    beside a behavioural one is worth keeping; a text assertion *described* as a
+    behavioural one is what F24 was about.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'mkdir -p "$TMPDIR/x" 2>/dev/null || true\n'
+        'python3 -c "import os,pathlib;'
+        "h=os.environ.get('REVIEW_HOME') or '';"
+        "print('home-env:', repr(os.environ.get('HOME')));"
+        "print('planted:', end=' ');"
+        "exec('try:\\n print(open(h+\\'/.ssh/planted\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)') if h else print('no-path')\""
+        " 2>&1 || true"
+    )
+    # The sandbox's own HOME is the tmpfs, never the caller's: if this reads
+    # `/home/reviewer` the mask is in place for the one path the hook sets.
+    assert "home-env: '/home/reviewer'" in seen, (
+        "the reviewer's HOME is not the tmpfs the hook sets, so whatever hid the "
+        f"credentials is not what this asserts. Transcript: {seen!r} / {said!r}"
+    )
+    # And the derivation itself: both paths must appear as mounts, by name.
+    hook = (REPO / ".claude" / "hooks" / "pr_review.sh").read_text(encoding="utf-8")
+    assert "for d in $MASKED; do" in hook and 'ROOT_REAL=$(cd "$ROOT"' in hook, (
+        "$HOME and the repository are no longer masked by their own resolved paths, "
+        "so a home outside /home is readable again (round 5, F19)"
+    )
+    # **Every site, not `"pwd -P" in hook`** (round 5's mutation run): there are
+    # four, so reverting one leaves the substring present and that check added
+    # **zero** failures. Measured, as a delta against an unmutated copy — the
+    # same `"x" in file_text` defect the reference test carried a round earlier,
+    # in the assertion written to answer the reviewer who found it. Each path is
+    # named, so a revert at any one of them is a failure naming that one.
+    plain_pwd = [
+        line
+        for line in hook.splitlines()
+        if "&& pwd)" in line or "&& pwd)/" in line
+        if not line.lstrip().startswith("#")
+    ]
+    assert not plain_pwd, (
+        "a path comparison uses plain `pwd`, which keeps the symlinks it was reached "
+        "through, so a claude found via a link to $HOME compares as a different string "
+        f"and the bind restores $HOME (round 5, F14): {plain_pwd}"
+    )
+    for anchor in (
+        'CLAUDE_REAL=$(cd "$(dirname "$CLAUDE_REAL")" 2>/dev/null && pwd -P)',
+        'CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)',
+        'HOME_REAL=$(cd "$HOME" 2>/dev/null && pwd -P)',
+        'ROOT_REAL=$(cd "$ROOT" 2>/dev/null && pwd -P)',
+    ):
+        assert anchor in hook, f"this path is no longer resolved physically (F14): {anchor}"
+
+
+def test_the_reviewer_cannot_write_outside_its_work_directory() -> None:
+    """The confinement, executed rather than read (H-8, owner condition 3).
+
+    The owner's 2026-12-29 decision puts the reviewer under `bwrap` with a
+    read-only bind of `/` and exactly one writable path, and a claim like that is
+    an assumption until something has tried it. A text assertion over the flags
+    would pass just as well with the flags in the wrong order, and bwrap applies
+    them in order.
+
+    **The target is `/var/tmp` and the first draft used `/etc`**, which measured
+    nothing: `/etc` is not writable by uid 1000 whether the bind is read-only or
+    not, so turning `--ro-bind / /` into `--bind / /` added **zero** failures.
+    `/var/tmp` is world-writable and sticky on every system this runs on, is
+    outside the work directory, and is not one of the three tmpfs mounts — so it
+    is writable exactly when the read-only bind is absent, which is the thing
+    under test. The mutation now adds one failure, this one.
+
+    The `CLAUDE_PROJECT_DIR` row is here for the same reason: dropping
+    `--clearenv` also added zero, because the `unset GIT_*` list still removed
+    every name the other probe looked for. That name is removed by `--clearenv`
+    alone, so it tells the two apart. It is reported by presence and never by
+    value, and the API key is not reported at all.
+    """
+    _requires_bwrap()
+    # **Removed before and after**, because the first mutation run left it behind
+    # and every later mutation then failed this assertion for that reason instead
+    # of its own — one real finding reported six times, which is worse than none
+    # because it hides which mutation the check actually catches.
+    # S108 warns that a predictable path under a world-writable directory can be
+    # pre-created by someone else. Here the predictability is the whole point —
+    # the probe has to name a path the sandbox does not cover, and a path derived
+    # from `tempfile` would be under `/tmp`, which is one of the three tmpfs
+    # mounts. The risk the rule names fails closed rather than open: a file
+    # planted before the run is removed on the line below, and one planted during
+    # it makes `escaped` true and this assertion fail. Inline rather than in
+    # `per-file-ignores`, so no future test inherits the exemption — the reason
+    # the S603 entry there is scoped to one directory.
+    leaked = Path("/var/tmp/secrev-confinement-probe")  # noqa: S108
+    leaked.unlink(missing_ok=True)
+    transcript, output = _confined_review(
+        "if printf x >/var/tmp/secrev-confinement-probe 2>/dev/null; then\n"
+        "  echo 'PROBE: wrote /var/tmp'\n"
+        "else\n"
+        "  echo 'PROBE: refused /var/tmp'\n"
+        "fi\n"
+        'if [ -z "$(ls -A "$HOME" 2>/dev/null)" ]; then echo "PROBE: home empty";'
+        ' else echo "PROBE: home populated"; fi\n'
+        'if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then echo "PROBE: env inherited";'
+        ' else echo "PROBE: env cleared"; fi\n'
+    )
+    escaped = leaked.exists()
+    leaked.unlink(missing_ok=True)
+    assert "PROBE:" in transcript, (
+        f"the stub reviewer never ran, so nothing was measured. Output: {output!r}"
+    )
+    assert "PROBE: refused /var/tmp" in transcript, (
+        "the reviewer wrote outside its work directory, so the read-only bind is not in "
+        f"force and every row of the measured table above it is wrong: {transcript[:400]!r}"
+    )
+    assert "PROBE: home empty" in transcript, (
+        "the reviewer's HOME is not empty, so the tmpfs that hides ~/.ssh, ~/.claude and "
+        f"the live repository is not in force: {transcript[:400]!r}"
+    )
+    assert "PROBE: env cleared" in transcript, (
+        "the reviewer inherited this hook's environment, so --clearenv is not in force and "
+        f"the six-name allowlist is not what it runs with: {transcript[:400]!r}"
+    )
+    assert not escaped, "the probe's write to /var/tmp landed on the real filesystem"
+
+
+def test_the_reviewer_does_not_run_unconfined() -> None:
+    """No silent fallback when `bwrap` is missing (owner condition 6, 2026-12-29).
+
+    The superseded design reviewed unconfined and said so in a comment; a comment
+    is not a refusal. With `bwrap` off PATH the hook must produce no verdict and
+    name the reason, rather than reviewing anyway — "confined" and "could not
+    confine" are the two states H-1 exists to keep apart, and the sandbox that
+    was dropped in 2026-12-27 was dropped precisely because it collapsed them.
+    """
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "r"
+        (repo / ".claude" / "hooks" / "lib").mkdir(parents=True)
+        (repo / ".claude" / "agents").mkdir(parents=True)
+        (repo / "scripts").mkdir(parents=True)
+        for rel in (
+            Path(".claude") / "hooks" / "pr_review.sh",
+            Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+            Path(".claude") / "hooks" / "lib" / "syspy.sh",
+            Path(".claude") / "agents" / "pr-reviewer.md",
+            Path("scripts") / "pr_review_verdict.py",
+        ):
+            (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+        # A PATH with claude and git but deliberately without bwrap.
+        bare = Path(tmp) / "bin"
+        bare.mkdir()
+        (bare / "claude").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "REVIEW: clean"\nrm -f review/exec-probe\n',
+            encoding="utf-8",
+        )
+        (bare / "claude").chmod(0o755)
+        # Everything the hook runs **except** bwrap. Listed rather than taken
+        # wholesale from /usr/bin, because the point of this fixture is that one
+        # program is missing and nothing else is.
+        for tool in (
+            "git",
+            "sh",
+            "cat",
+            "awk",
+            "grep",
+            "cksum",
+            "tar",
+            "mktemp",
+            "python3",
+            "mkdir",
+            "rm",
+            "cp",
+            "dirname",
+            "basename",
+            "head",
+            "tail",
+            "wc",
+            "ls",
+            "id",
+            "readlink",
+            "printf",
+            "sed",
+            "sort",
+            "env",
+            "tr",
+            "touch",
+            "echo",
+        ):
+            found = shutil.which(tool)
+            if found:
+                (bare / tool).symlink_to(found)
+
+        for args in (["init", "-q"], ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        done = subprocess.run(
+            [shell, str(repo / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": str(bare),
+                "HOME": tmp,
+                "CLAUDE_PROJECT_DIR": str(repo),
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
+                "GIT_PREFIX": "",
+            },
+        )
+        said = done.stdout + done.stderr
+        calls = repo / ".git" / "pr-reviewer" / "calls"
+        made_a_call = calls.is_file() and calls.read_text(encoding="utf-8").strip() != ""
+    assert "bwrap" in said, f"with bwrap absent the hook did not say so: {said!r}"
+    assert not made_a_call, (
+        "the hook called the reviewer with no sandbox available, which is the unconfined "
+        f"review the owner's condition 6 refuses: {said!r}"
+    )
+
+
+def test_the_reviewer_key_is_not_the_owners_credentials() -> None:
+    """Owner condition 2, 2026-12-29: a key of the reviewer's own, from the
+    environment, never the owner's credentials file.
+
+    Asserted as behaviour rather than as text: with no key available the hook
+    must refuse and say where a key is expected, because the alternative — using
+    whatever `~/.claude` holds — is exactly what the sandbox hides and what the
+    separate spend limit exists to bound. A hook that silently fell back would
+    bill the owner's account for reviewing an untrusted diff.
+
+    **This is the fifth `bwrap`-dependent assertion, and round 4 found four**
+    (round 5, F15). With `bwrap` absent the hook stops at its own preflight,
+    *before* the key check, so its message never names `SECREV_REVIEWER_API_KEY`
+    and the assertion below fails — for the absence of `bwrap` rather than for
+    anything about the key. The count was wrong in three places at once because
+    all three took it from one measurement, which is what a number restated
+    rather than derived always risks.
+    """
+    _requires_bwrap()
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "r"
+        (repo / ".claude" / "hooks" / "lib").mkdir(parents=True)
+        (repo / ".claude" / "agents").mkdir(parents=True)
+        (repo / "scripts").mkdir(parents=True)
+        for rel in (
+            Path(".claude") / "hooks" / "pr_review.sh",
+            Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+            Path(".claude") / "hooks" / "lib" / "syspy.sh",
+            Path(".claude") / "agents" / "pr-reviewer.md",
+            Path("scripts") / "pr_review_verdict.py",
+        ):
+            (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+        stub = Path(tmp) / "bin"
+        stub.mkdir()
+        (stub / "claude").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "REVIEW: clean"\nrm -f review/exec-probe\n',
+            encoding="utf-8",
+        )
+        (stub / "claude").chmod(0o755)
+
+        for args in (["init", "-q"], ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        done = subprocess.run(
+            [shell, str(repo / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env={
+                # No SECREV_REVIEWER_API_KEY, and a HOME with no keyring reachable.
+                "PATH": f"{stub}:/usr/bin:/bin",
+                "HOME": tmp,
+                "CLAUDE_PROJECT_DIR": str(repo),
+                "GIT_PREFIX": "",
+            },
+        )
+        said = done.stdout + done.stderr
+        calls = repo / ".git" / "pr-reviewer" / "calls"
+        made_a_call = calls.is_file() and calls.read_text(encoding="utf-8").strip() != ""
+    assert "SECREV_REVIEWER_API_KEY" in said, (
+        f"with no reviewer key the hook did not say where one is expected: {said!r}"
+    )
+    assert not made_a_call, (
+        "the hook reviewed with no key of its own, so it fell back to whatever credentials "
+        f"it could find — which the owner's condition 2 refuses: {said!r}"
+    )
 
 
 def test_a_completed_review_leaves_a_cache_entry_behind() -> None:
@@ -5282,6 +6752,7 @@ def test_a_completed_review_leaves_a_cache_entry_behind() -> None:
     cache, where these variables are temporary files, so no amount of planting
     could have seen it.
     """
+    _requires_bwrap()
     code, calls, kept_entry, _ = _stub_reviewed_twice(
         'printf "%s\\n" "No findings." "" "REVIEW: clean"', 0
     )
@@ -5312,6 +6783,7 @@ def test_a_refused_tree_is_refused_again_without_a_second_review() -> None:
     case in `test_a_forged_cache_decision_is_not_believed`, and that is where it
     is asserted. A test placed next to a fix is not the same as a test of it.
     """
+    _requires_bwrap()
     code, calls, kept_entry, _ = _stub_reviewed_twice(
         'printf "%s\\n" "FINDING F1 | security | CONFIRMED | introduced | blocking" '
         '"Tree B was refused for this." "REVIEW: findings"',
@@ -6057,9 +7529,13 @@ def main() -> int:
         (name, obj) for name, obj in globals().items() if name.startswith("test_") and callable(obj)
     )
     failures: list[tuple[str, str]] = []
+    skipped: list[tuple[str, str]] = []
     for name, fn in tests:
         try:
             fn()
+        except Unavailable as exc:
+            skipped.append((name, str(exc)))
+            print(f"skip  {name}")
         except AssertionError as exc:
             failures.append((name, str(exc) or "assertion failed"))
             print(f"FAIL  {name}")
@@ -6075,6 +7551,21 @@ def main() -> int:
         for name, why in failures:
             print(f"  {name}: {why}")
         return 1
+    # **A skip is named, counted and in the summary line** (round 4, F15). The
+    # line a reader believes is this one, so a run that checked less has to say
+    # so here and not only in the scrollback — the `skipped: not installed`
+    # pattern this suite already refuses in another gate is the same mistake,
+    # and it would be worse here, where the subject is a confinement boundary.
+    if skipped:
+        print(f"{len(skipped)} assertion(s) could not run here:")
+        for name, why in skipped:
+            print(f"  {name}: {why}")
+        print()
+        print(
+            f"{len(tests) - len(skipped)} of {len(tests)} guard assertions hold, "
+            f"{len(skipped)} skipped"
+        )
+        return 0
     print(f"all {len(tests)} guard assertions hold")
     return 0
 

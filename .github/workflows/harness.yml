@@ -139,6 +139,52 @@ jobs:
           mv gitleaks "$HOME/.local/bin/gitleaks"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The guard assertions that run the pre-commit reviewer need `bwrap`,
+      # which since 2026-12-29 it must run under or produce no verdict at all
+      # (owner condition 6). `bwrap` is Linux-only and nothing here installed
+      # it, so this job would have gone red on both platforms — measured by a
+      # reviewer with only `bwrap` removed from PATH, each one failing. They are
+      # named by their call to `_requires_bwrap` and not counted here: round 4
+      # wrote "four" in three places from one measurement and had missed a
+      # fifth (round 5, F15).
+      #
+      # **It starts, or this step fails.** A `|| true` here, or leaving the
+      # package to be absent and the assertions to skip, is the `skipped: not
+      # installed` collapse the gate itself refuses (H-1): those assertions
+      # are about a confinement boundary, so "could not check" has to be loud.
+      # On macOS they skip **by name and in the summary line**, because there
+      # the platform cannot host the thing being asserted — a different state
+      # from a Linux runner whose package is missing, and `attack.py` keeps the
+      # two apart rather than treating both as absence.
+      - name: bubblewrap (Linux only; the reviewer refuses to run without it)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          # Not `--version`: that answers whether the binary parses its own
+          # flags, and the failure this guards against is a kernel one — this
+          # distribution restricts unprivileged user namespaces for a binary
+          # with no AppArmor profile, which is exactly how Claude's own sandbox
+          # failed here. So the check is a real sandbox doing a real thing.
+          #
+          # `|| out="failed: exit $?"` because of `set -eu` (round 5, F21): a
+          # failing command substitution ends the script at that line, so the
+          # `::error::` below — the only thing that would explain the failure —
+          # could never print in the one case it was written for. The step still
+          # failed, silently, which is the shape of a diagnostic that exists
+          # only on the path it cannot reach.
+          out=$(bwrap --unshare-all --share-net --ro-bind / / --tmpfs /home \
+                      /bin/echo confined 2>&1) || out="failed: exit $?, $out"
+          test "$out" = confined || {
+            echo "::error::bwrap is installed but cannot start a sandbox: $out"
+            echo "::error::On a runner image that restricts unprivileged user"
+            echo "::error::namespaces, bwrap needs its AppArmor profile; check"
+            echo "::error::kernel.apparmor_restrict_unprivileged_userns."
+            exit 2
+          }
+          echo "bwrap: $(bwrap --version), sandbox starts"
+
       - name: harness gate
         run: sh .claude/check.sh
 
