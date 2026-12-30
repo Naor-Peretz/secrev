@@ -23,7 +23,7 @@ every experiment runs against a copy:
   `/run`, `/var/lib` and `/var/snap` are tmpfs, so **the live repository is not
   reachable at all** — it is under `/home`, and so are `~/.ssh`, the keyring and
   the credentials. `/` is bound read-only, the work directory is the one writable
-  path, the environment holds six names, and namespaces are unshared. An earlier
+  path, the environment is an allowlist, and namespaces are unshared. An earlier
   attempt at Claude's *own* sandbox was removed on 2026-12-27 because it could
   not start — every command including `echo ok` died in its seccomp step, and a
   sandbox that blocks `echo` confines nothing while reading exactly like one that
@@ -31,16 +31,27 @@ every experiment runs against a copy:
   namespaces for an unprofiled binary; `bwrap` carries a profile, which is why
   it starts where that did not.
 
-  **Three things are still open, and they are where to look.** The network is
-  up, because the API is reached through it, so the export and the reviewer's
-  own key can be sent out — that is recorded, not a finding to re-report.
-  **Abstract Unix sockets are reachable**, measured: a listener in the abstract
-  namespace outside the sandbox accepted a connection, since `--share-net`
-  shares that namespace and closing it would close the API too. And the hook's
-  before-and-after comparison, now the second layer, is by *name* for files
-  already untracked or ignored, so it would not notice a content change to one
-  of those. Report a way to rely on any of these as a finding; a command the
-  sandbox refuses is a fact about the sandbox and not one about the change.
+  **The network is unshared and one destination is reachable**, since
+  2026-12-30 by owner ruling: `--unshare-net`, with a proxy outside the sandbox
+  admitting `CONNECT api.anthropic.com:443` and nothing else, and a forwarder
+  inside reaching it over a Unix socket. So **reaching any other host is a
+  containment failure and a finding** — not the recorded gap it used to be, and
+  the sentence here said "recorded, not a finding to re-report" for one commit
+  after the ruling landed. Closing the network also closed the abstract Unix
+  sockets, which belong to that namespace and which `--tmpfs` could never touch.
+
+  **Two things are still open, and they are where to look.** Exfiltration
+  *through the API itself* is open by construction, since that is the route the
+  review needs — recorded, not a finding to re-report. **A pathname socket, or
+  any readable file, outside the five masked directories** is reachable:
+  `/srv`, `/opt` and `/mnt` are present inside, measured, because the filesystem
+  is still `--ro-bind / /` with a list of directories covered over. That is an
+  allowlist written as a denylist and it is owner ruling 2, M7's and not M8's.
+  And the hook's before-and-after comparison, now the second layer, is by *name*
+  for files already untracked or ignored, so it would not notice a content
+  change to one of those. Report a way to rely on any of these as a finding; a
+  command the sandbox refuses is a fact about the sandbox and not one about the
+  change.
 - **In a manual review** nothing confines you either. Run each experiment in
   `mktemp -d` or a separate worktree, and never in the live tree.
   bash-guard.sh protects only the protected paths.

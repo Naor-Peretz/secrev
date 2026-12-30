@@ -3808,3 +3808,241 @@ claimed to describe it. Third time in two rounds that this change's record said
 something other than what its code does, and the one kind of error the record
 cannot afford, since the record is what a later reader checks instead of the code.
 
+### Ruling 1 — the network namespace and the proxy
+
+Measured with the final flags, from inside the sandbox through a **script**
+rather than only Bash and Read, and **every refusal paired with a control that
+succeeds** — so a row says the flag did it rather than that the target was
+absent. Fourteen rows, all as required:
+
+* abstract listener: `REACHED` under `--share-net`, `ECONNREFUSED (111)` under
+  `--unshare-net`;
+* egress by address: `OPEN` to both hosts under `--share-net`, `ENETUNREACH
+  (101)` under `--unshare-net`;
+* through the proxy: `api.anthropic.com:443` → `200 Connection established`;
+  `example.com:443` and `api.anthropic.com:80` → `403 Forbidden`, both recorded
+  in the refusal log **with the destination asked for**;
+* the proxy killed while the forwarder is still bound: `ECONNRESET` on every
+  destination, so a dead proxy is no route rather than a direct one;
+* writes to `/var/tmp`, `$HOME` and `/srv`: all refused;
+* `/srv`, `/opt`, `/mnt`: **still present** — this commit's own limit, and
+  ruling 2's subject.
+
+**The real client was measured before the commit depended on it.** `claude -p`
+under these exact flags, network unshared, answered `pong`; the control — the
+same call with the proxy stopped — failed with `API Error: Connection dropped
+(ECONNRESET). Check the proxy set in HTTPS_PROXY`, so the answer came through
+the proxy rather than by another route, and the client names the variable it
+honoured. A client that ignored `HTTPS_PROXY` would have made every review a
+no-verdict, and the whole of this commit would have been built on it.
+
+**The refusal log after that run is empty**, which is ruling 1 §4's own check:
+with the six variables set, the client asked for no destination but the API.
+Nothing had to be added to the allowlist to keep something else working.
+
+**Egress is measured by address and not by name, and the first version proved
+nothing.** It dialled hostnames, and the `--share-net` *control* failed with
+"Temporary failure in name resolution": the probe drops `/run` to a tmpfs
+without the resolv.conf bind the hook carries, so the `--unshare-net` row then
+failed for a DNS reason while reading as a namespace result. The addresses are
+resolved on the host at probe time rather than written down — the lesson from
+the hard-coded `93.184.216.34` two rounds earlier, which is what made this one
+visible.
+
+**Three defects of mine, all found by the harness rather than by reading.**
+
+* The forwarder ran a bare `python3`, which the sandbox's PATH resolves —
+  and that PATH begins with claude's own directory.
+  `test_no_hook_resolves_its_own_interpreter_through_path` caught it. The fix
+  is not simply `$SYSPY`: `syspy_find`'s last candidate is `command -v
+  python3`, which on another machine is a venv under `$HOME`, a path the tmpfs
+  *masks*, so the masked prefixes are tested rather than assumed away.
+* The forwarder's readiness file went in `$HOME`, and one assertion confirms
+  the tmpfs over `/home` is in force by checking `$HOME` is empty. A file *we*
+  put there defeats the check without defeating the property. Moved to `/tmp`,
+  because relaxing the assertion to ignore one name would make it ignore the
+  next.
+* **Sixteen assertions went red at once** because the proxy was untracked and
+  the fixtures build their repository copy from a list of files. Every one
+  reported "the stub never ran" — which is H-1 answering *correctly*: a missing
+  proxy reaches `no_verdict` rather than reviewing with the network open. The
+  failure named the right thing, and that is the second time this exact shape
+  has appeared in these fixtures (the first was `lib/syspy.sh`, F86).
+
+**A readiness file, not a sleep.** The proxy binds, chmods and listens before
+writing it, and the hook waits for the file; the forwarder does the same inside.
+A sleep answers "has time passed", which is a different question and the one
+that reads as working until the machine is loaded.
+
+**Three of the four mutations the new assertion claimed to catch, it did not**,
+and the mutation run is the only reason that is known. Each was derived from the
+fix rather than from the test, round 6's rule, and all three failures are the
+same error — asserting a *string the defeat leaves behind* rather than the state:
+
+* Deleting the line that **starts** the proxy added no failure here. The
+  assertion read `"pr_review_proxy.py" in hook` and `"--allow …" in hook`, and
+  both live on other lines: the HEAD read and the argument survive the
+  invocation. Seventeen fixture tests went red instead, which is detection by
+  the wrong assertion — the one whose message names the proxy stayed green, so
+  a reader would have been sent to the fixtures.
+* Replacing the readiness wait with `sleep 1` added no failure: the assertion
+  tested for the *name* `PROXY_WAIT`, which the loop still contains.
+* Replacing the timeout's `no_verdict` with an `echo` added no failure, because
+  a **second** `no_verdict` — the liveness check — sits inside the same 600
+  characters the assertion searched. A window wide enough to hold the branch is
+  wide enough to hold the next one, so the window was the defect and not its
+  size. The branches are now located by their own conditions.
+
+A fourth mutation could not be applied at all and is recorded rather than
+quietly dropped: it was written against `if verb != "CONNECT"`, and the proxy
+spells that variable `method`. An anchor that does not match measures nothing,
+and the run says so by name instead of counting it as a pass. Spelled correctly
+it then **found nothing asserting the proxy's grammar at all** — admitting `GET`
+and `POST` added zero failures to the whole suite, because the eleven-case probe
+that measured it lives in a scratchpad. That is round 5's finding about the five
+security fixes arriving again, inside the commit that closed the egress gap: a
+control that is not committed is not a control.
+`test_the_proxy_admits_one_destination_and_one_method` is the committed one.
+
+**Writing it took four passes, and every correction came from its own control.**
+
+* Three inputs failed on an *earlier* guard than the one they were for, so three
+  mutations went undetected. `GET http://api.anthropic.com/ HTTP/1.1` is refused
+  by the target grammar whatever the method check says;
+  `api.anthropic.com. :443` has a space, so it was four parts and never reached
+  the trailing-dot test; `user:pw@host:443` has two colons and never reached the
+  host-character test. Each now carries a target that is well-formed in every
+  respect but the one it tests.
+* The log-forgery input put its newline *after* a `\r\n`, which `_requested`
+  strips before sanitising anything — so disabling the sanitiser entirely added
+  no failure, because the forgery never reached it. Only a `\n` inside the first
+  line does.
+* And the assertion **failed against correct code** once: it required
+  `REFUSED fake` to be absent from the sanitised line, when the property is only
+  that no line *break* survives. The newline becomes `?`, the words stay on one
+  line, and nothing can begin a second entry. Demanding their removal asks for
+  escaping the property does not need — the control going red is what said so.
+
+**One mutation stays uncaught and is not a gap.** Disabling the
+`target.count(":") != 1` test changes no outcome: `partition` splits on the
+first colon, so any target with two or more leaves a colon inside `port`, and
+`isdigit()` is false for every string containing one — checked across seven
+spellings. The count is belt to the digit check's brace. It is kept for refusing
+earlier and saying plainly what the shape is, and the proxy now says so, because
+the reverse is **not** true: removing `port.isdigit()` and keeping the count
+would admit `host:anything`.
+
+### Round 1 of the proxy commit — ten findings, four blocking
+
+**F1, CONFIRMED security, and it is the sharpest finding of the branch.**
+`test_the_proxy_admits_one_destination_and_one_method` — written in this same
+commit, after the mutation run found nothing asserting the grammar — **does not
+test the allowlist**. It calls `_target_of` and `_requested` and never `_handle`,
+which is where `target != allow` is decided; the hook assertion beside it matches
+the text `--allow api.anthropic.com:443`. The reviewer replaced the comparison
+with `if target is None:` and dialled whatever was asked for, making an **open
+CONNECT proxy**, and both assertions passed:
+
+```
+allowlist-removed PASS test_the_proxy_admits_one_destination_and_one_method
+allowlist-removed PASS test_the_reviewer_has_no_network_but_the_one_destination_the_proxy_allows
+```
+
+So the commit that says "a control that is not committed is not a control" wrote
+a committed control for the *shape* of a request and left the *policy* — the one
+line that closes egress — covered by nothing, one function away.
+
+`test_the_proxy_refuses_every_destination_but_the_one_allowed` is the answer:
+`_handle` driven over a `socketpair` against two local listeners, asserting a 200
+for the allowed destination **and that it was connected to**, a 403 for another
+port, another spelling of the host and another method, **and that the refused
+upstream was never dialled**. That last is the half a status code cannot show: a
+403 returned after the connection was made reads identically from the client.
+Four mutations, the reviewer's own first, each caught by its own assertion
+against a green control — and the third had to be rewritten, because the first
+version crashed on `target=None` and was caught by the method assertion instead,
+which is the right verdict for the wrong reason.
+
+**F3 and F2, and the second is why the first is more than tidiness.** `/bin/sh`
+here is dash, which runs an `EXIT` trap on a normal exit and **not** on `INT`,
+`TERM` or `HUP`. The reviewer measured the proxy left alive and `$PRIV` left on
+disk for every signal, against a normal-exit control that cleaned up:
+
+```
+None hook-only  rc 0   proxy alive: b''                    dir left: False
+2    hook-only  rc -2  proxy alive: b'python3 … serve …'   dir left: True
+15   hook-only  rc -15 proxy alive: b'python3 … serve …'   dir left: True
+1    hook-only  rc -1  proxy alive: b'python3 … serve …'   dir left: True
+```
+
+Ctrl-C during a slow commit is ordinary use, and each interruption leaked one
+listening host-side proxy — a non-interactive shell starts `&` children with
+`SIGINT` ignored, so the terminal's Ctrl-C never reached it, and
+`--die-with-parent` covers `bwrap` alone. **And `$PRIV` holds the API key**:
+`bwrap.args` carries it as a `--setenv` argument, and the comment beside it has
+said since the key moved there that the file "is removed on exit" — true of an
+exit and false of a signal. `trap 'exit 130' INT` and its two neighbours fix
+both, and they are set where `$WORK` and `$PRIV` are **created** rather than
+beside the proxy, where they were first written: anywhere later leaves a window.
+
+**F4, the stale claims, and the one that matters is the reviewer's own prompt.**
+`.claude/agents/pr-reviewer.md` still told the reviewer that the network is up
+and that abstract sockets are reachable, and that exfiltration is "recorded, not
+a finding to re-report" — so a reviewer who *found egress working* after this
+commit was instructed not to report what would then be a containment failure.
+Four more places said the same: the hook's table row ("6 names"), two of its
+comment blocks, and `CLAUDE.md`. Re-measuring the environment row rather than
+counting it found a second defect in it: fourteen names, not thirteen, because
+`PWD` is set by the shell — **"the allowlist exactly" had never been true**, at
+six names either.
+
+**F5, and it is the boundary the standing instruction draws.** The new text wrote
+the filesystem half "Still open and now M8's alone", while item 33 four hundred
+lines below records the owner ruling it contradicts: "both are ruled to be closed
+in M7 rather than M8". A ledger reassigning an owner ruling, in the ledger whose
+job is to be what stands when a commit slips — and as written it would have let
+M7 close with ruling 2 undone.
+
+**F6 through F10, each confirmed, each a note.** A missing proxy file never
+reached `no_verdict`: `set -e` ended the hook at the failing `cat`, so it failed
+*closed* with exit 1 — which in this protocol means blocking findings — and the
+explanation never printed, while the log and four fixture comments stated the
+`no_verdict` behaviour as fact. The interpreter fallback tested five fixed
+prefixes rather than `$MASKED`, so a home at `/data/dev` passed the test and was
+then hidden inside: the F19/F23 shape a third time, a claim about the mechanism
+written as a list of this machine's paths. The proxy dropped bytes arriving in
+the same segment as the CONNECT head, so a client sending its TLS hello early
+would hang and "spliced byte for byte" was false in that case. The CI preflight
+still tested `--share-net`, so it could pass while every sandbox launch in the
+harness tests failed — a preflight testing flags the thing it gates no longer
+uses. And nothing asserted that the client is *pointed* at the proxy: deleting
+`--setenv HTTPS_PROXY` left both new tests green, which by this change's own
+account makes every review a no-verdict.
+
+The filtered list is worth keeping for one entry: the reviewer declined to report
+that `--unshare-net` is redundant beside `--unshare-all`, as "harmless and
+explicit". That is right, and the args table now says so, because a reader who
+notices the redundancy and removes it has removed the line that makes a later
+`--share-net` read as a reversal.
+
+**Each of F6, F7 and F8 was then verified against the shipped text with a
+control, and the probe measured the wrong thing three times before it measured
+the right one** — the same defect as the code it was checking, in the checker.
+
+* F6's control is the block **without** `|| true`: it exits 1 at the `cat` and
+  never reaches `no_verdict`, where the fixed block prints the explanation and
+  exits 0. Without that control, "the message appeared" would not have shown
+  that the fix is what carried it there.
+* F7's first control used `/usr/local/bin/python3`, which does not exist on this
+  machine, so `[ -x "$SANDBOX_PY" ]` fired `no_verdict` and the control measured
+  **executability**. The second landed in `/tmp` via `tempfile.mkdtemp()` — one
+  of the five fixed prefixes — so the fallback fired correctly and read as a
+  failure. `/var/tmp` is outside all five. A probe written as "somewhere
+  temporary" is the same mistake as a mask written as "the five directories on
+  this machine", which is what F7 was about.
+* F8 sends the head and `EARLY-BYTES` in **one** `sendall`, which is what a
+  client doing an early TLS hello does; the upstream now receives them.
+
+So three fixes are verified and the verification is the part that needed three
+attempts.
+

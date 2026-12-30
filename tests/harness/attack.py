@@ -22,15 +22,18 @@ never a shell string. The strings below that look like violations -- `eval(`,
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib._bootstrap_external
 import importlib.util
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -3576,6 +3579,324 @@ def test_the_execution_probe_is_spelled_the_same_in_the_hook_and_the_prompt() ->
     )
 
 
+def test_the_reviewer_has_no_network_but_the_one_destination_the_proxy_allows() -> None:
+    """Owner ruling 1, 2026-12-30: `--unshare-net`, plus a proxy admitting the API.
+
+    Four properties, because the pair is what works and either half alone is
+    worse than the state it replaced. `--unshare-net` without the proxy is a
+    no-verdict on every review; the proxy without `--unshare-net` leaves every
+    abstract listener on the machine reachable, which is round 4's F13 escape.
+
+    **Asserted on `_shell_code`, with the comments stripped.** This file's own
+    measured defect (M7 item 25, F16) was an assertion that read a hook raw and
+    so passed on a header comment after the call it checked had been deleted.
+    The comment above the flag here names `--share-net` in the sentence saying it
+    was removed, so a raw read would match the very string a revert restores.
+
+    **Failure of the proxy is a no-verdict and never a fallback**, the ruling's
+    condition 6 and the rule `bwrap` itself already follows: "I could not confine
+    it" and "I confined it" are the two states H-1 exists to keep apart, so a
+    missing proxy must not quietly become an unconfined review.
+    """
+    hook = _shell_code(HOOKS / "pr_review.sh")
+
+    assert "--unshare-net" in hook, (
+        "pr_review.sh no longer unshares the network namespace, so every abstract "
+        "socket on this machine is reachable from the reviewer again (round 4, F13)"
+    )
+    assert "--share-net" not in hook, (
+        "pr_review.sh shares the network namespace again; --unshare-net and "
+        "--share-net together are bwrap's last-wins, so one line reverts the ruling"
+    )
+    # **The `serve` invocation, not the filename.** The first version asserted
+    # that `pr_review_proxy.py` and the allowlist string appear, and deleting the
+    # line that *starts* the proxy left both behind — the HEAD read and the
+    # `--allow` argument are on other lines — so the mutation added no failure
+    # here. Seventeen fixture tests went red instead, which is detection by the
+    # wrong assertion: the one whose message names the proxy stayed green. This
+    # is M7 item 7's lesson again, asserted inside the assertion it is about.
+    assert '"$PROXY_PY" serve' in hook, (
+        "pr_review.sh no longer starts the egress proxy, so --unshare-net leaves "
+        "the reviewer no route at all and every review is a no-verdict"
+    )
+    assert "--allow api.anthropic.com:443" in hook, (
+        "the egress proxy's allowlist is not the API alone, so the reviewer can "
+        "reach a destination the ruling admits nothing to"
+    )
+
+    # **And the client must be pointed at it** (F10). Deleting the `--setenv
+    # HTTPS_PROXY` line left both new tests green: the proxy would have been
+    # running, policing a route nothing used, and by this change's own account
+    # every review would then be a no-verdict. A proxy nobody is sent through is
+    # not a control, and it is also not a failure anything here would name.
+    assert '--setenv HTTPS_PROXY "http://127.0.0.1:$PROXY_PORT"' in hook, (
+        "the reviewer is no longer pointed at the egress proxy, so with the "
+        "network unshared it reaches nothing and every review is a no-verdict"
+    )
+    assert "--setenv CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1" in hook, (
+        "the traffic-disabling variables are gone; every other destination is "
+        "then asked for and refused, which is a refusal log full of noise and a "
+        "standing argument for widening the allowlist"
+    )
+
+    # The proxy must be read from HEAD, like the prompt and the verdict module:
+    # otherwise the commit that widens the allowlist is judged under its own
+    # widened allowlist.
+    assert 'git_ro show "HEAD:.claude/hooks/pr_review_proxy.py"' in hook, (
+        "pr_review.sh reads the egress proxy from the tree rather than from HEAD, "
+        "so a commit widening the allowlist would be reviewed under it"
+    )
+
+    # And a proxy that does not come up must reach `no_verdict`.
+    #
+    # **Two measured defects in the first version of these two lines.** It
+    # checked `"PROXY_READY" in hook` and then `"no_verdict" in
+    # hook.split("PROXY_WAIT", 1)[-1][:600]`, and **both mutations were
+    # missed**: replacing the wait with `sleep 1` left the name `PROXY_WAIT`
+    # behind in the loop, and replacing the timeout's `no_verdict` with an `echo`
+    # left a *second* `no_verdict` — the `kill -0` check — inside the same 600
+    # characters. A window wide enough to hold the branch is wide enough to hold
+    # the next branch, so the window is the defect and not its size.
+    assert 'while [ ! -f "$PROXY_READY" ]' in hook, (
+        "pr_review.sh no longer waits on the proxy's readiness file; a sleep "
+        "answers whether time passed, not whether the socket can be connected to, "
+        "so the reviewer races its own forwarder and an API failure reads as a "
+        "finding about the change"
+    )
+    # The timeout branch, by its own condition rather than by a window: from the
+    # `-gt` test to the `fi` that closes it.
+    timeout_branch = hook.split('if [ "$PROXY_WAIT" -gt', 1)[-1].split("fi", 1)[0]
+    assert "no_verdict" in timeout_branch, (
+        "pr_review.sh waits for the egress proxy but does not route a proxy that "
+        "never came up to no_verdict; reviewing with the network open instead "
+        "would be the silent fallback the ruling refuses (H-1)"
+    )
+    # And the same for a proxy that signalled ready and then died.
+    liveness = hook.split('kill -0 "$PROXY_PID"', 1)[-1].split("}", 1)[0]
+    assert "no_verdict" in liveness, (
+        "pr_review.sh checks the proxy is alive but does not route a dead one to "
+        "no_verdict, so a proxy that exits after signalling ready leaves the "
+        "review running against a route nothing is policing"
+    )
+
+
+def test_the_proxy_admits_one_destination_and_one_method() -> None:
+    """The proxy's own grammar, exercised rather than read.
+
+    **This exists because a mutation found nothing asserting it.** Loosening
+    `method != "CONNECT"` to admit `GET` and `POST` added **zero** failures to
+    the whole suite: the eleven-case probe that measured the grammar lives in a
+    scratchpad, so reverting the check left everything green. That is round 5's
+    finding about the five security fixes arriving again — a control that is not
+    committed is not a control — and the gap was in the commit that closed the
+    egress gap.
+
+    The grammar is strict on purpose. A CONNECT whose target is malformed —
+    userinfo, a trailing dot, two colons, no port — must be refused *and*
+    recorded with what it asked for, because the refusal log is the only
+    artefact saying what the reviewer tried to reach.
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy", HOOKS / "pr_review_proxy.py")
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+
+    def head(line: str) -> bytes:
+        return f"{line}\r\nHost: x\r\n\r\n".encode()
+
+    assert proxy._target_of(head("CONNECT api.anthropic.com:443 HTTP/1.1")) == (
+        "api.anthropic.com:443"
+    ), "the proxy no longer recognises a well-formed CONNECT to the API"
+
+    # **Each line fails for the reason it is here to test**, which three of these
+    # did not in the first version — measured, not noticed. `GET
+    # http://api.anthropic.com/ HTTP/1.1` is refused by the *target* grammar
+    # whatever the method check says, so admitting GET and POST added no failure:
+    # the method cases now carry a target that is already well-formed, leaving
+    # the method as the only thing that can refuse them.
+    for line in (
+        "GET api.anthropic.com:443 HTTP/1.1",
+        "POST api.anthropic.com:443 HTTP/1.1",
+        "OPTIONS api.anthropic.com:443 HTTP/1.1",
+        "CONNECT api.anthropic.com:443",  # no version
+        "CONNECT api.anthropic.com:443 HTTP/2.0",  # a version this does not speak
+        # **Each of the next three was measured failing on an earlier guard than
+        # the one it is here for.** `api.anthropic.com. :443` has a space, so it
+        # was four parts and never reached the trailing-dot test;
+        # `user:pw@host:443` has two colons, so it never reached the host
+        # character test. The spellings below reach the guard they name.
+        "CONNECT api.anthropic.com.:443 HTTP/1.1",  # trailing dot
+        "CONNECT user@api.anthropic.com:443 HTTP/1.1",  # userinfo
+        "CONNECT api..anthropic.com:443 HTTP/1.1",  # empty label
+        "CONNECT api.anthropic.com:443:443 HTTP/1.1",
+        "CONNECT api.anthropic.com HTTP/1.1",  # no port
+        "CONNECT api.anthropic.com:443x HTTP/1.1",  # port is not a number
+        "CONNECT [::1]:443 HTTP/1.1",  # brackets
+    ):
+        assert proxy._target_of(head(line)) is None, (
+            f"the proxy reads {line!r} as a destination; only a well-formed "
+            "CONNECT host:port may be one, because every other shape reaches the "
+            "allowlist test as something the allowlist was not written against"
+        )
+
+    # And the request line reaches the log, sanitised: a destination nobody can
+    # read is a refusal nobody can check (ruling 1 §4).
+    assert "api.anthropic.com:80" in proxy._requested(
+        head("CONNECT api.anthropic.com:80 HTTP/1.1")
+    ), (
+        "the proxy no longer records what a refused request asked for, so the "
+        "refusal log cannot answer which destinations the reviewer tried"
+    )
+    # **A bare newline, inside the first line.** The first version put the
+    # forgery after a `\r\n`, which `_requested` strips before sanitising
+    # anything, so disabling the sanitiser entirely added no failure — the
+    # forgery never reached it. Only a `\n` the line itself contains does.
+    forged = proxy._requested(b"CONNECT a.b:1 HTTP/1.1\nREFUSED fake\r\n\r\n")
+    assert "\n" not in forged and "\r" not in forged, (
+        "a request line can carry a line break into the refusal log, so the one "
+        "artefact naming refused destinations can be given a second entry by the "
+        "peer it is recording"
+    )
+    # **The text may survive; only the break may not.** The first version also
+    # required `REFUSED fake` to be absent, and the real code failed it — the
+    # newline becomes `?`, so the words remain on one line and cannot begin an
+    # entry. Demanding their removal would have been an assertion asking for
+    # escaping that the property does not need, failing against correct code.
+    assert "?REFUSED fake" in forged, (
+        "the line break is no longer replaced in place; a request line that is "
+        "truncated at the break instead would hide what the peer asked for"
+    )
+    assert len(proxy._requested(b"CONNECT " + b"a" * 4000 + b":1 HTTP/1.1\r\n\r\n")) <= 256, (
+        "a request line is no longer capped, so one peer can make the refusal "
+        "log unreadable by filling it"
+    )
+
+
+def _load_proxy() -> object:
+    """The egress proxy as a module, loaded from the hooks directory under test."""
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_h", HOOKS / "pr_review_proxy.py")
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    return proxy
+
+
+def _one_shot_listener() -> tuple[int, list[bool], socket.socket]:
+    """A loopback listener that records whether it was ever connected to.
+
+    The list is the whole point: a 403 returned *after* the upstream was dialled
+    reads identically from the client, so the status code cannot answer whether
+    the refusal happened before or after the connection.
+    """
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    srv.settimeout(5.0)
+    seen: list[bool] = []
+
+    def serve() -> None:
+        try:
+            sock, _ = srv.accept()
+        except OSError:
+            return
+        with sock:
+            seen.append(True)
+            with contextlib.suppress(OSError):
+                sock.sendall(b"UPSTREAM")
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv.getsockname()[1], seen, srv
+
+
+def _ask_proxy(proxy: object, allow: str, target: str, method: str = "CONNECT") -> bytes:
+    """Drive `_handle` over a socketpair and return what it answered."""
+    here, there = socket.socketpair()
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            proxy._handle(there, allow, None)  # type: ignore[attr-defined]
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    here.settimeout(6.0)
+    here.sendall(f"{method} {target} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    try:
+        reply = here.recv(200)
+    except OSError:
+        reply = b"(no reply)"
+    here.close()
+    done.wait(6.0)
+    return reply
+
+
+def test_the_proxy_refuses_every_destination_but_the_one_allowed() -> None:
+    """`_handle`, driven over real sockets — the one line that closes egress.
+
+    **This exists because the reviewer made the proxy an open CONNECT proxy and
+    every assertion stayed green** (F1, CONFIRMED security). The grammar test
+    beside this one calls `_target_of` and `_requested` and never `_handle`,
+    which is where `target != allow` is decided; the hook test matches the text
+    `--allow api.anthropic.com:443`. Replacing the comparison with `if target is
+    None:` and dialling whatever was asked for passed both, so the committed
+    controls covered the shape of a request and not the policy.
+
+    That happened in the commit whose own record says "a control that is not
+    committed is not a control", one function away from where it was written.
+
+    Driven against local listeners rather than the API: the question is which
+    destination `_handle` connects to, and a loopback peer answers it without
+    leaving the machine. An **upstream that must not be reached** is the half a
+    status code cannot show — a 403 with a connection already made would read
+    identically.
+    """
+    proxy = _load_proxy()
+    allowed_port, allowed_hits, allowed_srv = _one_shot_listener()
+    other_port, other_hits, other_srv = _one_shot_listener()
+    allow = f"127.0.0.1:{allowed_port}"
+
+    def ask(target: str, method: str = "CONNECT") -> bytes:
+        return _ask_proxy(proxy, allow, target, method)
+
+    try:
+        # The control: the allowed destination is reached and tunnelled.
+        reply = ask(allow)
+        assert reply.startswith(b"HTTP/1.1 200"), (
+            f"the allowed destination was refused ({reply!r}); with this broken the "
+            "refusals below prove nothing, because a proxy that reaches nothing "
+            "refuses everything"
+        )
+        assert allowed_hits, "the allowed destination returned 200 without being connected to"
+
+        # And the policy: another port on the same host, and another method.
+        for target, why in (
+            (f"127.0.0.1:{other_port}", "another port on the same host"),
+            (f"localhost:{allowed_port}", "another spelling of the same host"),
+        ):
+            reply = ask(target)
+            assert reply.startswith(b"HTTP/1.1 403"), (
+                f"{why} was not refused ({reply!r}); the allowlist compares one "
+                "exact host:port, and anything it does not equal is a destination "
+                "the ruling admits nothing to"
+            )
+        reply = ask(allow, method="GET")
+        assert reply.startswith(b"HTTP/1.1 403"), (
+            f"a GET to the allowed destination was not refused ({reply!r}); only a "
+            "tunnel request may be forwarded"
+        )
+
+        # **The half a status code cannot show.** A 403 returned after the
+        # connection was already made would look the same from the client.
+        assert not other_hits, (
+            "the proxy connected to a destination it then refused, so the refusal "
+            "is a message rather than a control"
+        )
+    finally:
+        allowed_srv.close()
+        other_srv.close()
+
+
 def test_session_start_reports_the_marker_and_says_when_the_brief_is_absent() -> None:
     """M1 is closed, so the marker reads M2 and there is no `BRIEF_M2.md` yet.
 
@@ -5110,6 +5431,12 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
             # than falling back — and is why the failure named the right thing.
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -5285,6 +5612,12 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
             Path(".claude") / "hooks" / "lib" / "git_safe.sh",
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -5402,6 +5735,7 @@ def _copy_hook_files(into: Path) -> None:
         Path(".claude") / "hooks" / "lib" / "git_safe.sh",
         Path(".claude") / "hooks" / "lib" / "syspy.sh",
         Path(".claude") / "agents" / "pr-reviewer.md",
+        Path(".claude") / "hooks" / "pr_review_proxy.py",
         Path("scripts") / "pr_review_verdict.py",
     ):
         (into / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -6569,6 +6903,12 @@ def test_the_reviewer_does_not_run_unconfined() -> None:
             Path(".claude") / "hooks" / "lib" / "git_safe.sh",
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -6685,6 +7025,12 @@ def test_the_reviewer_key_is_not_the_owners_credentials() -> None:
             Path(".claude") / "hooks" / "lib" / "git_safe.sh",
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -7118,6 +7464,7 @@ def _planted_cache_run(
         ".claude/hooks/pr_review.sh",
         ".claude/hooks/lib/git_safe.sh",
         ".claude/hooks/lib/syspy.sh",
+        ".claude/hooks/pr_review_proxy.py",
         "scripts/pr_review_verdict.py",
     )
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}

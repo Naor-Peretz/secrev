@@ -762,14 +762,25 @@ blocks on**: `.claude/hooks/pr_review.sh` runs it over an export of the staged t
 commit. **It is confined by `bwrap`** (owner decision, 2026-12-29, six conditions), and the
 confinement is measured rather than described — the table is in `pr_review.sh`. `/home`, `/tmp`,
 `/run`, `/var/lib` and `/var/snap` are tmpfs, `/` is bound read-only, the work directory is the one
-writable path, the environment holds six names, and the key is a separate one with its own spend cap
+writable path, the environment is an allowlist of thirteen names (the measured fourteenth is `PWD`,
+which the shell sets — "the allowlist exactly" was the row's wording and was never quite true), and
+the key is a separate one with its own spend cap
 passed through `bwrap --args` on a file descriptor rather than on a command line that
 `/proc/<pid>/cmdline` makes world-readable. **The row nobody asked for is the one that matters
 most**: the repository is under `/home`, so the tmpfs hides it whole — index, `.git/`, an untracked
-`.env`. Three things stay open and are recorded: the network is up, because the API is reached
-through it, so the export and the key can be sent out (item 33); **abstract Unix sockets are
-reachable**, measured, because `--share-net` shares that namespace; and the before-and-after
-comparison below is by name, not content.
+`.env`.
+
+**The network is unshared and one destination is reachable** (owner ruling 1, 2026-12-30):
+`--unshare-net`, a stdlib proxy outside the sandbox admitting `CONNECT api.anthropic.com:443` and
+nothing else — every other destination gets 403 and is recorded with the destination asked for — and
+a forwarder inside reaching it over a Unix socket, since a read-only bind does not stop `connect()`.
+No fallback: a proxy that does not start is a no-verdict, never `--share-net`. That closed the
+**abstract** Unix sockets with it, which belong to the network namespace and which `--tmpfs` could
+never touch, and this file said for one commit after the ruling that they were reachable. Two things
+stay open and are recorded: exfiltration **through the API itself**, the route the review needs
+(item 33, M8's); and the **filesystem**, where `--ro-bind / /` plus five masked directories is a
+denylist — `/srv`, `/opt` and `/mnt` measured present inside — which is owner ruling 2 and is M7's.
+The before-and-after comparison below is by name, not content.
 
 **Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
 start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`

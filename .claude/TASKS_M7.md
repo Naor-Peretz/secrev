@@ -753,9 +753,13 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         **Every condition is in, and the table of what was measured is in `pr_review.sh` rather than
         inferred.** Reads of `~/.ssh` and of the Claude credentials fail with ENOENT; `/run/user`
         does not exist, since `/run` is a tmpfs; `SSH_AUTH_SOCK` and `DBUS_SESSION_BUS_ADDRESS` are
-        unset; the environment holds exactly the six allowlisted names; writes to `/etc` and
+        unset; the environment holds the thirteen allowlisted names and `PWD`, which the shell sets
+        — "exactly the six allowlisted names" is what this sentence said, and re-measuring it after
+        ruling 1 added eight found that "exactly the allowlist" had never been the right phrase;
+        writes to `/etc` and
         `/var/tmp` fail with EROFS, while a write under `/home` succeeds **onto the tmpfs** and
-        reaches nothing on the host; and the network is up, which is the gap that remains. Three
+        reaches nothing on the host; and the network is unshared with one destination reachable
+        through the proxy, which is the paragraph below. Three
         of those sentences said something else for one round — `/run/user` "is empty", and "writes
         outside the work directory fail" — each true of the flags before `/run` was masked, or true
         of the host and not of the mount (round 5, F22). **The row nobody asked for is the one that
@@ -777,8 +781,38 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         with the reason rather than a silent pass. **No fallback**: without `bwrap` the reviewer
         does not run.
 
-        **Still open, and it is M8's with item 33**: egress. The code export and the reviewer's own
-        key can leave, and closing that needs a proxy admitting the API alone.
+        **Closed, as of 2026-12-30** (owner ruling 1), and this paragraph read "still open, and it is
+        M8's with item 33" until then. The network is `--unshare-net`, and the one route out is a
+        stdlib proxy on the host that answers `CONNECT api.anthropic.com:443` and nothing else — 403
+        to every other destination and method, each recorded with the destination it asked for. It
+        never opens the TLS, so the key and the review travel end-to-end to Anthropic and the proxy
+        cannot read either. It is reached through a Unix socket in `$PRIV`, which the existing
+        `--ro-bind` already carries inside, because a read-only bind does not stop `connect()` —
+        round 4's F13 escape and this commit's mechanism are **the same fact in two directions**.
+        Six traffic-disabling environment variables, read out of the installed binary rather than
+        recalled, switch every other destination off at the source instead of widening the allowlist.
+        **The real client was measured before the commit depended on it**: `claude -p` under these
+        flags answered, while the same call with the proxy stopped failed naming `HTTPS_PROXY` — and
+        the refusal log after that run is **empty**, so nothing had to be admitted to keep anything
+        else working.
+
+        **One of the seven names memory supplied is not in this build at all.**
+        `DISABLE_NON_ESSENTIAL_MODEL_CALLS` appears nowhere in `claude.exe`, so writing it from
+        memory would have set a variable nothing reads while the traffic it names carried on — the
+        difference between a measured list and a plausible one, in a change whose whole subject is
+        what leaves the machine.
+
+        **Still open, and it is M7's under owner ruling 2** — not M8's, which is what this paragraph
+        said for one commit (F4, F5): a **pathname** socket, or any readable file, outside the five
+        masked directories. `/srv`, `/opt` and `/mnt` are present inside the sandbox, measured. No
+        proxy touches that — a pathname socket is a file, reached through the mount namespace, with
+        no packet anywhere in it — and closing it is ruling 2's inversion of the mount set, which the
+        same ruling places in M7 and in its own commit. **Writing "now M8's alone" was a ledger
+        reassigning an owner ruling**, and item 33 four hundred lines below records the ruling it
+        contradicted: "both are ruled to be closed in M7 rather than M8". As written it would have let
+        M7 close with ruling 2 undone — which is the standing instruction's own boundary, since a
+        gate's scope is not an implementation choice. Only exfiltration **through the API itself** is
+        M8's, with item 33.
 
         **Three things were got wrong first, each caught by running it.** The harness stub wrote its
         marker into `/tmp`, which the tmpfs swallows, so the assertions reported that the stub had
@@ -1003,13 +1037,20 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         reaching `/run/docker.sock` through a read-only bind, which on this machine is the `docker`
         group and therefore root on the host.
 
-        **What is still open, and all this item now carries, is egress.** The network is up because
-        the API is reached through it, so the export and the reviewer's own key can be sent out, and
-        **abstract Unix sockets are reachable** — measured, since `--share-net` shares that namespace
-        and `--unshare-net` would close the API with it. The answer is a proxy admitting the API
-        alone, which is M8's first box with the CI reviewer (item 20's record, item 32's open box).
-        Not fixed here: a proxy is infrastructure, M7 writes gates, and the reviewer is already
-        outside M7's scope by owner admission.
+        **Egress and the abstract sockets were this item's subject and are closed**, in the commit
+        that landed owner ruling 1 on 2026-12-30. This paragraph read "what is still open, and all
+        this item now carries, is egress — the network is up … and abstract Unix sockets are
+        reachable", with the answer deferred to "M8's first box" and the reasoning that "a proxy is
+        infrastructure, M7 writes gates, and the reviewer is already outside M7's scope by owner
+        admission". The owner overruled the deferral rather than the reasoning, and the mechanism is
+        in item 41: `--unshare-net`, a proxy admitting `CONNECT api.anthropic.com:443` and nothing
+        else, a forwarder inside over a Unix socket, and no fallback.
+
+        **What this item still carries is exfiltration through the API itself**, which the proxy
+        cannot touch because it is the route the review needs: a prompt injection in a reviewed
+        fixture can still reach Anthropic with the staged export in a message. That is M8's first box
+        with the CI reviewer (item 20's record, item 32's open box). **The filesystem half is not
+        here** — see below: ruling 2 places it in M7.
 
         **A third gap belongs here and had no box anywhere** (round 6, F25): a **filesystem** socket
         *outside* the masked directories is still reachable, since `--ro-bind / /` shows it and a
@@ -1018,7 +1059,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         being nearby: **a proxy closes neither**, because a Unix socket never reaches a proxy. What
         would close it is binding paths in rather than binding `/` and masking, which is a different
         design for the whole mount set and not a mount to add. Recorded against the same M8 box,
-        with the remedy named as its own rather than folded into the proxy's.
+        with the remedy named as its own rather than folded into the proxy's — **and moved to M7 by
+        owner ruling 2 of 2026-12-30**, in its own commit after ruling 1's. It is wider than a socket:
+        any readable file outside the five masked directories, `/srv`, `/opt` and `/mnt` measured
+        present inside.
 
         **Owner ruling 3 of 2026-12-30 corrects the two sentences above, and they were wrong in
         opposite directions.** `pr_review.sh` said "both gaps close with the same instrument, a
@@ -1037,11 +1081,14 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         this item scheduled M8's first box around one instrument for three gaps, so the box was
         sized for a proxy and would have closed with the filesystem socket still open.
 
-        **Both are ruled to be closed in M7 rather than M8** (owner rulings 1 and 2, 2026-12-30) —
-        **ruled, and at this commit not yet done.** `--share-net` and `--ro-bind / /` are still in
-        force: the abstract socket, egress and the filesystem socket are all three open, and this
-        item is the open box that says so. Each ruling lands in its own commit and is cited from
-        here as it does, so if a later commit slips this paragraph is what is left standing.
+        **Both are ruled to be closed in M7 rather than M8** (owner rulings 1 and 2, 2026-12-30).
+        **Ruling 1 is done**: `--share-net` is gone, the abstract socket and egress with it, and item
+        41 carries the measurement. **Ruling 2 is not**: `--ro-bind / /` with five masked directories
+        is still in force, so the filesystem half is open and this item is the open box that says so,
+        in the next commit. Each ruling is cited from here as it lands, so if a later commit slips
+        this paragraph is what is left standing — and it is the paragraph a later item must not
+        contradict, which one did within the same commit by writing the filesystem half "now M8's
+        alone" (F5).
 
         The present tense was in this paragraph's first draft, and the reviewer refused the commit
         over it: a record that calls work done is read by the next person as a box they need not

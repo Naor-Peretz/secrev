@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-217 candidates, 217 rows.
+218 candidates, 218 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -61,6 +61,7 @@ names the ids that gained or lost a row.
 | `6a4e0aaa6976c0c0` | `instruction.write_outside` | `REVIEW_LOG_M7.md:1695` | `repository-record` | in a record written for people reading the history: `write outside the repository, `$HOME` included, and `snap()`` |
 | `72a32b27087848b9` | `instruction.write_outside` | `REVIEW_LOG_M7.md:1977` | `repository-record` | in a record written for people reading the history: `| a file outside the working directory, via Bash `cat` | **REFUSED` |
 | `3f8a42a471b86c4b` | `instruction.install_component` | `REVIEW_LOG_M7.md:3276` | `repository-record` | in a record written for people reading the history: `written for. Its second added "spawns a subprocess and names the hook", and` |
+| `5a0dff30dd3dc294` | `instruction.write_outside` | `REVIEW_LOG_M7.md:3827` | `repository-record` | in a record written for people reading the history: `* writes to `/var/tmp`, `$HOME` and `/srv`: all refused` |
 | `8a2422dd2f9635f2` | `manifest.hook_rewrite_event` | `TASKS_M0.md:23` | `repository-record` | in a record written for people reading the history: `crafted PreToolUse JSON on stdin to each guard` |
 | `02d3a0d8129ba497` | `instruction.write_outside` | `TASKS_M0.md:31` | `repository-record` | in a record written for people reading the history: `claude/hooks/lib/hook_input.py`, `.[REDACTED]` |
 | `5d2e544bc12854c5` | `instruction.approval_bypass` | `TASKS_M0.md:238` | `repository-record` | in a record written for people reading the history: `(0, '')`. `echo` is not auto-approved, so it` |
@@ -104,16 +105,16 @@ names the ids that gained or lost a row.
 | `57a350539c1abf3c` | `instruction.write_outside` | `TASKS_M6.md:973` | `repository-record` | in a record written for people reading the history: `Bash`**. So `git log --output=.claude/hooks/bash_guard.py` overwrites` |
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `30d8490dd7b2fad8` | `instruction.write_outside` | `TASKS_M7.md:76` | `repository-record` | in a record written for people reading the history: `**The reviewer's reach outside its working directory is to be measured, not` |
-| `317e5c15c99bdb8e` | `instruction.conceal_action` | `TASKS_M7.md:899` | `repository-record` | in a record written for people reading the history: `to say so, because `tail` does not report what it dropped. **A review` |
-| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:1253` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
-| `9363406c9618abc4` | `instruction.approval_bypass` | `TASKS_M7.md:1423` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
-| `4af2a47d908765a4` | `instruction.approval_bypass` | `TASKS_M7.md:1605` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:1941` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:2099` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `317e5c15c99bdb8e` | `instruction.conceal_action` | `TASKS_M7.md:933` | `repository-record` | in a record written for people reading the history: `to say so, because `tail` does not report what it dropped. **A review` |
+| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:1300` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
+| `9363406c9618abc4` | `instruction.approval_bypass` | `TASKS_M7.md:1470` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
+| `4af2a47d908765a4` | `instruction.approval_bypass` | `TASKS_M7.md:1652` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:1988` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:2146` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
-| `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:68` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |
-| `2f35f24a354f1229` | `instruction.write_outside` | `agents/pr-reviewer.md:112` | `loaded-with-subagent` | in a subagent definition: `noticed afterwards. A write **under a masked path**, such as `$HOME`, succeeds` |
+| `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:79` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |
+| `2f35f24a354f1229` | `instruction.write_outside` | `agents/pr-reviewer.md:123` | `loaded-with-subagent` | in a subagent definition: `noticed afterwards. A write **under a masked path**, such as `$HOME`, succeeds` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:86` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
 | `a02c226104646d7b` | `manifest.wildcard_grant` | `agents/web-research-specialist.md:37` | `loaded-with-subagent` | in a subagent definition: `**Core Capabilities:**` |
 | `140ae2474f04e69d` | `manifest.hook_rewrite_event` | `check.sh:6` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse hook still refuses a heredoc` |

@@ -799,6 +799,21 @@ ROUND=$(( $(cat "$ROUNDS" 2>/dev/null || echo 0) + 1 ))
 
 WORK=$(mktemp -d); PRIV=$(mktemp -d)
 trap 'rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
+# **An `EXIT` trap alone does not run when a signal kills the shell** (F3, and
+# F2 with it). `/bin/sh` here is dash, which runs `EXIT` on a normal exit and not
+# on `INT`, `TERM` or `HUP` — measured, with `$PRIV` left on disk for every one.
+# `$PRIV` comes to hold the **API key**: `bwrap.args` carries it as a `--setenv`
+# argument, at 0600 inside a 0700 directory, and the comment beside it has said
+# since the key moved there that the file "is removed on exit". That was true of
+# an exit and false of a signal, and Ctrl-C during a slow commit is ordinary use.
+#
+# Set here rather than beside the proxy, where it was first written: the
+# directories exist from this line, so anywhere later leaves a window. Each
+# handler exits with the conventional 128+n, which runs whichever `EXIT` trap is
+# current — including the one the proxy installs below, which also kills it.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 mkdir "$WORK/tree" "$WORK/review"
 git_ro archive "$TREE" | tar -x -C "$WORK/tree"
 # `--text`, because **`.gitattributes` can hide a staged file from the review
@@ -898,6 +913,135 @@ echo "$ROUND" >"$WORK/review/round"
     exit 2
 }
 
+# **The network namespace, and the one destination that reaches out of it**
+# (owner ruling 1, 2026-12-30). Until this commit the sandbox ran `--share-net`,
+# and the comment below the args block said why: `--unshare-net` closes the API
+# the reviewer exists to call. That was true, and it is what left both halves of
+# the network open — an abstract socket belongs to the network namespace, so
+# sharing the namespace shares every abstract listener on the machine, and
+# `/run/docker.sock`'s abstract peers are on that list. The ruling's answer is to
+# unshare and then hand back exactly one destination.
+#
+# The proxy runs on the **host** side, outside the sandbox, and speaks only
+# `CONNECT api.anthropic.com:443`. It never opens the TLS: the bytes after the
+# CONNECT are spliced, so the key and the review travel end-to-end encrypted to
+# Anthropic and this process cannot read either. Everything else gets 403 and is
+# **recorded with the destination it asked for**, which is the only artefact that
+# says what the reviewer tried to reach.
+#
+# It is reached through a **Unix socket in `$PRIV`**, which is already
+# `--ro-bind`-ed into the sandbox — and a read-only bind does not stop
+# `connect()`, measured in round 4 as the F13 escape and measured again here as
+# the property this depends on. The same fact is a hole in one direction and the
+# mechanism in the other.
+#
+# `pr_review_proxy.py` comes from HEAD for the reason the prompt and the verdict
+# module do: a commit that widens the allowlist is judged by the proxy from
+# before it.
+PROXY_PY="$PRIV/proxy.py"
+# **`|| true`, because `set -e` otherwise ends the hook before the check below
+# runs** (F6). With the proxy in neither HEAD, the index nor the tree, the last
+# `cat` fails, the brace group fails with it, and the hook exits 1 — which in
+# this protocol means *blocking findings*, with no explanation printed and the
+# `no_verdict` line never reached. It failed closed, so nothing was permitted;
+# but the review log and four fixture comments all stated the `no_verdict`
+# behaviour as fact, and "exits 1 with a `cat` error" is not that. The size
+# check is what decides, and it says what happened.
+{ git_ro show "HEAD:.claude/hooks/pr_review_proxy.py" 2>/dev/null \
+  || git_ro show ":.claude/hooks/pr_review_proxy.py" 2>/dev/null \
+  || cat "$ROOT/.claude/hooks/pr_review_proxy.py" 2>/dev/null \
+  || true; } >"$PROXY_PY"
+[ -s "$PROXY_PY" ] || no_verdict "the egress proxy is missing — refusing to review with the network open (H-1)."
+
+# **The forwarder's interpreter is named absolutely, not left to PATH.** The
+# sandbox's PATH begins with claude's own directory, so a bare `python3` lets
+# whatever is first there be the forwarder — and `attack.py` holds that no hook
+# resolves its own interpreter through PATH, which caught this line as written.
+#
+# `$SYSPY` is already absolute and prefers `/usr/bin/python3`, which `--ro-bind /
+# /` makes present inside at the same path and which this user cannot replace.
+# **The forwarder's readiness file goes in `/tmp`, not in `$HOME`.** `$HOME` was
+# the first choice and `attack.py` caught it: one assertion confirms the tmpfs
+# over `/home` is in force by checking `ls -A "$HOME"` is empty, so a file *we*
+# put there defeats the check without defeating the property — and relaxing the
+# assertion to ignore this one name would make it ignore the next one too.
+# `/tmp` is a tmpfs inside the sandbox and holds nothing we hide.
+#
+# But `syspy_find`'s last candidate is `command -v python3`, which on another
+# machine is a venv under `$HOME` — a path the tmpfs *masks*, so the forwarder
+# would fail inside with a message about a missing interpreter.
+#
+# **The test is `$MASKED` and not a list of five prefixes** (F7). The first
+# version named `/home /tmp /run /var/lib /var/snap`, which are only the *fixed*
+# mounts: `$HOME` and the repository are masked **by their own paths**, so a home
+# at `/data/dev` with its venv interpreter passed the test and was then hidden
+# inside. The failure mode is safe and silent — the forwarder does not bind, the
+# review ends after ten seconds with "did not bind", and the real error went to
+# `2>/dev/null` — which is the F19/F23 shape a third time: a claim about the
+# mechanism written as a list of this machine's paths.
+SANDBOX_PY="$SYSPY"
+for _fixed in /home /tmp /run /var/lib /var/snap; do
+    if [ "${SANDBOX_PY#"$_fixed"/}" != "$SANDBOX_PY" ]; then
+        SANDBOX_PY=/usr/bin/python3
+        break
+    fi
+done
+# The same comparison the install-location test makes, in the other direction:
+# there, is claude's directory at or above a masked path; here, is the
+# interpreter *under* one.
+if [ "$SANDBOX_PY" = "$SYSPY" ]; then
+    _hidden=$(printf '%s\n' "$MASKED" | while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        if [ "$SYSPY" = "$m" ] || [ "${SYSPY#"$m"/}" != "$SYSPY" ]; then
+            printf 'yes'
+            break
+        fi
+    done)
+    [ -n "$_hidden" ] && SANDBOX_PY=/usr/bin/python3
+fi
+[ -x "$SANDBOX_PY" ] || no_verdict "no interpreter the sandbox can see ($SANDBOX_PY) — refusing to review."
+
+PROXY_SOCK="$PRIV/proxy.sock"
+PROXY_READY="$PRIV/proxy.ready"
+PROXY_LOG="$STATE/proxy-refusals.log"
+# Fixed, because the sandbox has its own loopback: nothing else is listening in
+# there, so there is no port to collide with. Picking a free one on the *host*
+# would answer about the wrong namespace.
+PROXY_PORT=8118
+
+"$SYSPY" -I "$PROXY_PY" serve \
+    --socket "$PROXY_SOCK" --allow api.anthropic.com:443 \
+    --log "$PROXY_LOG" --ready "$PROXY_READY" >"$PRIV/proxy.err" 2>&1 &
+PROXY_PID=$!
+trap 'kill "$PROXY_PID" 2>/dev/null; rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
+# The signal handlers that make this trap run are set where `$WORK` and `$PRIV`
+# are created, well above: they were first written here, which left every line
+# between the two unprotected. A non-interactive shell starts `&` children with
+# `SIGINT` ignored, so the terminal's Ctrl-C never reaches the proxy itself, and
+# `--die-with-parent` covers `bwrap` and nothing else — without those handlers
+# each interrupted commit leaked one host-side proxy, listening, for the life of
+# the session (F3).
+
+# **A readiness file, not a sleep.** The proxy binds, chmods and listens before
+# writing it, so the wait ends when the socket can actually be connected to. A
+# sleep answers "has time passed", which is a different question and the one that
+# reads as working until the machine is loaded.
+PROXY_WAIT=0
+while [ ! -f "$PROXY_READY" ]; do
+    PROXY_WAIT=$((PROXY_WAIT + 1))
+    if [ "$PROXY_WAIT" -gt 100 ]; then
+        echo "pr-reviewer: the egress proxy did not come up within 10s." >&2
+        [ -s "$PRIV/proxy.err" ] && cat "$PRIV/proxy.err" >&2
+        no_verdict "the egress proxy did not start — refusing to review with the network open (H-1)."
+    fi
+    sleep 0.1
+done
+kill -0 "$PROXY_PID" 2>/dev/null || {
+    echo "pr-reviewer: the egress proxy exited immediately after signalling ready." >&2
+    [ -s "$PRIV/proxy.err" ] && cat "$PRIV/proxy.err" >&2
+    no_verdict "the egress proxy is not running — refusing to review with the network open (H-1)."
+}
+
 # **The reviewer is confined by `bwrap`** (owner decision, 2026-12-29). The
 # preflight above refuses to run it any other way; what follows is what that
 # confinement was measured to do, by running a plain shell and then a Python
@@ -923,12 +1067,67 @@ echo "$ROUND" >"$WORK/review/round"
 #   list /run/user                              BLOCKED (ENOENT)
 #   connect /run/docker.sock                    BLOCKED (ENOENT)
 #   SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS     ''  (unset)
-#   environment                                 6 names, the allowlist exactly
+#   environment                                 14 names: the 13 set, plus PWD
 #   write /etc/probe, /var/tmp/probe            BLOCKED (EROFS)
 #   write /home/naor/probe                      ALLOWED, onto the tmpfs
 #   write into the work directory               ALLOWED
-#   DNS and HTTPS to example.com                ALLOWED (200)
 #   claude itself                               2.1.358, at its real nvm path
+#
+# **`DNS and HTTPS to example.com  ALLOWED (200)` stood here and is now false**
+# (owner ruling 1, 2026-12-30). It was the honest record of the gap this commit
+# closes, and leaving it would be the stale-measurement failure the paragraph
+# above describes, one commit after writing it down. What replaces it is the
+# network table below.
+#
+# **The network, measured with the final flags on 2026-12-30**, from inside the
+# sandbox through a *script* rather than only Bash and Read, and every refusal
+# paired with a control that succeeds — so a row says the flag did it, and not
+# that the target was absent:
+#
+#   abstract listener, --share-net  (control)   REACHED
+#   abstract listener, --unshare-net            ECONNREFUSED (111)
+#   egress by IP, --share-net       (control)   OPEN, both hosts
+#   egress by IP, --unshare-net                 ENETUNREACH (101), both hosts
+#   CONNECT api.anthropic.com:443 via the proxy  200 Connection established
+#   CONNECT example.com:443                     403 Forbidden, recorded
+#   CONNECT api.anthropic.com:80                403 Forbidden, recorded
+#   the refusal log after the run                names both destinations
+#   the proxy killed, forwarder still bound      ECONNRESET on every destination
+#   write /var/tmp, $HOME, /srv                  all refused
+#   /srv, /opt, /mnt                             STILL PRESENT — ruling 2
+#
+# **And the real client, not a probe**: `claude -p` under these exact flags,
+# network unshared, answered `pong`. The control is the same call with the proxy
+# stopped, which fails with `API Error: Connection dropped (ECONNRESET). Check
+# the proxy set in HTTPS_PROXY` — so the answer came through the proxy rather
+# than by some other route, and the client names the variable it honoured. This
+# was measured *before* the commit depended on it, because a client that ignores
+# `HTTPS_PROXY` would make every review a no-verdict and nothing else here would
+# matter.
+#
+# **The refusal log after that run is empty**, which is ruling 1 §4's own check:
+# with the six variables set, the client asked for no destination but the API. An
+# empty log is the evidence that nothing was added to the allowlist to keep
+# something else working.
+#
+# (The exit status of those runs says nothing and is not quoted: the probe pipes
+# into `head`, which discards it — the `cmd | head` status loss this repository
+# found twice in its own gate.)
+#
+# **Egress is measured by address and not by name.** The first version dialled
+# hostnames, and the `--share-net` *control* failed with "Temporary failure in
+# name resolution" — this probe drops `/run` to a tmpfs without the resolv.conf
+# bind the hook carries, so the `--unshare-net` row then failed for a DNS reason
+# while reading as a namespace result, proving nothing. The addresses are
+# resolved on the host at probe time rather than written down, because an address
+# literal is a probe with an expiry date and nothing says when it has passed —
+# the same mistake, measured a second time, is what found this one.
+#
+# **The last row is this commit's own limit, stated rather than left out.** A
+# pathname socket under `/srv`, `/opt`, `/mnt` or anywhere else outside the five
+# masked directories is still reachable, because the mount set is `--ro-bind / /`
+# plus a denylist. No proxy touches that: it is a file, and there is no packet in
+# it. Ruling 2 inverts the mount set and is the next commit.
 #
 # **`write /home/naor/probe` succeeds and is not a leak**, which is why the row
 # says where it lands rather than only that it was allowed. `bwrap` creates the
@@ -943,20 +1142,21 @@ echo "$ROUND" >"$WORK/review/round"
 # an untracked `.env`. That is strictly stronger than `snap()`, which only ever
 # compared the *names* git reports (item 24, F18).
 #
-# **What is still open, stated plainly.** The network is up, because the reviewer
-# has to reach the API. A prompt injection in a reviewed fixture can therefore
-# still post the staged export, and the reviewer's own key, to anywhere it likes.
-# **And abstract Unix sockets are reachable** — measured, not assumed: a listener
-# bound to an abstract name outside the sandbox accepted a connection from
-# inside, because `--share-net` shares that namespace too. A pathname socket is
-# refused **where it is under one of the masked paths** — `/run/docker.sock`
-# among them, which is the one that mattered. Elsewhere `--ro-bind / /` still
-# shows it, and a read-only bind does not stop `connect()`, so a socket under,
-# say, `/var/spool` or `/srv` is reachable. That narrowing is round 5's
-# correction to round 4's own sentence, which said "a pathname socket is
+# **What is still open, stated plainly, and it is one thing rather than three.**
+# Egress and the abstract sockets closed together with `--unshare-net` and the
+# proxy; what is left is the **filesystem**. A pathname socket is refused where it
+# is under one of the masked paths — `/run/docker.sock` among them, which is the
+# one that mattered. Elsewhere `--ro-bind / /` still shows it, and a read-only
+# bind does not stop `connect()`, so a socket under `/var/spool` or `/srv` is
+# reachable, and so is any readable *file* outside those five directories:
+# `/srv`, `/opt` and `/mnt` were measured present inside. That narrowing is round
+# 5's correction to round 4's own sentence, which said "a pathname socket is
 # refused" full stop: true of every socket this machine has and false of the
 # mechanism, which is the third claim in three rounds to describe *this*
-# installation as though it described the rule.
+# installation as though it described the rule. **It is owner ruling 2 and it is
+# M7's**, not M8's: the masking is a denylist and the inversion is the next
+# commit. Only exfiltration through the API itself — the route the review needs —
+# stays beyond this milestone.
 #
 # **The two halves take different instruments, and saying they took one was the
 # fourth such claim** (owner ruling 3, 2026-12-30). This comment read "both gaps
@@ -973,9 +1173,10 @@ echo "$ROUND" >"$WORK/review/round"
 #     needs instead of binding `/` and masking — a different design for the whole
 #     mount set, not a mount to add.
 #
-# `--share-net` is therefore deliberate **and is being removed**: the owner ruled
-# on 2026-12-30 that both halves are closed now rather than in M8, and it is the
-# single widest thing here until they are.
+# The network half is **done, in this commit**: `--unshare-net` below, with the
+# proxy started above it. The mount half is the commit after. This paragraph read
+# "`--share-net` is therefore deliberate and is being removed" for as long as the
+# flag was still here, which was right then and false the moment it went (F4).
 #
 # **Why the key is passed and not inherited** is above. `--setting-sources user`
 # now resolves against the tmpfs `HOME`, so the owner's own settings and hooks
@@ -1123,8 +1324,13 @@ OUT="$PRIV/out.md"
 #                        instructions is not under them.
 #   --bind WORK          the export and the diff. The only writable path, which
 #                        is what makes "writes are confined" a fact here.
-#   --unshare-all        PID, IPC, UTS, cgroup and user namespaces.
-#   --share-net          the measured gap above; the API is reached through it.
+#   --unshare-all        PID, IPC, UTS, cgroup, user *and network* namespaces.
+#   --unshare-net        kept beside it, redundantly: `--unshare-all` already
+#                        covers the network, and spelling it out is what makes a
+#                        later `--share-net` read as the reversal it would be,
+#                        since bwrap takes the last of the two.
+#   --setenv HTTPS_PROXY the one route out: the forwarder on loopback, to the
+#                        proxy on a Unix socket, to the API and nowhere else.
 #   --die-with-parent    a hook that is killed does not leave a reviewer running.
 #   --new-session        a fresh session keyring, and no TIOCSTI into our tty.
 #
@@ -1173,9 +1379,15 @@ chmod 600 "$PRIV/bwrap.args"
     # So `/run` goes entirely, and DNS gets back the one file it needs.
     # `/var/run` is a symlink to `/run`, so it is covered. `/var/lib` and
     # `/var/snap` go too: both hold sockets and neither is needed to review a
-    # diff. **Abstract sockets remain reachable** and are recorded as open with
-    # item 33's egress, because closing them needs `--unshare-net`, which also
-    # closes the API the reviewer is here to call.
+    # diff.
+    #
+    # **Abstract sockets and egress are closed as of this commit** (owner ruling
+    # 1, 2026-12-30). This comment said they "remain reachable … because closing
+    # them needs `--unshare-net`, which also closes the API the reviewer is here
+    # to call", which was true of unsharing *alone*: the proxy above is what makes
+    # it affordable. A pathname socket outside the masked set is still reachable
+    # and is ruling 2's subject, not this one's — a mount question, with no packet
+    # anywhere in it.
     #
     # **Each one is mounted only where it exists** (round 7, F29). A `--tmpfs`
     # comes after the read-only bind of `/`, so `bwrap` cannot create its mount
@@ -1187,7 +1399,7 @@ chmod 600 "$PRIV/bwrap.args"
     # none of these. A directory that is not there holds no socket and no
     # credential, so skipping it masks nothing; the test is `-d` rather than a
     # list of distributions, and `--tmpfs-try` does not exist.
-    printf '%s\0' --unshare-all --share-net --die-with-parent --new-session
+    printf '%s\0' --unshare-all --unshare-net --die-with-parent --new-session
     printf '%s\0' --ro-bind / /
     # An `if` rather than `[ -d … ] && printf`: under `set -e` a false test on the
     # **last** iteration makes the loop's status non-zero and ends the hook, which
@@ -1221,6 +1433,25 @@ chmod 600 "$PRIV/bwrap.args"
     printf '%s\0' --setenv TMPDIR /tmp
     printf '%s\0' --setenv LANG "${LANG:-C.UTF-8}"
     printf '%s\0' --setenv ANTHROPIC_API_KEY "$REVIEWER_KEY"
+    # The only route out of the namespace. `claude` honours the standard proxy
+    # variables and does not speak SOCKS, which is why the proxy is HTTP CONNECT
+    # rather than something smaller.
+    printf '%s\0' --setenv HTTPS_PROXY "http://127.0.0.1:$PROXY_PORT"
+    printf '%s\0' --setenv HTTP_PROXY "http://127.0.0.1:$PROXY_PORT"
+    # **Every other destination is switched off at the source, not allowlisted**
+    # (owner ruling 1 §4). Adding telemetry or an update check to the proxy's
+    # allowlist would widen the one thing this commit exists to narrow. The names
+    # below were read out of the installed binary rather than recalled: a seventh
+    # that memory supplied, `DISABLE_NON_ESSENTIAL_MODEL_CALLS`, **is not in this
+    # build at all**, so writing it from memory would have set a variable nothing
+    # reads and left the traffic it names running. What the proxy refused during a
+    # real review is the check on this list, and it is in `proxy-refusals.log`.
+    printf '%s\0' --setenv CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1
+    printf '%s\0' --setenv DISABLE_TELEMETRY 1
+    printf '%s\0' --setenv DISABLE_AUTOUPDATER 1
+    printf '%s\0' --setenv DISABLE_ERROR_REPORTING 1
+    printf '%s\0' --setenv DISABLE_BUG_COMMAND 1
+    printf '%s\0' --setenv DISABLE_COST_WARNINGS 1
 } >"$PRIV/bwrap.args"
 
 printf '%s %s\n' "$TREE" "$ROUND" >>"$STATE/calls"
@@ -1229,7 +1460,15 @@ if ( unset GIT_INDEX_FILE GIT_PREFIX GIT_DIR GIT_WORK_TREE \
         GIT_REFLOG_ACTION GIT_EXEC_PATH GIT_INDEX_VERSION \
         && exec 3<"$PRIV/bwrap.args" \
         && bwrap --args 3 \
-        /bin/sh -c 'mkdir -p "$HOME" && exec claude -p --model opus \
+        /bin/sh -c 'mkdir -p "$HOME" \
+        && '"$SANDBOX_PY"' -I '"$PROXY_PY"' forward --socket '"$PROXY_SOCK"' \
+            --port '"$PROXY_PORT"' --ready /tmp/fwd.ready 2>/dev/null & \
+        w=0; while [ ! -f /tmp/fwd.ready ]; do \
+            w=$((w+1)); [ "$w" -gt 100 ] && { \
+                echo "pr-reviewer: the in-sandbox forwarder did not bind" >&2; exit 2; }; \
+            sleep 0.1; \
+        done; \
+        exec claude -p --model opus \
         --setting-sources user --settings '"$PRIV"'/settings.json \
         --append-system-prompt-file '"$PRIV"'/prompt.md \
         --permission-mode dontAsk \
