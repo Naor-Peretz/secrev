@@ -956,13 +956,26 @@ echo "$ROUND" >"$WORK/review/round"
 # correction to round 4's own sentence, which said "a pathname socket is
 # refused" full stop: true of every socket this machine has and false of the
 # mechanism, which is the third claim in three rounds to describe *this*
-# installation as though it described the rule. Both gaps close with the same
-# instrument, a proxy admitting the API alone, and that stays in M8's first box
-# with the CI reviewer (`TASKS_M7.md` item 33).
+# installation as though it described the rule.
 #
-# `--share-net` is therefore deliberate and is the single widest thing here. It
-# is not an oversight to be tidied by someone adding `--unshare-net`: that would
-# make every review a no-verdict, which is worse than a measured gap.
+# **The two halves take different instruments, and saying they took one was the
+# fourth such claim** (owner ruling 3, 2026-12-30). This comment read "both gaps
+# close with the same instrument, a proxy"; the commit message of `b03eec3` read
+# "a proxy closes neither socket case". Neither is right, and they are wrong in
+# opposite directions:
+#
+#   * The **abstract** socket and **egress** close together, because an abstract
+#     name belongs to the network namespace: `--unshare-net` removes both, and a
+#     proxy admitting the API alone is what makes `--unshare-net` affordable
+#     rather than a no-verdict on every review.
+#   * A **pathname** socket closes with neither. It is a file, reached through
+#     the mount namespace, so what closes it is binding in only what the reviewer
+#     needs instead of binding `/` and masking — a different design for the whole
+#     mount set, not a mount to add.
+#
+# `--share-net` is therefore deliberate **and is being removed**: the owner ruled
+# on 2026-12-30 that both halves are closed now rather than in M8, and it is the
+# single widest thing here until they are.
 #
 # **Why the key is passed and not inherited** is above. `--setting-sources user`
 # now resolves against the tmpfs `HOME`, so the owner's own settings and hooks

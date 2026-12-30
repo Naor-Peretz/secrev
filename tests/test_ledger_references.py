@@ -59,6 +59,43 @@ SUB_ITEM = re.compile(r"^### (\d+) ")
 LOG_SECTION = re.compile(r"^## Ledger item (\d+)\s*$")
 # `"Ledger item 20"` — a reference from the ledger to a log section.
 SECTION_REF = re.compile(r'"Ledger item (\d+)"')
+# `item 20`, `items 22, 24 and 25`, `item 21 or 24`, and every one of those
+# broken across a line at the 100-column margin. The group is the whole list so
+# the caller can read each number in it.
+#
+# **Two widenings and a correction**, each from a citation measured as unread or
+# as falsely read, because every version so far fixed the spelling in front of it:
+#
+#   v1  `\bitems? (\d+)\b` — one number per match, so the second number of any
+#       pair went unchecked, and "items 22, 24 and 25" had been passing on its
+#       first number alone.
+#   v2  added `,` and ` and` with a single literal space, which still left six
+#       live citations in these two files unread — `items 7 and\n        10`,
+#       `item\n        24`, `items 20,\n        31 and 32`, `item 21 or 24` among
+#       them. Changing a wrapped one to a dangling number kept the module green.
+#   v3  made every separator optional to cover the wrap. **That over-matched and
+#       backtracked**: `item 33 2026-12-30` read as items 33 and 2026, a
+#       paragraph ending "item 42" followed by one starting with a number read
+#       across the gap, and `item 111…1x` took 13 seconds at 26 digits — the
+#       separator could match nothing, so the digits and the gaps competed for
+#       every position.
+#
+# The separator below is therefore a **real connective or nothing**: a comma, or
+# `and`/`or`, with `\s` around it so the 100-column wrap is covered. The
+# alternation has no empty branch, so two numbers with only whitespace between
+# them are two sentences, which is what they are in prose.
+ITEM_REF = re.compile(r"\bitems?\s+(\d+(?:(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)\d+)*)\b")
+# A round's record inside a log section, in **either** spelling the log uses:
+# `### Round 11 (F33 ...)` and, for content moved out of the ledger, an indented
+# `        **Round 4 is the one that ...`. Matching only the first found 10 of 60
+# records, which is why the distinctness claim this file used to make was false.
+ROUND_RECORD = re.compile(r"^(?:###\s+Round (\d+)\b|\s*(?:[-*]\s+)?\*\*Round (\d+)\b)")
+# `"Round 12"` — a reference from the ledger to one, and the scoped form it must
+# take: the section that disambiguates it, immediately before it. A round number
+# alone names up to three records, so the pair is the reference and the round
+# number on its own is not one.
+ROUND_REF = re.compile(r'"Round (\d+)"')
+SCOPED_ROUND_REF = re.compile(r'"Ledger item (\d+)",\s*"Round (\d+)"')
 # `### Q2 — ...` or `#### Q2`, and `Q2` as a reference.
 QUESTION = re.compile(r"^#+ (Q\d+)\b")
 QUESTION_REF = re.compile(r"\bQ(\d+)\b")
@@ -133,8 +170,18 @@ def test_every_item_whose_body_moved_points_at_its_log_section() -> None:
         f"items whose body is in the log but which do not themselves reference it: {missing}. "
         f"Add a line naming `.claude/REVIEW_LOG_M7.md` and the section to each."
     )
-    assert _text(LOG).count("## Ledger item ") == len(_numbers(LOG, LOG_SECTION)), (
-        "a `## Ledger item` heading is duplicated; a reference would be ambiguous"
+    # Count the **numbers** of the headings. Two earlier forms were each wrong in
+    # their own direction: `_text(LOG).count("## Ledger item ")` raised a
+    # duplicate for one sentence naming a section in prose — the
+    # `"x" in file_text` defect this file's docstring warns about, inside the
+    # check meant to catch ambiguity — and comparing raw heading *lines* then
+    # missed two headings for the same item differing only by trailing
+    # whitespace, which `LOG_SECTION`'s own `\s*$` admits. The number is what a
+    # reference resolves against, so the number is what must be unique.
+    numbers = [m.group(1) for line in _text(LOG).splitlines() if (m := LOG_SECTION.match(line))]
+    duplicates = sorted({n for n in numbers if numbers.count(n) > 1}, key=int)
+    assert not duplicates, (
+        f"a `## Ledger item` heading is duplicated ({duplicates}); a reference would be ambiguous"
     )
 
 
@@ -151,12 +198,85 @@ def test_every_quoted_section_reference_resolves() -> None:
 def test_every_item_reference_names_an_item_that_exists(path: Path) -> None:
     """`item 20` anywhere in either file must name an item the ledger holds, as a
     numbered entry or as a sub-item of "Awaiting owner decision". The ledger is
-    the only place an item is *defined*; the log only ever refers to one."""
+    the only place an item is *defined*; the log only ever refers to one.
+
+    **Every number of a list, not the first one** (2026-12-30). `\\bitems? (\\d+)\\b`
+    captured one number per match, so "items 42 and 43" was checked at 42 and
+    silent about 43 — and a ledger entry written that same day cited two items by
+    exactly that spelling, one of which did not exist. The plural form is what
+    invites a list, so the form the assertion recognises is the form it was least
+    able to check. "items 22, 24 and 25" is already in the ledger and was passing
+    on its first number alone.
+    """
     known = _numbers(LEDGER, ITEM) | _numbers(LEDGER, SUB_ITEM)
     assert known, "the ledger defines no items"
-    refs = {m.group(1) for m in re.finditer(r"\bitems? (\d+)\b", _text(path))}
+    refs: set[str] = set()
+    for m in ITEM_REF.finditer(_text(path)):
+        refs.update(re.findall(r"\d+", m.group(1)))
     dangling = sorted(refs - known, key=int)
     assert not dangling, f"{path.name} refers to items that do not exist: {dangling}"
+
+
+def _rounds_by_section() -> dict[str, set[str]]:
+    """Each log section's round numbers, in whichever spelling it records them."""
+    found: dict[str, set[str]] = {}
+    section = ""
+    for line in _text(LOG).splitlines():
+        if m := LOG_SECTION.match(line):
+            section = m.group(1)
+            found.setdefault(section, set())
+        elif section and (m := ROUND_RECORD.match(line)):
+            found[section].add(m.group(1) or m.group(2))
+    return found
+
+
+def test_every_quoted_round_reference_resolves_inside_its_own_item() -> None:
+    """`"Round 12"` must find a round-12 record **in the section the same item
+    names**, not anywhere in the log.
+
+    The owner's condition named three reference kinds — finding, **round** and
+    item — and only two were checked. The first version of this assertion checked
+    a round number against the whole log, and justified leaving the scoped form
+    out by claiming no two sections shared a number. **That was false**: round
+    numbering is per ledger item and 18 numbers appear under two or three of
+    them, rounds 4 to 12 under three each. The claim held only because the
+    matcher saw `### Round n` and not the indented `**Round n` the moved content
+    uses — 10 records out of 60. So an unscoped `"Round 6"` names three
+    different records, which is the `BRIEF_M7.md` "item 36" ambiguity in a second
+    place.
+
+    The canonical form is therefore the **pair** `"Ledger item n", "Round m"`, and
+    an unpaired round number is not a reference at all. Pairs rather than one
+    scope per item, because item 33 legitimately cites a round recorded under
+    section 41 *and* the section for its own ruling: requiring a single scope per
+    item made the right citation unwritable, which is a rule shaping the record
+    to suit the checker.
+    """
+    rounds = _rounds_by_section()
+    assert rounds, "the log has no sections to resolve a round reference against"
+    text = _text(LEDGER)
+    # Both anchors are the **digit**, not the opening quote: `SCOPED_ROUND_REF`
+    # ends in `"Round (\d+)"` and `ROUND_REF` begins at the quote, so comparing
+    # `start()` to `start(2)` compared two different characters and reported every
+    # scoped pair as unscoped.
+    paired = {(m.start(2), m.group(1), m.group(2)) for m in SCOPED_ROUND_REF.finditer(text)}
+    assert paired, 'the ledger quotes no `"Ledger item n", "Round m"` pair at all'
+
+    problems: list[str] = []
+    scoped_at = {pos for pos, _, _ in paired}
+    for m in ROUND_REF.finditer(text):
+        if m.start(1) not in scoped_at:
+            problems.append(
+                f'"Round {m.group(1)}" at offset {m.start()} is not preceded by the '
+                '`"Ledger item n"` that scopes it'
+            )
+    for _, section, rnd in sorted(paired, key=lambda t: (int(t[1]), int(t[2]))):
+        if rnd not in rounds.get(section, set()):
+            problems.append(
+                f'"Ledger item {section}", "Round {rnd}" does not resolve: that section '
+                f"records rounds {sorted(rounds.get(section, set()), key=int)}"
+            )
+    assert not problems, "; ".join(problems)
 
 
 def test_every_open_question_reference_resolves() -> None:

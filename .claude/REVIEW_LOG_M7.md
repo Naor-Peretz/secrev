@@ -3279,6 +3279,20 @@ it rather than reading it.**
    exercises a path returning before the model call, and one of them exists *to*
    assert the refusal when `bwrap` is absent.
 
+### Round 12 (clean)
+
+The local reviewer returned `REVIEW: clean` on `b03eec3`, the twelfth attempt at
+the same commit and the first the verdict computation let through. The findings
+it had raised across rounds 4 to 11 were all either fixed or resolved in the
+ledger; the clean verdict itself added nothing new.
+
+**The external review that followed is not round 13 of this sequence** and its
+record is `## Ledger item 43`. Filing it here was the first draft's mistake, and
+nothing would have caught it: `test_every_log_section_names_an_item_the_ledger_
+still_has` checks that a section's item exists, not that a section's *contents*
+belong to it, so evidence under the wrong decision passes every assertion in that
+file.
+
 ### Round 11 (F33 again, security; F34 note)
 
 F26, F30, F31 and F32 confirmed fixed. F33 came back, and this time it ended the
@@ -3549,6 +3563,12 @@ sequence where "CONFIRMED" meant what the prompt says it means.
   which listed only egress and abstract sockets — and a proxy closes neither
   socket case, so the remedy is its own.
 
+  *Superseded 2026-12-30 (owner ruling 3), and left standing because it records
+  what round 6 concluded.* The second half is half right: a proxy closes neither
+  socket case **on its own**, but `--unshare-net` closes the abstract one, and the
+  proxy is what makes `--unshare-net` affordable. Only the pathname socket takes
+  an instrument with no network in it at all. Item 33 carries the correction.
+
 **Why "8 of 8 caught" and "two can be reverted freely" were both true, which is
 the method and not the finding.** My round-5 mutations edited the hook strings my
 assertions matched — `for extra in $EXTRA_TMPFS` and `pwd -P` — so each broke the
@@ -3591,4 +3611,200 @@ said nothing whatever. After the `/etc` write and the `--clearenv` probes in
 round 4, the shape is specific enough to name: **a probe that removes a thing
 has to be checked for having removed it**, and the check is a control that must
 fail.
+
+## Ledger item 43
+
+An external review read the merged `b03eec3`, scored six problems from 1 to 10,
+and the owner merged PR #45 as it stood and ruled on the substantive ones the
+same day (2026-12-30), to be implemented in a new PR from `main` in the review's
+own priority order. The rulings are in the ledger; what the review found, and
+what measuring it added, is here.
+
+**8.5 — abstract sockets, and the reviewer's egress.** Both were already recorded
+(item 33) and both are **ruled** to be closed in M7 rather than M8 — ruled, and at
+the commit this section arrives in, not yet done: `--share-net` is still in force
+and item 33 is the open box that says so. What the review added is the reason the
+recorded remedy was the wrong size, and what measurement added is that the
+objection standing in the way of the right one was false:
+
+  * `pr_review.sh` said `--unshare-net` "would make every review a no-verdict".
+    True without a proxy, and the comment never said so. Measured directly: under
+    `--unshare-net` the abstract listener that round 4 reached is refused with
+    `ECONNREFUSED`, egress is `ENETUNREACH`, and **loopback is still usable** —
+    which is what makes a forwarder inside the sandbox possible at all. Each of
+    the three was checked against a `--share-net` control that reaches the
+    abstract socket, so the comparison measures the namespace and not a dead
+    listener.
+
+    *One line of that probe measured nothing and is not evidence.* Its egress case
+    dialled `93.184.216.34:80`, a hard-coded address that is no longer
+    `example.com`, so the `--share-net` control timed out and read as "egress
+    refused" — under the flag whose whole purpose is open egress. The
+    `--unshare-net` result is unaffected and is the one the ruling rests on:
+    `ENETUNREACH` is the kernel saying there is no route at all, which no dead
+    peer produces. The flaw surfaced only because a container run later reached
+    `example.com:80` by name from the same machine. **An address literal is a
+    probe with an expiry date**, and nothing says when it has passed.
+  * Landlock was considered and rejected by the owner for the reason that decides
+    it: it closes the abstract sockets and leaves egress open, so it answers half
+    a finding.
+
+**5.5 — the masking is a denylist.** `--ro-bind / /` exposes everything and five
+`--tmpfs` entries cover what is known; the hook's own comment admits a socket
+under `/var/spool` or `/srv` survives, and nothing covers `/mnt`, `/opt`, `/media`
+or another disk. The same polarity error as `bash_guard`'s in PR #39, and rounds
+5 to 7 had each found one more layout to patch. To be inverted to an allowlist
+under ruling 2, in its own commit; the five-entry `--tmpfs` denylist is still what
+is in the tree as this section is written.
+
+**4.5 and 2.5** were absorbed: `destination` into the `inventory.py` rewrite's own
+PR, and the remaining cache-forgery route is `--no-verify`-grade and recorded.
+
+**2.0 — two tests fail as root.** Confirmed and fixed earlier in this sequence
+with the probe idiom rather than `geteuid()`.
+
+**3.5 — the ledger is unusable at 4,633 lines**, and the split that answered it
+deviated from the owner's own conditions. Ruling 4 accepts the deviation and
+names the 13 lines. Two things were found by measuring that record rather than
+writing it:
+
+  * **The 13 lines are three kinds, and one did real damage.** Three are a wording
+    change from "container" to "proxy" smuggled into a move-only commit — *which
+    is the false claim ruling 3 corrects*. Seven are cross-reference repairs that
+    could not have been left out, because moving the evidence breaks the
+    references that condition 2 requires to resolve, and the test enforcing that
+    shipped in the same commit as the break. Three are re-wrapping carried by the
+    other two. The remedy is a third commit, not an exemption.
+  * **The entry recording all this was itself numbered 26, which the ledger
+    already defines**, and its first draft cited two items by a spelling the
+    reference test reads only the first number of, one of which did not exist. So
+    the reference test's own subject, a number resolving to the wrong item, was
+    one edit from happening inside the entry about a review. Both caught by
+    enumerating the ledger's numbers rather than reading them.
+
+**And the reference test could not see the second number of a list.**
+`\bitems? (\d+)\b` captures one number per match, so a two-item citation was
+checked at the first and silent at the second — and "items 22, 24 and 25" had been
+passing on its first number alone since the split. The plural form is the one that
+invites a list, so the form the assertion recognised was the form it was least
+able to check. Fixed to read every number in the list, and measured both ways:
+four plantings (second, third and first position, plus the singular form) are all
+caught against a green control, and **reverting the matcher to the old form makes
+the second-position case pass again** — so the four catches are attributable to
+the fix rather than to the tree.
+
+**Round 1 of this commit — refused, five findings, three blocking, all correct.**
+Every one is about a claim this change makes about itself, which is where the
+local reviewer has found almost everything in this sequence.
+
+* **F1, blocking.** The ledger and the log said both sandbox gaps "are now closed
+  in M7" while the tree still had `--share-net` and `--ro-bind / /`. The reviewer
+  grepped the staged hook for non-comment lines and found neither `--unshare-net`
+  nor a proxy nor a mount allowlist. The hook's new comment had it right —
+  `--share-net` "is being removed" — so the change contradicted itself across two
+  files, and the record that calls work done is the one a later reader trusts. The
+  tense is now "ruled, and at this commit not yet done", with item 33 standing as
+  the open box for all three gaps.
+* **F2, blocking, and the sharpest.** The widened `ITEM_REF` read single-line
+  citations only. The reviewer imported the real module against planted text and
+  listed **six live citations in these two files that still went unread** —
+  `items 7 and\n        10`, `item\n        24`, `items 20,\n        31 and 32`,
+  `item 21 or 24` among them — then changed a wrapped live citation to a dangling
+  number and the whole module **stayed green**. The four plantings recorded above
+  were all single-line, so they could not have shown it. This is "fixed the
+  spelling in front of me" for the second time in one assertion's life, and the
+  third version uses `\s` and admits `or` and the Oxford comma.
+* **F3, blocking.** The claim that no two sections share a round number was
+  **false**, and the unscoped check passed only because it could not see 50 of the
+  60 round records. Recorded above.
+* **F4, note.** The rewritten duplicate-heading check missed two headings for one
+  item differing only by trailing whitespace, which `LOG_SECTION`'s own `\s*$`
+  admits — and the form it replaced *would* have caught that, so the repair
+  narrowed the check while fixing it. Counting the heading numbers fixes both.
+* **F5, note, and it was right.** "A container would have closed all three gaps"
+  was asserted with no measurement. Settled above by running one.
+
+**Round 2 — refused again. All five earlier findings fixed; one new blocking, two
+notes, all three correct.**
+
+* **F6, blocking**, and it is F1 and F3's shape a third time: the log described
+  the round rule that was *rejected* rather than the one that shipped. Recorded
+  above.
+* **F7, note, and a real defect in the fix.** Making every separator optional is
+  what covered the wrap, and it cost two things the reviewer measured: a citation
+  followed by a date read the year as a second item; a paragraph ending in a
+  citation, followed by one beginning with a number, read across the blank line;
+  and a citation followed by a long run of digits and one letter took **13 seconds
+  at 26 digits** — a separator that can match nothing leaves the digits and the
+  gaps competing for every position. Neither case occurs in these two files today,
+  so nothing was red; the pattern was one sentence away from a false refusal whose
+  message would have named the wrong cause.
+
+  Corrected to a **real connective or nothing**, and measured against the version
+  it replaces: all nine live spellings still read, the date and cross-paragraph
+  cases read only the citation, and the time goes from 0.158s → 14.5s over
+  n=20…26 to **0.000s at n=400**. A citation joined by a connective to a plain
+  count stays ambiguous under either pattern, and is a known limit rather than a
+  fix.
+
+  **Prose about a reference must not be written in the reference's own form**, and
+  that has now bitten three times in two rounds. A sentence naming a log section
+  raised a duplicate heading; a sentence quoting a round reference was read as
+  one; and the two examples above, written out literally, turned *this very
+  assertion* red by citing two items that do not exist. Nothing can tell a mention
+  from a use, so the convention is the whole remedy: write the form only when it
+  **is** one, and describe it in words otherwise.
+
+  *This probe also measured the blowup by running into it*: its first version
+  timed out at 600 seconds because it ran the old pattern at n=80. The old
+  pattern is now capped at 26, which is enough to establish the curve.
+* **F8, note.** "See the three widenings below" pointed at a passage that is in
+  the test file and not in the ledger, and called four versions three widenings.
+
+**And the duplicate-heading check was counting the wrong thing.** It read
+`_text(LOG).count("## Ledger item ")` against the number of distinct headings, so
+*one sentence naming a section* raised a duplicate and turned it red — the
+`"x" in file_text` defect this file's own docstring warns about, sitting in the
+assertion written to catch ambiguity. Counting line-anchored headings fixes it.
+
+**The mutation for that repair then measured nothing, for the seventh time in
+this sequence.** It replaced the first occurrence of `## Ledger item 43`, and the
+first occurrence is the prose mention in round 12 rather than the heading — so it
+edited a sentence, the assertion stayed green, and the run reported "the fix does
+not catch it". The anchor check passed, because the string was present; what an
+anchor check cannot do is confirm it found the right one. Line-anchored, all four
+mutations are caught by their intended assertion against a green control.
+
+**Round numbers are referenced and checked by nothing**, which condition 3 named
+in the same breath as item numbers. `"Round 12"` resolved against no heading, and
+the numbering is **per ledger item**, so a bare "round 9" names one of several
+sequences.
+
+**The first fix for that was unscoped, and justified itself with a false claim.**
+It resolved a round number against the whole log and left the item-scoped form out
+on the grounds that "today no two sections share a round number, so an assertion
+against a condition that does not yet exist cannot fail for its own reason". The
+reviewer refused the commit and measured the opposite: **18 round numbers appear
+under two or three items**, rounds 4 to 12 under three each. The claim held only
+because the matcher recognised `### Round n` and not the indented `**Round n` that
+content moved out of the ledger uses — **10 records out of 60**. My own probe
+repeated the mistake, anchoring at column 0 and reporting one collision where
+there are eighteen, so the finding was confirmed by fixing the probe rather than
+by trusting either count.
+
+So the premise was not merely unproven, it was wrong, and the scoped form is what
+shipped. **What shipped is the adjacent pair**: a quoted round must be immediately
+preceded by the section that scopes it, as `"Ledger item m", "Round n"`, and must
+resolve inside that section. A bare round number is not a reference at all.
+
+*The paragraph above described a different rule for one round, and the reviewer
+refused the commit over it* — "beside exactly one `"Ledger item m"` in the same
+ledger item", which is the **draft that was rejected**, recorded as the outcome.
+One scope per ledger item made item 33's own citation unwritable: it legitimately
+names a round recorded under section 41 *and* the section for its own ruling, so
+the rule would have forced the record to suit the checker. Item 33 quotes two
+sections today and passes, which is the test disagreeing with the sentence that
+claimed to describe it. Third time in two rounds that this change's record said
+something other than what its code does, and the one kind of error the record
+cannot afford, since the record is what a later reader checks instead of the code.
 

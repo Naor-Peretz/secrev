@@ -1020,6 +1020,45 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         design for the whole mount set and not a mount to add. Recorded against the same M8 box,
         with the remedy named as its own rather than folded into the proxy's.
 
+        **Owner ruling 3 of 2026-12-30 corrects the two sentences above, and they were wrong in
+        opposite directions.** `pr_review.sh` said "both gaps close with the same instrument, a
+        proxy"; `b03eec3`'s commit message said "a proxy closes neither socket case"; and the
+        paragraph above says "a proxy closes neither" with *the two above* as the nearest
+        antecedent, so it reads as denying the one thing a proxy does close. What is true:
+
+        * **abstract socket + egress → `--unshare-net` plus a proxy admitting the API alone.** The
+          abstract namespace is the network namespace, so unsharing removes it; the proxy is what
+          keeps unsharing from making every review a no-verdict. One instrument, two gaps.
+        * **pathname socket → the mount set, and nothing else.** It is a file. No proxy is involved
+          at any point, because no packet is.
+
+        The commit message cannot be corrected and is left standing; this paragraph is the record
+        that it is wrong and what replaces it. The planning consequence is the part that mattered:
+        this item scheduled M8's first box around one instrument for three gaps, so the box was
+        sized for a proxy and would have closed with the filesystem socket still open.
+
+        **Both are ruled to be closed in M7 rather than M8** (owner rulings 1 and 2, 2026-12-30) —
+        **ruled, and at this commit not yet done.** `--share-net` and `--ro-bind / /` are still in
+        force: the abstract socket, egress and the filesystem socket are all three open, and this
+        item is the open box that says so. Each ruling lands in its own commit and is cited from
+        here as it does, so if a later commit slips this paragraph is what is left standing.
+
+        The present tense was in this paragraph's first draft, and the reviewer refused the commit
+        over it: a record that calls work done is read by the next person as a box they need not
+        check, and the only thing contradicting it was the hook's own comment two files away. An
+        entry that describes a ruling in the words of its implementation is the same defect as a
+        gate reporting green having verified nothing.
+
+        What will remain when both land is the residue neither instrument reaches: the reviewer
+        talks to the API, and a prompt injection can put the diff in a message. That needs a
+        different mechanism than egress control and stays M8's, now correctly sized.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 41", "Round 6", and
+        "Ledger item 43". The round is cited with the section that scopes it because 18 round
+        numbers in that file name two or three records each; unscoped, round 6 named three. (The
+        quoted form is the reference; prose naming a round leaves the quotes off, since nothing can
+        tell the two apart and a sentence about a reference is not one.)
+
 30. - [x] **`if _unresolvable(resolved)` was labelled "never observed firing", and review found the
         shape** (round 39, F1 **CONFIRMED**). The claim was mine, in the branch's own comment and in
         this ledger, and it came from one machine failing to build a trigger written up as none
@@ -1647,6 +1686,74 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         own commit and is recorded here as it lands, with what was measured and what the ruling does
         *not* cover; the box stayed open until all eight were here, and **all eight now are.**
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 25".
+
+43. - [x] **A second external review of PR #45, and four more owner rulings** (2026-12-30). The
+        review read the branch at `b03eec3`, scored six problems, and the owner merged the PR as it
+        stood and ruled that everything the review raised goes into a new PR from `main`, in the
+        review's own priority order. Ruling 3 is recorded in item 33, whose planning it corrects;
+        ruling 4 is the entry below; rulings 1 and 2 arrive in their own commits and carry their own
+        items, cited from item 33 as each lands rather than ahead of it — a forward reference to an
+        item that does not exist yet is what `tests/test_ledger_references.py` refuses, and it
+        refused this entry's first draft.
+
+        **Two defects in this entry, both found by measuring rather than reading.** It was numbered
+        **26**, which the ledger already defines, so the reference test's own subject — a number
+        resolving to the wrong item, the `BRIEF_M7.md` "item 36" case — was one edit from happening
+        inside the entry recording a review. And item 33's first draft cited "items 42 and 43" for
+        the two rulings: 42 exists and is about the product suite's missing check, while the regex
+        `\bitems? (\d+)\b` captures only the first number of a pair, so "43" was unchecked in both
+        directions at once. **The test as written would not have caught the second number**, and
+        reading the whole list is part of this commit. It took **two widenings and a correction**,
+        each needed because the version before it fixed the spelling in front of it, and the third
+        over-matched a date and backtracked exponentially while doing so; the four versions are set
+        out above `ITEM_REF` in `tests/test_ledger_references.py`. ("Three widenings below" stood
+        here for a round, pointing at a passage that is in the test file and not in this ledger, and
+        counting four versions as three widenings.)
+
+        **The deviation (owner ruling 4), approved, and the 13 lines named.** The ledger split was
+        to be move-only, in its own commit, with the line counts in the message. It shipped inside
+        `b03eec3` together with the sandbox, the tests and the CI change, and 13 lines left
+        `TASKS_M7.md` without arriving in `REVIEW_LOG_M7.md`. The owner accepts it and does not want
+        history rewritten. The count came from the review; the identities did not, and recording
+        "13 lines" without saying which would be this defect one level up — so they were measured
+        as a multiset difference across the two revisions, and they are three kinds:
+
+        * **Three lines are a gratuitous wording change, and it is the one that did damage.** The
+          pre-split text read *"The answer is a separate container"* and *"a container is
+          infrastructure"*; the split commit made both say **proxy**. **So the deviation and ruling
+          3's inaccurate claim are the same event** — a content edit smuggled into a move-only
+          commit is what changed the named remedy, and M8's first box was then sized from it. This
+          is the whole argument for the condition, arriving as the condition's own violation.
+
+          **What the damage actually was, measured** (the reviewer refused the first draft of this
+          sentence for asserting it instead): neither word names a complete remedy, and each leaves
+          a *different* gap open. A container has its own network namespace, which closes the
+          abstract socket, and its own mount namespace, which closes the pathname socket — but on a
+          default bridge network **its egress is wide open**, measured from a container on this
+          machine reaching `github.com:443`, `api.anthropic.com:443` and `example.com:80`.
+          `--unshare-net` plus a proxy closes the abstract socket and egress and leaves the pathname
+          socket, because `/` is still bound in. **Each closes two of the three.** So the edit did
+          not swap a complete remedy for an incomplete one; it silently moved *which* gap stayed
+          open, from egress to the filesystem socket, while the surrounding text went on claiming
+          one box would close everything. Closing all three takes both instruments, which is what
+          rulings 1 and 2 are, and what makes them two commits rather than one.
+        * **Seven lines are cross-reference repairs**, and they could not have been avoided in a
+          move-only commit. Condition 1 says move without editing; condition 2 says every decision
+          keeps a resolving reference to its evidence. Moving the evidence breaks the references, so
+          the two conditions cannot both hold in one commit: *"the round-22 and round-23 paragraphs
+          of item 24"* had to become *"of `.claude/REVIEW_LOG_M7.md`, 'Ledger item 22'"* or dangle,
+          and `tests/test_ledger_references.py` — written in the same commit — would have failed.
+          **The resolution is a third commit, not an exemption**: move, then repair references, so
+          each is reviewable on its own. Recorded as the rule for M8's split.
+        * **Three lines are re-wrapping** carried by the two above, at the 100-column margin.
+
+        **From here, a condition that says "separate commit" gets a separate commit.** Where that is
+        technically impossible, the work stops before the commit, the reason is recorded, and the
+        split goes as far as it can. The split above is the first test of that rule and it shows the
+        cost of not having had it: nothing here could tell a moved line from an edited one, and the
+        test that would have caught the dangling reference was in the same commit as the break.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 43".
 
 ## Awaiting owner decision
 
