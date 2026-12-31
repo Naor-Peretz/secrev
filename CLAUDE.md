@@ -420,10 +420,13 @@ What costs time every session, and how it goes instead:
   the staged set at every `git commit`, protected paths and executable bits marked, and **asked**
   — the owner's look happened there. **Since 2026-12-26, by owner decision, it prints and no
   longer asks**, so the look is available and nobody is stopped to take it; `hook_ask.py` has no
-  caller left. The hole that moved here is therefore covered after the fact by
-  `scripts/protected_snapshot.py` — **never at a commit**, since it is pytest's wrapper and
-  `pre-commit` runs `--fast`; it runs in the full gate and in `async-check.sh`'s background
-  pytest — and at the commit by `pr-reviewer`, not by anyone's judgment. `git add` flags are an **allowlist** (`-A`,
+  caller left. What covers the hole that moved here is `pr-reviewer`'s refusal and the printed
+  record — which names a **tracked** file and shows nothing at all for an **ignored** one, with
+  `settings.local.json` the case that matters. **`scripts/protected_snapshot.py` does not cover it,
+  and this paragraph said it did**: it compares a snapshot taken before a child command with one
+  taken after, so a write made earlier is its *baseline* rather than a change, whatever gate runs
+  it — "never at a commit, since `pre-commit` runs `--fast`" named a true fact that was not the
+  reason (M7 item 45). `git add` flags are an **allowlist** (`-A`,
   `--all`, `-u`, `--update`), checked on *every* `git add` in the line whether or not a
   protected path is named: `-f` (gitignored files — `.env`, `notes/`), `--chmod` and
   `--pathspec-from-file` are refused, as are a chain after a stage and an option before `add`.

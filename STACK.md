@@ -737,12 +737,16 @@ It is in scope for AC-10, and the rules below are binding on it.
     control, so the look it offered was not being taken. **The record remains and the decision is
     gone**, and with it the last approval any guard in `.claude/` asked for — `hook_ask.py` now
     has no caller. What answers for a protected path changed without a Write or Edit is
-    `pr-reviewer`, which refuses the commit on a finding, and that is the only one that answers
-    **here**. `scripts/protected_snapshot.py` answers afterwards: it wraps pytest, `pre-commit` runs
-    `check.sh --fast`, and `--fast` skips pytest — so it **never runs at a commit**, firing in the
-    full gate and in `async-check.sh`'s background run instead. This sentence listed it beside the
-    commit until 2026-12-28, which overstates the control inside the argument for removing a
-    control. `pr-reviewer` had never run when this was decided, which is stated here rather than in
+    `pr-reviewer`, which refuses the commit on a finding, and the printed record — which names a
+    **tracked** file and shows nothing at all for an **ignored** one, `settings.local.json`
+    included, which is where a grant auto-approving everything would be written.
+    **`scripts/protected_snapshot.py` does not answer for it at all**, and two versions of this
+    sentence said otherwise: the first listed it beside the commit, which overstates the control
+    inside the argument for removing one; the second said it "answers afterwards" because it wraps
+    pytest and `--fast` skips pytest, which is true and is not the reason. It compares a snapshot
+    taken before a child command with one taken after, so a write made before it starts is its
+    *baseline* rather than a change — whatever gate runs it, and its own docstring says "a plant
+    made outside a watched run is not seen by this at all" (M7 item 45). `pr-reviewer` had never run when this was decided, which is stated here rather than in
     a commit message because the gap is the cost; it has now, and `TASKS_M7.md` items 22, 24 and 25
     carry what its rounds refused.
   - `bash-guard.sh`, which is **unchanged in polarity**: `Bash` against a protected path still

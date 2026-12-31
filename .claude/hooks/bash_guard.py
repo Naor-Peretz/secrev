@@ -102,6 +102,52 @@ docstring carries the measurement and why narrowing it was reverted. A full shel
 parser here would be the wrong answer to H-2: enforcement
 that cannot be defeated by how a command is spelled belongs to the layers that do
 not read shell text at all.
+
+A fourth KNOWN LIMIT, and the one a session is most likely to use by accident:
+**write a script, then run it, and nothing reports the write.** `.claude/TASKS_M0.md`
+records the chain as residual risk ("Raised", item 6) on the grounds that "the
+first link is guarded" — which holds for a script under `scripts/` and fails for
+one written anywhere else, since the trigger is a test over path spellings. That
+is what M7 adds, measured rather than argued: a reordering of
+`.claude/REVIEW_LOG_M7.md` went in through a `python3 <x.py>` whose script sat in
+a scratch directory, and no guard reported either link.
+
+**Two routes permit it, and only one of them is `is_execute`.** When the line
+names no protected path, `evaluate` permits at `protected_token(command) is None`
+before any rule runs: `python3 /tmp/x.py` — and `python3 -c pass` with it — exits
+0 there, `is_execute` never consulted. `is_execute` decides only once a protected
+path *is* spelled. Its docstring argues that passing `--anything` to a script
+"grants no reach the script did not already have", true of the arguments and
+silent about a script this session wrote a minute ago.
+
+So refusing the execute category would not close this, which the first version of
+this paragraph had wrong. The fix is the inverted polarity of open question 8 in
+`.claude/TASKS_M0.md` — decide on what a command *is* — and the cost is the one
+that question already names, measured here: `sh scripts/check.sh --fast` and
+`python3 scripts/self_check.py` both reach the rules and are permitted by this
+category. Not the git hooks, which git runs rather than the Bash tool. Ledger
+item 45 names the owner.
+
+**What notices afterwards depends on the file, and for one file nothing does.**
+A write to a *tracked* protected file appears **by name** in the commit record —
+`--name-status`, so that it changed and not what changed — and **by content** in
+`pr-reviewer`'s staged diff. A write to a *new* file is invisible to both until
+someone stages it. A write to an **ignored** path is invisible to both **even
+after `git add -A`**, and `.claude/.gitignore` ignores `settings.local.json`,
+which is where a permission grant auto-approving everything would be written.
+Measured in a throwaway repository carrying the real ignore file: on disk `True`,
+in `git diff --cached` `False`, in `git diff` `False`, after `git add -A` still
+absent.
+
+Two earlier versions of this paragraph were each a false assurance. The first
+named `scripts/protected_snapshot.py` as the layer that answers afterwards; it
+snapshots, runs a child command, snapshots again and compares, so a write made
+before it starts is its *baseline*, and its own docstring says "a plant made
+outside a watched run is not seen by this at all". The second said "nothing
+detects this write except reading the staged diff", which is true of a tracked
+file and false of the one that matters most. So: this guard narrows a Bash write
+to a protected path and does not close it, and for an ignored path there is no
+layer behind it at all.
 """
 
 from __future__ import annotations
@@ -468,10 +514,12 @@ READ_VALUE_FLAGS: dict[str, frozenset[str]] = {
 # **Since 2026-12-26 it prints and no longer asks** (owner decision), so the
 # replacement is a record rather than a decision, and this category's premise is
 # weaker than when it was written. What covers a protected path changed without a
-# Write or Edit is now `protected_snapshot.py` — pytest's wrapper, so the **full**
-# gate or `async-check.sh`'s background run, and never at a commit, since
-# `pre-commit` uses `check.sh --fast` — and `pr-reviewer`'s refusal, which is the
-# only one of the two that fires at the commit itself. Staging is still the
+# Write or Edit is `pr-reviewer`'s refusal and the printed record — which names a
+# *tracked* file and shows nothing for an ignored one, `settings.local.json`
+# included. **`protected_snapshot.py` is not part of it, and this comment said it
+# was for as long as the docstring above did**: it compares a before and after
+# around a child command, so a write made earlier is its baseline whatever gate
+# runs it, and the gate it runs in was never the point. Staging is still the
 # index and never the working tree, which is the half of the original claim that
 # never depended on anyone looking.
 #

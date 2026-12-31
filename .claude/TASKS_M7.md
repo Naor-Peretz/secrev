@@ -1475,12 +1475,11 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         permitted staging a protected path *because* the look moved to commit — the 2026-09-22
         decision — and a review had demonstrated the hole it closed: a test file writing into
         `threat-models/` under the auto-approved gate, since `pytest` is code execution and `tests/`
-        is not protected. That hole is now covered **after the fact** by
-        `scripts/protected_snapshot.py` — it is pytest's wrapper and `pre-commit` runs `--fast`, so
-        it **never runs at a commit**, and it sees only a change made *during* a watched run: the
-        full gate, or `async-check.sh`'s debounced background pytest — and **at the commit** by
-        `pr-reviewer`'s
-        refusal. The second is the mechanical replacement and ~~**it has still never run**~~
+        is not protected. That hole is covered **at the commit** by `pr-reviewer`'s refusal, and
+        `scripts/protected_snapshot.py` covers the *demonstrated* case only — a write made **during**
+        a watched run, which is what a test writing under pytest is. It is **not** coverage for this
+        item's case: a write made *before* the run is its baseline rather than a change, so the clause
+        about `--fast` names a true fact that was not the reason (item 45). The second is the mechanical replacement and ~~**it has still never run**~~
         (item 20). **Superseded by item 24**: it has run, and the rounds and what each refused are
         recorded in `.claude/REVIEW_LOG_M7.md` under **"Ledger item 22"**, **"Ledger item 24"** and
         **"Ledger item 25"** — two separate review sequences, each numbering its
@@ -2208,3 +2207,77 @@ stronger fact's words is the thing this project keeps finding in other people's 
         apart — the distinction the first `$HOME` row got wrong.
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 44".
+
+45. - [ ] **A script run from Bash writes a protected path and no guard sees it** — **M8, its own
+        box, which `BRIEF_M8.md` must name. Proposed by the agent, not ruled on by the owner**: the
+        fix is open question 8's polarity, which `.claude/TASKS_M0.md` records as a decision for a
+        human, so the milestone here is a placement and the decision is still open. The first version
+        attached this to "item 33's reviewer-confinement half, because closing it is the same polarity
+        decision", and item 33 splits the other way — M8 owns exfiltration through the API, which is
+        not a polarity question, and the filesystem half, the allowlist written as a denylist, is
+        **M7's** and is item 44. So the half this resembles is the one that is not M8's, and nothing
+        else makes M8 reach this item: the PRD gives M8 the three overlays, ruling 6 names the CI
+        reviewer and the container, and `BRIEF_M8.md` does not exist yet. Item 33 records the same
+        mix-up twice before.
+        Write a script, then run it: `scope-guard.sh` hooks `Write|Edit|MultiEdit` and so reports
+        nothing about either link. Measured in M7 rather than argued — a reordering of
+        `.claude/REVIEW_LOG_M7.md` went in through a `python3 <x.py>` whose script sat in a scratch
+        directory, in a session whose whole subject was guard polarity.
+
+        **This is not new, and the first version of this item said it was.** `.claude/TASKS_M0.md`
+        records the chain under "Raised", item 6, directly below the open question this item cites,
+        on the grounds that "the first link is guarded, and the execute category permits running an
+        existing script, never creating one". **What M7 adds is that the first link is unguarded
+        outside the protected roots** — the trigger is a test over path spellings, so a script
+        written to a scratch directory is never seen going in. Only `bash_guard.py`'s own limit list
+        was silent, which is the narrow claim and the one that holds.
+
+        **Two routes permit the run, and only one is `is_execute`.** When the line names no protected
+        path, `evaluate` permits at `protected_token(command) is None` before any rule runs:
+        `python3 /tmp/x.py` exits 0 there, and so does `python3 -c pass`. `is_execute` decides only
+        once a protected path is spelled. So **refusing the execute category would not close this**,
+        which the first version presented as the costly alternative. Measured: `sh scripts/check.sh
+        --fast` and `python3 scripts/self_check.py` do reach the rules and are permitted by that
+        category, so that half of the cost is real; the git hooks are not, since git runs those
+        rather than the Bash tool.
+
+        **Why it is recorded rather than fixed here.** The fix is the inverted polarity of open
+        question 8 in `.claude/TASKS_M0.md` — decide on what a command *is* rather than on whether it
+        names a protected path — which that question already records as a decision for a human, with
+        `_staging_refusal` as its one prototype. Another refusal *rule* in `bash_guard.py` would be
+        the denylist answer to a polarity problem, which is what M7's round 21 spent fifteen rounds
+        learning not to do. The limit itself **is** documented there, in the docstring beside the
+        other three; the first version of this sentence argued against "a fourth entry in
+        `bash_guard.py`'s limit list" while this same commit adds exactly that, so a reader of the
+        ledger would have concluded the docstring entry was a mistake.
+
+        **What is in place meanwhile, stated as what it is — and for one file it is nothing.** A
+        write to a **tracked** protected file appears by *name* in the commit record
+        (`--name-status`: that it changed, not what changed) and by *content* in `pr-reviewer`'s
+        staged diff. A write to a **new** file is invisible to both until someone stages it. A write
+        to an **ignored** path is invisible to both **even after `git add -A`** — and
+        `.claude/.gitignore` ignores `settings.local.json`, which `protected_snapshot.py`'s own
+        docstring calls "where an allow rule that auto-approves everything would be written". So the
+        least visible case is the most consequential one. Measured in a throwaway repository carrying
+        the real ignore file: on disk `True`, in `git diff --cached` `False`, in `git diff` `False`,
+        after `git add -A` still absent. Neither layer is a guard, and `pr-reviewer` is the party
+        being gated.
+
+        **`scripts/protected_snapshot.py` is not one of them, and this item's first version said it
+        was.** It snapshots, runs a child command, snapshots again and compares — so a write made
+        before it starts is its baseline, not a change, which its own docstring states: "a plant made
+        outside a watched run is not seen by this at all". It covers writes made *during* the pytest
+        run it wraps and nothing else. The first version also located the shortfall in `pre-commit`
+        running `--fast`; running the wrapper at every commit would still miss this entirely, so the
+        clause named a true fact that was not the reason. A control credited with work it documents
+        being unable to do is worse than no control named, because it closes the question.
+
+        What would make this item wrong: a mechanism that sees a protected-path write at the moment
+        it happens, whatever tool made it, without a human reading a diff.
+
+        **How it was found**: not by a guard. The session that did it wrote it down, the reviewer
+        then found the *citation* wrong, and two further rounds found this item's own account of the
+        gap wrong in three more ways. That is the weakest possible discovery path and is the reason
+        for the box.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Round 8 of the proxy commit".

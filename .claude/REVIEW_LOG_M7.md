@@ -4142,12 +4142,217 @@ decision, which is the one thing a records file exists to prevent.
 
 Round 5's section was moved below Round 6's to fix it. **That move went in
 through a script run from Bash, not through the Edit tool**, so `scope-guard.sh`
-did not see a write to `.claude/` — the hole `bash-guard.sh` documents in its own
-KNOWN LIMITs, since "running an existing script" is a permitted category and a
-script can write anything. The move was asserted to be pure (the sorted line
-multisets before and after differ only in the restored heading, and the line
-count is unchanged), but an assertion inside the thing doing the writing is not
-the guard, and the guard is what was bypassed.
+did not see a write to `.claude/`. `bash_guard.py` permits it: `is_execute` takes
+running an existing script as a category and argues that passing `--anything` to
+one "grants no reach the script did not already have", which is true of the
+arguments and says nothing about a script this session just wrote. The move was
+asserted to be pure — the sorted line multisets before and after differ only in
+the restored heading, and the line count is unchanged — but an assertion inside
+the thing doing the writing is not the guard, and the guard is what was bypassed.
+
+**This was first recorded here as "the hole `bash-guard.sh` documents in its own
+KNOWN LIMITs", and that citation was false** (F7). There are three such limits in
+`bash_guard.py`'s docstring — path spellings, git's own name resolution, and
+unmodelled shell syntax — and none of them is this. Citing a record that does not
+exist is worse than citing none: it reads as "already known, already weighed" and
+stops the next reader looking. So it is **not** recorded as known. It is recorded
+now, in two places: a fourth KNOWN LIMIT in `bash_guard.py`, where the other
+three are and where whoever changes `is_execute` will read it, and ledger item 45,
+which names an owner. Pointing it at item 44 was the first attempt and was wrong
+in the same way as the citation — item 44 is the sandbox's masking, a different
+subject, and a reader sent there finds no mention of this.
+
+### Round 8 of the proxy commit — three stale claims and a citation to nothing
+
+F1 fixed; three notes, all correct, and none of them blocking. The commit landed
+before they were answered, which is the grammar working as specified — a note
+does not block — and they are answered here because a `CONFIRMED` note is still a
+defect.
+
+**F5, third form: the start line was matched by substring.** `"PROXY_PID=$!" in
+ln` also matches `PROXY_PID=$!; if false; then`, and then the lines after it hold
+nothing that runs, so the trap below is never installed and the earlier `EXIT`
+trap stays live: key removed, proxy still listening. A construct does not have to
+be on a line of its own to wrap the trap — which is the third time this one
+finding has come back narrower, and each time because the *anchor* was wrong
+rather than the rule.
+
+Equality alone would have refused a trailing comment, which wraps nothing, so the
+comparison stops at the line's first `#` — and that is safe here for a reason
+that had to be checked rather than assumed: this line assigns `$!` and holds no
+quotes, so there is no `#` on it that is not a comment. If one is ever introduced
+the equality fails and says so. The missing-anchor case now asserts rather than
+raising `StopIteration`, because "this anchor no longer exists" and "the proxy is
+no longer started in the background" need different answers and a traceback gives
+neither.
+
+**F6: three comments still said the read was comment-stripped**, in the same
+change that stopped stripping — including a docstring line four lines above the
+comment explaining why stripping was abandoned. A maintainer trusting the
+docstring could restore `_shell_code` and reopen F1. All three corrected, and so
+was "does not depend on a comment model at all": skipping a line whose first
+non-blank character is `#` **is** a comment model. It is a smaller one, and the
+difference that matters is that it says nothing about where a `#` may appear
+*inside* a line, which is the part that was wrong — overstating it was the same
+error one size down.
+
+**F7 is the one worth the most.** The paragraph above recording the Bash write
+called it "the hole `bash-guard.sh` documents in its own KNOWN LIMITs". There are
+three such limits and none of them is this. **A citation to a record that does
+not exist is worse than no citation**: it reads as already known and already
+weighed, and stops the next reader looking. Recorded in two places now — a fourth
+KNOWN LIMIT in `bash_guard.py`, where the other three are and where whoever
+changes the mechanism will read it, and ledger item 45, which names an owner. The
+first attempt pointed it at item 44, which is the sandbox's masking: wrong in the
+same way as the citation it was fixing.
+
+Twenty-seven mutations and four must-pass controls.
+
+### Round 9 of the proxy commit — four false statements inside a correction
+
+The correction to a false citation was itself wrong in four ways, which is the
+sharpest version of this branch's recurring shape: the finding was right, the
+record of it was not, and nothing red.
+
+**The control credited with catching this cannot see it** (blocking).
+`scripts/protected_snapshot.py` was named as "the layer that answers afterwards",
+in the guard's limits and in item 45. It snapshots, runs a child command,
+snapshots again and compares — so a write made *before* it starts is its baseline,
+not a change, and its own docstring says "a plant made outside a watched run is
+not seen by this at all". Item 45 then located the shortfall in `pre-commit`
+running `--fast`; running the wrapper at every commit would miss this entirely, so
+that clause named a true fact that was not the reason. **A control credited with
+work it documents being unable to do is worse than naming none**, because it
+closes the question. What actually sees this write is a diff someone reads: the
+commit record, and `pr-reviewer` on the staged tree — the second of which is the
+party being gated.
+
+**The mechanism named was the wrong one.** Both records said `is_execute` permits
+the run and that refusing that category would be the costly fix. Measured: when
+the line names no protected path, `evaluate` permits at
+`protected_token(command) is None` **before any rule runs** — `python3 /tmp/x.py`
+exits 0 there with `is_execute` never consulted, and so does `python3 -c pass`.
+`is_execute` decides only once a protected path is spelled. So refusing the
+category would not close it. The conclusion — open question 8's inverted polarity
+— survives; the reason given for it did not. The cost was also overstated: `sh
+scripts/check.sh --fast` and `python3 scripts/self_check.py` are genuinely in that
+category, the git hooks are not, because git runs those rather than the Bash tool.
+
+**"Not recorded as known" was itself false.** `.claude/TASKS_M0.md` records this
+chain under "Raised", item 6, *directly below* the open question item 45 cites.
+The narrow claim — that `bash_guard.py`'s own limit list was silent — holds, and
+that is all that holds. What M7 adds is sharper than either: item 6 says "the
+first link is guarded", which is true for a script under `scripts/` and **false
+for one written to a scratch directory**, which is what happened here.
+
+**And item 45's evidence pointer named a section that does not contain the
+evidence** — "Round 7" rather than Round 8. The same defect as the citation the
+commit existed to correct, in the commit correcting it, one field over. It also
+argued against "a fourth entry in `bash_guard.py`'s limit list" while that commit
+adds exactly that: the rejected option is another refusal *rule*, and a limit
+documented beside the other three is the opposite of one.
+
+**F5, fourth form, and it reverses the previous round's reasoning.** Round 8
+replaced an equality test with a comparison against the line up to its first `#`,
+so that a trailing comment would be admitted, and said that a `#` introduced any
+other way would make "the equality fail and say so". The opposite is true: in
+shell a `#` in the middle of a word is literal, so `PROXY_PID=$!#; if false; then`
+sets the variable to `<pid>#` and opens the `if` — measured as `[3849942#]` —
+while `split("#", 1)[0]` discarded it and the comparison *passed*. Cutting at the
+first `#` was weaker than the equality it replaced. The anchor is now
+`\s*PROXY_PID=\$!(\s+#.*)?`: whitespace then `#` is what makes a comment a
+comment, and that is the whole of the model.
+
+Twenty-nine mutations caught and six must-pass controls still passing — and the
+thirtieth mutation was not a mutation. `PROXY_PID=$!` followed by a **tab** and
+`#; if false; then` was in the mutation set and was reported missed; measured,
+`P=$!\t#; if false; then` prints `[4028017] reached`, because a tab is a word
+separator and so the `#` does start a comment, the `if` never opens and the trap
+is installed. It is a no-op, the test is right to pass it, and it moved to the
+must-pass set. **Second round running that the mutation list asserted the wrong
+thing about a correct fix** — the first was "one blank line before it". A probe
+that only counts refusals is as capable of being wrong as the rule it measures,
+and the cost of getting it wrong is a "fix" that adds a false refusal.
+
+### Round 10 of the proxy commit — the least visible case is the most consequential
+
+**"Only two things see this write" is false for the one file that matters**
+(blocking). Round 9 replaced a false control with "the commit record and
+`pr-reviewer`, both a diff someone reads". True of a *tracked* file.
+`.claude/.gitignore` ignores `settings.local.json` — which
+`protected_snapshot.py`'s own docstring calls "where an allow rule that
+auto-approves everything would be written" — and `commit_review.py` runs only
+`git diff --cached` and `git diff`, neither of which lists an ignored or
+untracked path. Measured in a throwaway repository carrying the real ignore file:
+on disk `True`, in `--cached` `False`, in `diff` `False`, **and still absent after
+`git add -A`**. A new untracked file is invisible until someone stages it. The
+commit record is also not a diff: `--name-status` shows *that* a file changed, not
+what. So three successive versions of this paragraph each overstated the layer
+behind the guard, and the third failed on the case the first two would have
+mattered for most.
+
+**`\s` is wider than the shell's word separators** (F5, fifth form). Round 9's
+anchor `\s*PROXY_PID=\$!(\s+#.*)?` reads a no-break space, carriage return, form
+feed or vertical tab before `#` as starting a comment. Measured against `/bin/sh`
+for six characters: space and tab do start one, the other four do **not** — the
+`#` stays literal and the `if` opens. `[ \t]` agrees with the shell on all six.
+`splitlines()` compounded it by breaking the line at `\f` and `\v`, so the tail
+looked like a whole-line comment, and `read_text` translates a lone CR into a
+newline. Now `read_bytes().decode()` and `split("\n")`, with a comment modelled as
+`[ \t]*#`, measured to cost nothing: the two readings differ by one trailing empty
+line and collect the identical eight statements. Five forms of one assertion, each
+narrowing a model of shell text — which is the argument `bash_guard.py` reached in
+round 21 and this test reached one construct at a time.
+
+**A milestone assigned through the wrong half of another item** (F8). Item 45 read
+"M8, with item 33's reviewer-confinement half, because closing it is the same
+polarity decision". Item 33 splits the other way: M8 owns exfiltration through the
+API, not a polarity question, while the filesystem half — the allowlist written as
+a denylist — is **M7's** and is item 44. Nothing else makes M8 reach item 45. It
+now has its own box for `BRIEF_M8.md` to name, **and says the agent proposed the
+milestone rather than the owner ruling on it**, which matters because the fix is
+open question 8's polarity and `TASKS_M0.md` records that as a decision for a
+human. Item 33 records the same mix-up twice before.
+
+**The claim is now pinned, and pinning it caught the same defect a sixth time.**
+Nothing held "an ignored path is invisible", so a new assertion builds a
+throwaway repository with the real `.gitignore` and checks both halves. Its first
+version tested `"settings.local.json" not in reason` and **failed against the
+hook's own printed sentence**, which names the file in order to say it is
+invisible — the `"x" in file_text` defect, inside the assertion written to pin the
+claim. It now tests the record's *entries*, a status and a path, and not the prose
+around them.
+
+Defeat-tested against an unmutated copy: removing the ignore rule reddens it,
+making the record stop naming entries reddens it, and rewording the printed
+sentence leaves it green, which is the control the first version would have
+failed. **The fourth mutation is not isolatable and is recorded rather than
+replaced**: swapping `commit_review.py`'s staged command for one that *does* list
+ignored files (`status --porcelain -uall --ignored`, measured to list it where
+`--name-status` does not) leaves this assertion green and turns **nine others**
+red, because the output shape is part of the record's contract and `_entries`
+parses pairs. A faithful mutation would have to rewrite the parser as well. The
+half that is mutable — the ignore rule — is caught; the half that is not is caught
+elsewhere, and neither is caught by an assertion written to pass.
+
+**The same false claim in four more places, and the printed one first** (F9,
+pre-existing). Round 9 corrected `bash_guard.py`'s docstring and left lines
+507–511 of the same file saying the opposite, with `commit-review.sh`'s header and
+**its printed message** agreeing with the old version — so the guard contradicted
+itself on screen at every commit. Swept with `git grep -n "protected_snapshot"`
+from the root, no pathspec: the printed string fixed first, then the two product
+comments, then `CLAUDE.md`, `STACK.md` §8 (binding, through spec-guard) and this
+ledger. `TASKS_M5.md`, `TASKS_M6.md` and `receipts.md` are left alone — they
+record what the rule was, which is right. Round 9's own correction had asked for
+exactly this sweep and ran it only over the two files it was editing.
+
+One correction of the reviewer, measured rather than assumed. Checking its claim
+that a JSON-wrapped probe exits 0, that probe was the wrong shape: `bash_guard.py`
+takes the **raw command text**, and `lib/hook_input.py` does the JSON extraction
+in the wrapper. A JSON-wrapped command measures the tokenisation of the JSON. The
+reviewer's own raw-text probes were right, and the first conclusion drawn from
+re-measuring them — that the guard exits 0 on unparseable stdin, an H-9 defect —
+was an artefact of the wrong harness and is not a finding.
 
 ### Round 7 of the proxy commit — the comment model, and a slack of one line
 

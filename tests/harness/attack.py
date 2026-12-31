@@ -2106,6 +2106,56 @@ def test_commit_review_reports_the_staged_set_and_marks_protected_paths() -> Non
     assert "1 protected path(s) staged" in reason
 
 
+def test_the_record_is_silent_on_an_ignored_protected_path() -> None:
+    """Four files now state that the record names a *tracked* protected path and
+    shows nothing for an **ignored** one. Nothing held that, and the claim is
+    load-bearing: it is the reason M7 item 45 exists and the reason the printed
+    message no longer credits `protected_snapshot.py`.
+
+    `settings.local.json` is the case that matters — `protected_snapshot.py`'s
+    docstring calls it "where an allow rule that auto-approves everything would be
+    written" — so the least visible path is the most consequential one. This
+    asserts both halves, because either one changing makes the records false: the
+    real `.claude/.gitignore` ignores that name, and the record does not list it
+    even once `git add -A` has run. Three successive versions of those records
+    named a layer that does not cover this, which is why the claim is pinned here
+    rather than restated a fifth time (F7, round 10).
+    """
+    ignore = (HOOKS.parent / ".gitignore").read_text(encoding="utf-8")
+    assert "settings.local.json" in ignore, (
+        "`.claude/.gitignore` no longer ignores settings.local.json — the records in "
+        "bash_guard.py, commit-review.sh, CLAUDE.md and STACK.md say it does, and the "
+        "whole point of naming it is that it is the invisible case"
+    )
+    with commit_tree() as tmp:
+        root = Path(tmp)
+        (root / ".claude" / ".gitignore").write_text(ignore, encoding="utf-8")
+        (root / ".claude" / "settings.local.json").write_text("{}\n", encoding="utf-8")
+        stage(root, "threat-models/_agentic-core.md")
+        git = shutil.which("git")
+        assert git
+        subprocess.run([git, "-C", str(root), "add", "-A"], check=True, capture_output=True)
+        rc, out, _ = commit_review(root, 'git commit -m "docs"')
+    assert rc == PASS_THROUGH
+    assert notes(out), "the record went silent — then nothing is visible, tracked or not"
+    reason = note_text(out)
+    # **Over the entries, not over the record.** The first version tested
+    # `"settings.local.json" not in reason` and failed — against the hook's *own
+    # printed sentence*, which names the file to say it is invisible. That is the
+    # `"x" in file_text` defect this suite has been corrected for five times,
+    # inside the assertion written to pin the claim. An entry is a status and a
+    # path; the prose around it is not.
+    entries = [ln for ln in reason.splitlines() if re.match(r"\s+[A-Z?!]{1,2}\s+\S", ln.rstrip())]
+    assert any("threat-models/_agentic-core.md" in ln for ln in entries), (
+        "the record stopped naming a tracked protected path, which is the half it does cover"
+    )
+    assert not [ln for ln in entries if "settings.local.json" in ln], (
+        "the record now lists an ignored path as an entry. That is better coverage, and it "
+        "makes four files false in the other direction: each says this case is invisible. "
+        "Correct them rather than deleting this, and reconsider item 45's size"
+    )
+
+
 def test_commit_review_shows_executable_bits_both_ways_they_arrive() -> None:
     """`--chmod` is now refused at staging, but a mode can still reach the index
     another way, and no guard reads modes — so the checkpoint names them.
@@ -3956,8 +4006,9 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
     # code, and the test passed on a hook that no longer kills the proxy.
     second = _hook_block(hook, '\ntrap \'kill "$PROXY_PID"', "' EXIT").lstrip("\n")
     # Where this trap sits is checked in the test below, against the
-    # comment-stripped text: here the raw hook is what gets executed, and reading
-    # the position from it let a commented-out trap be the anchor (F3).
+    # raw lines of the hook with whole-line comments skipped: here the raw hook is
+    # what gets executed, and reading the position from it, comments included, let
+    # a commented-out trap be the anchor (F3).
     assert second.startswith("trap "), (
         "the EXIT trap beside the egress proxy is no longer a line of its own; it "
         "is the trap that is live when the key reaches $PRIV/bwrap.args, so this "
@@ -4084,8 +4135,9 @@ def test_the_hook_installs_these_traps_and_no_others() -> None:
     `trap` does needs a shell parser and this is the rule that enumerates
     nothing. What remains is compared as an **ordered list of whole statements**,
     which covers an addition, a removal, a duplicate and a reordering in one
-    assertion rather than four. Both reads are of the comment-stripped text, so a
-    commented-out trap is not a trap in either direction.
+    assertion rather than four. Both reads are of the **raw** lines, skipping a
+    whole-line comment, so a commented-out trap is not a trap in either
+    direction.
     """
     # **The raw lines, skipping only a whole-line comment** (F1, third form).
     # `_shell_code` cuts each line at its first `#` — and `#` is not a comment
@@ -4097,12 +4149,25 @@ def test_the_hook_installs_these_traps_and_no_others() -> None:
     # everything after it dropped. Measured: over this hook the two readings
     # collect the identical eight statements, skipping five whole-line comments,
     # and no heredoc body here mentions the token — so the narrower rule costs
-    # nothing and does not depend on a comment model at all.
-    lines = (HOOKS / "pr_review.sh").read_text(encoding="utf-8").splitlines()
+    # nothing. It still has a comment model — a line whose first non-blank
+    # character is `#` — and that is the whole of it, rather than a rule about
+    # where a `#` may appear *inside* a line, which is the part that was wrong.
+    # **`read_bytes` and `split("\n")`, not `read_text` and `splitlines()`** (F5,
+    # fifth form). `read_text` translates a lone CR into a newline and
+    # `splitlines()` breaks on `\f`, `\v`, `\r` and more, none of which ends a
+    # line for the shell — so a line the shell reads whole arrived here as two,
+    # and the second half looked like a whole-line comment. Measured over this
+    # hook: the two readings differ by one trailing empty line and collect the
+    # identical eight statements.
+    lines = (HOOKS / "pr_review.sh").read_bytes().decode("utf-8").split("\n")
+    # A comment is `[ \t]*#`, which is the shell's own rule: at the start of a
+    # word, and space and tab are the only separators here. `lstrip()` strips
+    # Python's whitespace, which is wider.
+    comment = re.compile(r"[ \t]*#")
     occurrences = [
         (i, ln)
         for i, ln in enumerate(lines)
-        if re.search(r"\btrap\b", ln) and not ln.lstrip().startswith("#")
+        if re.search(r"\btrap\b", ln) and not comment.match(ln)
     ]
     embedded = [ln.strip() for _i, ln in occurrences if not ln.strip().startswith("trap ")]
     assert not embedded, (
@@ -4145,10 +4210,34 @@ def test_the_hook_installs_these_traps_and_no_others() -> None:
     # trap commented out and re-appended at the end, because that leaves the
     # order unchanged — and it leaves the review running with only the earlier
     # trap live, which removes $PRIV but does not kill the proxy: the key safe, a
-    # listening proxy leaked. Measured against the stripped text, so the comment
-    # is not the anchor.
-    started = next(
-        i for i, ln in enumerate(lines) if "PROXY_PID=$!" in ln and not ln.lstrip().startswith("#")
+    # listening proxy leaked. A whole-line comment is skipped, so the comment left
+    # behind is not the anchor.
+    # **The whole statement, not a substring of the line** (F5, second form).
+    # With `in`, `PROXY_PID=$!; if false; then` matched, the lines after it held
+    # nothing that runs, and the trap below was never installed — so the earlier
+    # `EXIT` trap stayed live and the proxy kept listening. A construct does not
+    # have to be on a line of its own to wrap the trap. A *trailing comment* does
+    # not wrap anything, though, and equality alone would refuse one — so a
+    # comment is matched rather than cut off. **Cutting at the first `#` was the
+    # next version and was worse than equality**: in shell a `#` in the middle of
+    # a word is literal, so `PROXY_PID=$!#; if false; then` sets the variable to
+    # `<pid>#` and opens the `if` — measured, `[3849942#]` — while `split("#")`
+    # discarded the `#` and everything after it and the comparison *passed*. The
+    # comment beside it claimed the opposite would happen. A comment is therefore
+    # whitespace then `#`, which is what makes one a comment in the first place —
+    # **and `[ \t]`, not `\s`**, because `\s` is wider than the shell's word
+    # separators (F5, fifth form). Measured against `/bin/sh` for six characters:
+    # a space and a tab start a comment, a no-break space, a carriage return, a
+    # form feed and a vertical tab do **not** — each leaves the `#` literal and
+    # opens the `if` — while `\s` matched all six and `[ \t]` agrees with the
+    # shell on all six.
+    anchor = re.compile(r"[ \t]*PROXY_PID=\$!([ \t]+#.*)?")
+    started = next((i for i, ln in enumerate(lines) if anchor.fullmatch(ln)), None)
+    assert started is not None, (
+        "pr_review.sh no longer starts the egress proxy with a line reading exactly "
+        "`PROXY_PID=$!`, so nothing here can say where its EXIT trap belongs. If the "
+        "line changed, change this anchor with it; if the proxy is no longer started "
+        "in the background, the trap that kills it needs rethinking, not re-anchoring"
     )
     trapped = occurrences[-1][0]
     # **Nothing that runs, between the two.** A slack of two lines admitted
