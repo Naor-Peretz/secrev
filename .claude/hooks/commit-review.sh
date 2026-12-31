@@ -17,11 +17,14 @@
 # answer.** The 2026-09-22 decision permitted staging a protected path *because*
 # the look moved here (`bash_guard.py`, the `git add` category). With no look,
 # the remaining coverage of a protected path that changes without a Write or
-# Edit is `scripts/protected_snapshot.py` — pytest's wrapper, so the **full**
-# gate or `async-check.sh`'s background run, and never at this commit, since
-# `pre-commit` uses `check.sh --fast` — and `pr-reviewer`, which refuses the
-# commit on a finding and is therefore the only one of the two that fires here.
-# The record this hook prints is what a reader has instead of a decision.
+# Edit is `pr-reviewer`, which refuses the commit on a finding, and the record
+# this hook prints — which names a *tracked* file and shows nothing at all for an
+# ignored one, `settings.local.json` among them. **`scripts/protected_snapshot.py`
+# is not part of that answer and this comment said it was**: it compares a
+# snapshot taken before a child command with one taken after, so a write made
+# before it starts is its baseline rather than a change, whatever gate runs it.
+# M7 item 45 carries the measurement. The record this hook prints is what a
+# reader has instead of a decision.
 #
 # The logic lives in commit_review.py; this wrapper moves bytes, and every path
 # that cannot complete exits 2 (H-1) — a commit whose contents could not be
@@ -79,8 +82,10 @@ fi
 printf '%s\n\n%s\n' "$reason" \
 "Nothing is blocked — this hook reports and no longer asks (owner, 2026-12-26).
 What remains against a protected path changed without a Write or Edit, here at
-the commit, is pr-reviewer's refusal. protected_snapshot.py covers it only
-afterwards: it wraps pytest, which the fast gate this commit runs skips." \
+the commit, is pr-reviewer's refusal, and the set above — which lists a tracked
+file by name and shows nothing for an ignored one such as settings.local.json.
+protected_snapshot.py does not cover this: it compares a before and after around
+pytest, so a write made earlier is its baseline (M7 item 45)." \
   | "$SYSPY" -I -S "$NOTE" || {
     echo "commit-review: could not print the staged set — refusing rather than" >&2
     echo "recording a commit nobody was shown (H-1, H-9)." >&2

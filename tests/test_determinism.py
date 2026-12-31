@@ -888,9 +888,32 @@ def test_the_prefix_test_never_reaches_outside_the_tree(tmp_path: Path) -> None:
         # A prefix inside the tree that cannot be `lstat`ed: unknown is not
         # "not a link", so the text declines and the resolver is asked — which
         # is observable as the link itself being `stat`ed.
-        statted.clear()
-        assert inventory._escapes(root, root / "viaclosed") is True
-        assert root / "viaclosed" in statted, "an unreadable prefix must not answer by itself"
+        #
+        # **This row alone needs `closed` to be closed** (external review,
+        # 2026-12-29 F9, after its first version skipped the whole test). Root
+        # searches a `0o000` directory, so the prefix is readable, `viaclosed`
+        # resolves and the row answers a different question — a false failure
+        # about the environment. Every assertion above is independent of file
+        # modes and was measured to pass without this guard, so the guard is
+        # here rather than at the top: a root user keeps the checks that the
+        # walk never touches anything outside the tree, and loses only the one
+        # that cannot mean anything for them.
+        #
+        # A probe and not `os.geteuid() == 0`, which is the idiom the
+        # unreadable-file tests already use and the stronger question — it also
+        # answers for `CAP_DAC_OVERRIDE` short of full root, and for a
+        # filesystem that does not enforce modes at all. The mode is restored on
+        # the skip branch itself; the `finally` is not reached from there, and
+        # an earlier version of this comment claimed it was (F8).
+        try:
+            (closed / "sub").stat()
+        except PermissionError:
+            statted.clear()
+            assert inventory._escapes(root, root / "viaclosed") is True
+            assert root / "viaclosed" in statted, "an unreadable prefix must not answer by itself"
+        else:  # pragma: no cover - this user searches an unsearchable directory
+            closed.chmod(0o700)
+            pytest.skip("this user ignores directory modes, so `closed` is not unsearchable")
 
     finally:
         monkeypatch.undo()

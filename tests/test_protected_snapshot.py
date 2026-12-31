@@ -520,7 +520,30 @@ def test_a_test_that_locks_a_watched_file_cannot_stop_the_gate(repo: Path) -> No
     could not run: the file *changed*, and it is reported as `locked` rather
     than folded into `changed`, because the remedy is a file mode and not an
     edit.
+
+    **Skipped for a user that ignores file modes** (external review, 2026-12-29).
+    `locked` is derived from a *read* failing, not from the mode — so as root the
+    content is unchanged, nothing is reported, and the run exits 0: a false
+    failure about an environment rather than about the code. The check is written
+    as a probe rather than as `os.geteuid() == 0`, which is the idiom the
+    symlink tests already use and the stronger question — it also answers for
+    `CAP_DAC_OVERRIDE` without full root, and for a filesystem that does not
+    enforce modes at all. CI does not run as root, so nothing here is lost.
     """
+    probe = repo / "src" / "mode-probe.py"
+    probe.write_text("x = 1\n", encoding="utf-8")
+    probe.chmod(0o000)
+    try:
+        probe.read_bytes()
+    except PermissionError:
+        pass
+    else:  # pragma: no cover - this user ignores file modes
+        probe.chmod(0o644)
+        probe.unlink()
+        pytest.skip("this user ignores file modes, so chmod 000 does not make a file unreadable")
+    probe.chmod(0o644)
+    probe.unlink()
+
     result = suite(repo, "import os\nos.chmod('src/x.py', 0o000)\n")
     assert result.returncode == 1, result.stdout + result.stderr
     assert "locked    src/x.py" in result.stderr

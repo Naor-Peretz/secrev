@@ -139,6 +139,75 @@ jobs:
           mv gitleaks "$HOME/.local/bin/gitleaks"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The guard assertions that run the pre-commit reviewer need `bwrap`,
+      # which since 2026-12-29 it must run under or produce no verdict at all
+      # (owner condition 6). `bwrap` is Linux-only and nothing here installed
+      # it, so this job would have gone red on both platforms — measured by a
+      # reviewer with only `bwrap` removed from PATH, each one failing. They are
+      # named by their call to `_requires_bwrap` and not counted here: round 4
+      # wrote "four" in three places from one measurement and had missed a
+      # fifth (round 5, F15).
+      #
+      # **It starts, or this step fails.** A `|| true` here, or leaving the
+      # package to be absent and the assertions to skip, is the `skipped: not
+      # installed` collapse the gate itself refuses (H-1): those assertions
+      # are about a confinement boundary, so "could not check" has to be loud.
+      # On macOS they skip **by name and in the summary line**, because there
+      # the platform cannot host the thing being asserted — a different state
+      # from a Linux runner whose package is missing, and `attack.py` keeps the
+      # two apart rather than treating both as absence.
+      - name: bubblewrap (Linux only; the reviewer refuses to run without it)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          # Not `--version`: that answers whether the binary parses its own
+          # flags, and the failure this guards against is a kernel one — this
+          # distribution restricts unprivileged user namespaces for a binary
+          # with no AppArmor profile, which is exactly how Claude's own sandbox
+          # failed here. So the check is a real sandbox doing a real thing.
+          #
+          # `|| out="failed: exit $?"` because of `set -eu` (round 5, F21): a
+          # failing command substitution ends the script at that line, so the
+          # `::error::` below — the only thing that would explain the failure —
+          # could never print in the one case it was written for. The step still
+          # failed, silently, which is the shape of a diagnostic that exists
+          # only on the path it cannot reach.
+          # **The hook's own network flag, not the one it used to carry** (F9).
+          # This read `--share-net` until 2026-12-30, after the hook moved to
+          # `--unshare-net`: unsharing makes bwrap configure loopback in the new
+          # namespace, which is a step a restricted runner can refuse on its
+          # own. The preflight could then pass while every sandbox launch in the
+          # harness tests failed, and this step's whole purpose is to be the one
+          # place that says why. A preflight testing flags the thing it gates no
+          # longer uses answers a question nobody asked.
+          # **The mount shape followed the hook a second time** (ruling 2,
+          # 2026-12-31). This read `--ro-bind / /` until the mounts became an
+          # allowlist, and `/` is the easier request: bwrap inherits a populated
+          # root, so the four recreated symlinks are never exercised. Measured
+          # while writing this: `--ro-bind /usr /usr` with **`/bin` alone**
+          # cannot exec at all — `execvp: No such file or directory`, which is
+          # the dynamic loader behind `/lib64` and not the binary — and the same
+          # line fails for `/usr/bin/echo` named directly, so the error is the
+          # mount set rather than the path. All four links are what the hook
+          # emits and all four are what it takes. A preflight passing on a shape
+          # the hook does not use is this step's own stated failure, and the one
+          # it would have had: `/` passes on a runner where this does not.
+          out=$(bwrap --unshare-all --unshare-net --ro-bind /usr /usr \
+                      --symlink usr/bin /bin --symlink usr/sbin /sbin \
+                      --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+                      --tmpfs /home \
+                      /bin/echo confined 2>&1) || out="failed: exit $?, $out"
+          test "$out" = confined || {
+            echo "::error::bwrap is installed but cannot start a sandbox: $out"
+            echo "::error::On a runner image that restricts unprivileged user"
+            echo "::error::namespaces, bwrap needs its AppArmor profile; check"
+            echo "::error::kernel.apparmor_restrict_unprivileged_userns."
+            exit 2
+          }
+          echo "bwrap: $(bwrap --version), sandbox starts"
+
       - name: harness gate
         run: sh .claude/check.sh
 

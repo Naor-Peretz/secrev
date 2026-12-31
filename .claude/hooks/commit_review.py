@@ -544,8 +544,9 @@ def tree_may_change(command: str) -> bool:
       operator* ended each segment, and `segments()` drops operators by design —
       the fix belongs beside that function in `bash_guard.py`, where one
       definition can serve both, rather than as a second lexer here. Recorded in
-      `TASKS_M7.md` item 34, the open box, with the detail under F19 in item 25
-      — which is ticked, so it records the finding and does not hold it.
+      `TASKS_M7.md` item 34, the open box, with the detail under F19 in
+      `REVIEW_LOG_M7.md`, "Ledger item 25" — whose ledger entry is ticked, so it
+      records the finding and does not hold it.
     - **A heredoc body reads as unknown**, because the lexer splits the message
       text into segments and `_is_a_read` then tests the message's own words as
       command names. The body of this function says why that is stated rather

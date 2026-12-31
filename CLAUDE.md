@@ -226,6 +226,18 @@ boundary rather than done, by owner decision — TASK-M1-010's macOS run, which 
 `BRIEF_M2.md` §4 because a carried obligation that lives only in a commit message stops being one,
 and which M2's push closed.
 
+**A ledger holds decisions, boxes and open items; the rounds behind them live in
+`.claude/REVIEW_LOG_M*.md`** (owner decision, 2026-12-29). `TASKS_M7.md` had reached 4,633 lines,
+most of it round-by-round review transcript, and a decision buried in that is a decision nobody
+finds — which is the one thing a ledger exists to prevent. **A new round is written to the log, not
+to the ledger**, and M8 starts with the separation rather than arriving at it. The two stay one
+reference apart: an item whose evidence moved carries a "Rounds and evidence" line naming its
+section, and `tests/test_ledger_references.py` holds that every such reference resolves — the
+cross-references broke five ways on the first attempt at the split and nothing here could see it,
+so the test is the check that sentence used to only claim. An **answer** to a reviewer finding still
+belongs in the ledger: `pr-reviewer` reads `TASKS_M*.md` for one and nothing else, so an answer
+written only in the log settles nothing.
+
 **M7's ledger is `.claude/TASKS_M7.md`, and it was committed in its own commit ahead of the brief
 that names it** — as M6's was, and for the reason M5 recorded as a finding about itself: nothing
 asserts a brief's named ledger exists, and `BRIEF_M5.md` §1 pointed at `TASKS_M5.md` for a full
@@ -408,10 +420,13 @@ What costs time every session, and how it goes instead:
   the staged set at every `git commit`, protected paths and executable bits marked, and **asked**
   — the owner's look happened there. **Since 2026-12-26, by owner decision, it prints and no
   longer asks**, so the look is available and nobody is stopped to take it; `hook_ask.py` has no
-  caller left. The hole that moved here is therefore covered after the fact by
-  `scripts/protected_snapshot.py` — **never at a commit**, since it is pytest's wrapper and
-  `pre-commit` runs `--fast`; it runs in the full gate and in `async-check.sh`'s background
-  pytest — and at the commit by `pr-reviewer`, not by anyone's judgment. `git add` flags are an **allowlist** (`-A`,
+  caller left. What covers the hole that moved here is `pr-reviewer`'s refusal and the printed
+  record — which names a **tracked** file and shows nothing at all for an **ignored** one, with
+  `settings.local.json` the case that matters. **`scripts/protected_snapshot.py` does not cover it,
+  and this paragraph said it did**: it compares a snapshot taken before a child command with one
+  taken after, so a write made earlier is its *baseline* rather than a change, whatever gate runs
+  it — "never at a commit, since `pre-commit` runs `--fast`" named a true fact that was not the
+  reason (M7 item 45). `git add` flags are an **allowlist** (`-A`,
   `--all`, `-u`, `--update`), checked on *every* `git add` in the line whether or not a
   protected path is named: `-f` (gitignored files — `.env`, `notes/`), `--chmod` and
   `--pathspec-from-file` are refused, as are a chain after a stage and an option before `add`.
@@ -747,15 +762,115 @@ them, no tool that can write to a protected path is unwatched (H-3).
 Agents: `plan-reviewer`, `python-reviewer`, `pr-reviewer`, `gate-resolver`,
 `documentation-architect`, `web-research-specialist`. **`pr-reviewer` is the only one a hook
 blocks on**: `.claude/hooks/pr_review.sh` runs it over an export of the staged tree on every local
-commit. **Nothing confines it to that export, and an OS sandbox was tried and removed** (owner
-decision, 2026-12-27): it could not start here — every command including `echo ok` died in its
-seccomp step, `failIfUnavailable: true` did not fail, and `$HOME/sandbox-probe` was absent only
-because nothing ran, so "confined" read exactly like "could not execute" (H-1). What replaces it is
-detection rather than prevention: the hook compares the repository's `git status` and diffs before
-and after, and a commit whose tree changed is refused as an incident. **It is not a content hash and
-the earlier wording said it was** — `git status` lists an existing untracked or ignored file by name
-rather than by content, so an overwritten `.env` or anything under `.git/` passes it (M7 item 24,
-F18). The reviewer must also delete `review/exec-probe` with Bash, and a run that leaves it gets **no
+commit. **It is confined by `bwrap`** (owner decision, 2026-12-29, six conditions), and the
+confinement is measured rather than described — the table is in `pr_review.sh`. **Nothing is present
+unless the mount block names it** (see the allowlist paragraph below; this sentence described the
+denylist that preceded it for one round, naming five tmpfs directories and a read-only root, which
+the paragraph eighteen lines down contradicted). `/home` and `/tmp` are tmpfs,
+the environment is an allowlist of thirteen names (the measured fourteenth is `PWD`,
+which the shell sets — "the allowlist exactly" was the row's wording and was never quite true), and
+the key is a separate one with its own spend cap
+passed through `bwrap --args` on a file descriptor rather than on a command line that
+`/proc/<pid>/cmdline` makes world-readable. **The row nobody asked for is the one that matters
+most**: the repository is under `/home`, so the tmpfs hides it whole — index, `.git/`, an untracked
+`.env`.
+
+**The network is unshared and one destination is reachable** (owner ruling 1, 2026-12-30):
+`--unshare-net`, a stdlib proxy outside the sandbox admitting `CONNECT api.anthropic.com:443` and
+nothing else — every other destination gets 403 and is recorded with the destination asked for — and
+a forwarder inside reaching it over a Unix socket, since a read-only bind does not stop `connect()`.
+No fallback: a proxy that does not start is a no-verdict, never `--share-net`. That closed the
+**abstract** Unix sockets with it, which belong to the network namespace and which `--tmpfs` could
+never touch, and this file said for one commit after the ruling that they were reachable.
+
+**The mounts are an allowlist** (owner ruling 2, 2026-12-30, done 2026-12-31). `--ro-bind / /` plus
+five masked directories was a denylist, with `/srv`, `/opt` and `/mnt` measured present inside and
+a pathname socket under any of them reachable. Now only `/usr`, the four top-level links into it,
+the CA bundle, `/dev`, `/proc`, tmpfs over `/home` and `/tmp`, claude's launcher and its target
+**as files**, this review's `ca.crt`, `$PRIV`
+read-only and `$WORK` writable; everything else answers **ENOENT**, which is the control the item
+asked for — present-and-read-only answers EROFS, so absent and unwritable are told apart by the
+kernel rather than by a claim. **Seven rounds each corrected which path to hide and none corrected
+what must be present**, which is the argument for the polarity rather than against it, and the code
+went from 1,629 lines to 1,561 with most of the additions being recorded reasoning, which was the
+owner's test of whether the inversion went all the way. Two
+measured limits are recorded rather than smoothed over: `/etc`, `/home` and `/tmp` are **writable**,
+since bwrap's own root is a tmpfs and a directory nothing binds over is part of it — no write
+reaches the host, and "the only writable path" was in the table until this commit made it false; and
+`/usr` is bound whole, so a `$HOME` or repository *under* a bound prefix would be readable, which
+the hook refuses outright. That hole is the inversion's own, and **F19's and F28's assertions are
+what found it** — they used `/usr/share/doc` as "a home outside the mounts", chosen when the mounts
+were a denylist, and under the allowlist they read the host's files straight through.
+
+**The proxy is bounded, and claude is bound in as files** (owner rulings 3 and 2, 2026-12-31).
+`MAX_CONNECTIONS = 32` with the surplus refused and recorded rather than queued, `IDLE_TIMEOUT` on
+every tunnel socket, and `BACKLOG` the same number as the limit — `listen(16)` under a limit of 32
+makes 16 the real ceiling while 32 is the one written down. The bound's own test then found a defect
+in shipped code: `_tunnel` waited for **both** directions of a tunnel the peer only ever half-closes,
+so thirty-two closed connections held the whole bound for five minutes. And `--ro-bind` of claude's
+*directory* was a denylist remnant inside the allowlist, carrying in `node`, `npm`, `npx`, `pnpm`,
+`corepack` and **`gemini`, another agent's CLI**; the launcher and its target are bound as files,
+`PATH` no longer names their directory, and `claude` runs by absolute path. That answers F14 and F23
+**by construction** — a file bind cannot be above anything — so both of those layouts now run and
+the assertion is that the planted credential is still unreachable.
+
+**The API channel is closed too, and the proxy now opens the TLS** (owner ruling 1, 2026-12-31).
+Allowing one host was never enough, because the route runs *through* that host: a request can tell
+Anthropic's servers to fetch a destination it names — `web_fetch` and the other server tools,
+`mcp_servers`, a content block with `source.type: "url"`, Files and Batches. **The channel was
+described wrongly for four commits**, as "a reviewer putting the diff in a message", which is no
+route at all since the message lands in the owner's own account, and naming it that way is what
+deferred it to M8. Each session now builds a CA that lives for one review, in a directory of its own
+because `$PRIV` is bound in whole and the private key must not be; only `ca.crt` crosses, as a file.
+**Most of the allowlist was measured, not read off the API documentation** — one `claude -p`
+through a throwaway leaf, recording the request's shape and never its content — which is also what
+found that the client sends 268 KB of event batches unless the non-essential-traffic variables are
+set, under a proxy whose purpose was to close egress. The live run then found a defect the
+fourteen-row harness could not: `_rewrite` returned the head *plus* the body bytes that arrived with
+it while the caller appended the body again, and the API said `400 … not valid JSON … column 14975`.
+The harness's stub upstream read only as far as the blank line — a probe that cannot see the thing
+it is asked about reports success either way, for the third time in this branch. Reading that
+comment against its code is also what found a **duplicated header** walking past the allowlist:
+keeping the last value stops a second `anthropic-beta` hiding behind the first and does nothing
+about the first hiding behind the second, since every line of the head is forwarded — a repeated
+name is refused by name now, and no mutation could have found it, because every mutation removes a
+rule and this was a rule covering the wrong half.
+
+**The owed review then found that fix had answered the instance and not the class**, which is the
+fifth time in this project a fix has been applied to the case that was demonstrated — and the first
+where the same commit's own message claimed the class. `json.loads` keeps the last value of a
+repeated JSON key while the original bytes are forwarded, so `"tools"` twice read as an empty tool
+list and went upstream carrying `web_fetch`; **no test composed through the request helper could
+have found it**, since that helper serialises a dict and a dict cannot hold one key twice. The same
+mistake was in the head, where splitting on `\r\n` alone left a bare `\n` inside a value for the
+upstream to read as a line ending, and in the body, where only `message["content"]` was walked. All
+three are answered by one rule each rather than a branch per spelling: duplicate keys refused at
+every depth, no control byte in any line of the head, an allowlist of a message's own keys. **And
+`x-api-key` was never compared**, so a request under another account's key — whose conversation the
+sender can read back — was forwarded, while four places argued the channel was safe *because* the
+message lands in the owner's account. It is pinned now, on stdin through a pipe rather than argv or
+a heredoc's temporary file. **A review that completes is measured now** — the cap was raised on
+2026-12-31 and three rounds ran through this proxy with no refusal in its log, which is the row that
+had been unmeasurable while the cap was in force, and this sentence said "stays unmeasured" for one
+round after it stopped being true. What is still unmeasured is the reviewer's own longer probes:
+round 1's permission layer refused a full run through `serve()` over TLS, so a CONFIRMED there meant
+the proxy's checks accept the request and not that the API would — by round 3 it was running the
+real `serve()` and that is how the `input_schema` hole was found. The before-and-after
+comparison below is by name, not content.
+
+**Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
+start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`
+did not fail, and `$HOME/sandbox-probe` was absent only because nothing ran, so "confined" read
+exactly like "could not execute" (H-1). The cause was diagnosed later and was **not** what item 24
+first recorded: `/proc/self/uid_map` is the init map, so nesting was never it. This distribution
+restricts unprivileged user namespaces for a binary with no AppArmor profile, and `bwrap` ships with
+one — which is why the same machine refuses one and runs the other, and why a copy of
+`/usr/bin/unshare` at another path fails identically. What replaced it for two days, and is now the
+**second** layer rather than the only one, is detection: the hook compares the repository's
+`git status` and diffs before and after, and a commit whose tree changed is refused as an incident.
+**It is not a content hash and the earlier wording said it was** — `git status` lists an existing
+untracked or ignored file by name rather than by content, so an overwritten `.env` or anything under
+`.git/` passes it (M7 item 24, F18). The reviewer must also delete `review/exec-probe` with Bash, and a run that leaves it gets **no
 verdict — permitted once, refused the second time in a row** — because a review that executed nothing
 has not checked what it claims, and asking the reviewer instead of measuring would be the
 self-certifying gate its own prompt tells it to report as a finding. That is the no-verdict rule

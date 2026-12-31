@@ -22,15 +22,24 @@ never a shell string. The strings below that look like violations -- `eval(`,
 from __future__ import annotations
 
 import ast
+import atexit
+import contextlib
+import functools
 import importlib._bootstrap_external
 import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -2101,6 +2110,56 @@ def test_commit_review_reports_the_staged_set_and_marks_protected_paths() -> Non
     assert "1 protected path(s) staged" in reason
 
 
+def test_the_record_is_silent_on_an_ignored_protected_path() -> None:
+    """Four files now state that the record names a *tracked* protected path and
+    shows nothing for an **ignored** one. Nothing held that, and the claim is
+    load-bearing: it is the reason M7 item 45 exists and the reason the printed
+    message no longer credits `protected_snapshot.py`.
+
+    `settings.local.json` is the case that matters — `protected_snapshot.py`'s
+    docstring calls it "where an allow rule that auto-approves everything would be
+    written" — so the least visible path is the most consequential one. This
+    asserts both halves, because either one changing makes the records false: the
+    real `.claude/.gitignore` ignores that name, and the record does not list it
+    even once `git add -A` has run. Three successive versions of those records
+    named a layer that does not cover this, which is why the claim is pinned here
+    rather than restated a fifth time (F7, round 10).
+    """
+    ignore = (HOOKS.parent / ".gitignore").read_text(encoding="utf-8")
+    assert "settings.local.json" in ignore, (
+        "`.claude/.gitignore` no longer ignores settings.local.json — the records in "
+        "bash_guard.py, commit-review.sh, CLAUDE.md and STACK.md say it does, and the "
+        "whole point of naming it is that it is the invisible case"
+    )
+    with commit_tree() as tmp:
+        root = Path(tmp)
+        (root / ".claude" / ".gitignore").write_text(ignore, encoding="utf-8")
+        (root / ".claude" / "settings.local.json").write_text("{}\n", encoding="utf-8")
+        stage(root, "threat-models/_agentic-core.md")
+        git = shutil.which("git")
+        assert git
+        subprocess.run([git, "-C", str(root), "add", "-A"], check=True, capture_output=True)
+        rc, out, _ = commit_review(root, 'git commit -m "docs"')
+    assert rc == PASS_THROUGH
+    assert notes(out), "the record went silent — then nothing is visible, tracked or not"
+    reason = note_text(out)
+    # **Over the entries, not over the record.** The first version tested
+    # `"settings.local.json" not in reason` and failed — against the hook's *own
+    # printed sentence*, which names the file to say it is invisible. That is the
+    # `"x" in file_text` defect this suite has been corrected for five times,
+    # inside the assertion written to pin the claim. An entry is a status and a
+    # path; the prose around it is not.
+    entries = [ln for ln in reason.splitlines() if re.match(r"\s+[A-Z?!]{1,2}\s+\S", ln.rstrip())]
+    assert any("threat-models/_agentic-core.md" in ln for ln in entries), (
+        "the record stopped naming a tracked protected path, which is the half it does cover"
+    )
+    assert not [ln for ln in entries if "settings.local.json" in ln], (
+        "the record now lists an ignored path as an entry. That is better coverage, and it "
+        "makes four files false in the other direction: each says this case is invisible. "
+        "Correct them rather than deleting this, and reconsider item 45's size"
+    )
+
+
 def test_commit_review_shows_executable_bits_both_ways_they_arrive() -> None:
     """`--chmod` is now refused at staging, but a mode can still reach the index
     another way, and no guard reads modes — so the checkpoint names them.
@@ -2612,9 +2671,18 @@ def test_m8_brief_names_the_ci_reviewer_and_the_container() -> None:
     pass rather than force an edit. Both subjects are required rather than one,
     because the box is one box on purpose: a reviewer running in CI runs in a
     container by construction, and a brief naming only the cheaper half could
-    tick it while the reach ruling 4 measured is still open — reads, network
-    egress and writes alike, since a script the reviewer writes is governed by
-    none of them.
+    tick it while the reach ruling 4 measured is still open.
+
+    **What that reach is has shrunk three times since, and this said "reads,
+    network egress and writes alike".** All three are closed now: `bwrap` made
+    `/home` a tmpfs so reads and writes outside the work directory have nothing
+    to reach (item 41), and `--unshare-net` with an API-only proxy closed egress
+    and the abstract sockets with it (ruling 1 of 2026-12-30). What the container
+    still answers is the host it shares — the kernel, and whatever a future mount
+    set gets wrong — which is a smaller claim than the one this made and is still
+    M8's. The API channel that used to be listed beside them is **not** M8's any
+    more: ruling 1 of 2026-12-31 placed it on the M7 branch as ledger item 49, and
+    item 49 is now closed — the proxy opens each session and checks every request.
 
     **This cannot fail until `BRIEF_M8.md` exists, and saying so is the honest
     form.** Two attempts to give it teeth today were measured and both passed on
@@ -3573,6 +3641,1084 @@ def test_the_execution_probe_is_spelled_the_same_in_the_hook_and_the_prompt() ->
     assert "no_verdict" in probe_branch, (
         "pr_review.sh checks the execution probe but does not route a surviving "
         "one to no_verdict; a review that executed nothing must not be a verdict"
+    )
+
+
+def test_the_reviewer_has_no_network_but_the_one_destination_the_proxy_allows() -> None:
+    """Owner ruling 1, 2026-12-30: `--unshare-net`, plus a proxy admitting the API.
+
+    Four properties, because the pair is what works and either half alone is
+    worse than the state it replaced. `--unshare-net` without the proxy is a
+    no-verdict on every review; the proxy without `--unshare-net` leaves every
+    abstract listener on the machine reachable, which is round 4's F13 escape.
+
+    **Asserted on `_shell_code`, with the comments stripped.** This file's own
+    measured defect (M7 item 25, F16) was an assertion that read a hook raw and
+    so passed on a header comment after the call it checked had been deleted.
+    The comment above the flag here names `--share-net` in the sentence saying it
+    was removed, so a raw read would match the very string a revert restores.
+
+    **Failure of the proxy is a no-verdict and never a fallback**, the ruling's
+    condition 6 and the rule `bwrap` itself already follows: "I could not confine
+    it" and "I confined it" are the two states H-1 exists to keep apart, so a
+    missing proxy must not quietly become an unconfined review.
+    """
+    hook = _shell_code(HOOKS / "pr_review.sh")
+
+    assert "--unshare-net" in hook, (
+        "pr_review.sh no longer unshares the network namespace, so every abstract "
+        "socket on this machine is reachable from the reviewer again (round 4, F13)"
+    )
+    assert "--share-net" not in hook, (
+        "pr_review.sh shares the network namespace again; --unshare-net and "
+        "--share-net together are bwrap's last-wins, so one line reverts the ruling"
+    )
+    # **The `serve` invocation, not the filename.** The first version asserted
+    # that `pr_review_proxy.py` and the allowlist string appear, and deleting the
+    # line that *starts* the proxy left both behind — the HEAD read and the
+    # `--allow` argument are on other lines — so the mutation added no failure
+    # here. Seventeen fixture tests went red instead, which is detection by the
+    # wrong assertion: the one whose message names the proxy stayed green. This
+    # is M7 item 7's lesson again, asserted inside the assertion it is about.
+    assert '"$PROXY_PY" serve' in hook, (
+        "pr_review.sh no longer starts the egress proxy, so --unshare-net leaves "
+        "the reviewer no route at all and every review is a no-verdict"
+    )
+    assert "--allow api.anthropic.com:443" in hook, (
+        "the egress proxy's allowlist is not the API alone, so the reviewer can "
+        "reach a destination the ruling admits nothing to"
+    )
+
+    # **And the client must be pointed at it** (F10). Deleting the `--setenv
+    # HTTPS_PROXY` line left both new tests green: the proxy would have been
+    # running, policing a route nothing used, and by this change's own account
+    # every review would then be a no-verdict. A proxy nobody is sent through is
+    # not a control, and it is also not a failure anything here would name.
+    assert '--setenv HTTPS_PROXY "http://127.0.0.1:$PROXY_PORT"' in hook, (
+        "the reviewer is no longer pointed at the egress proxy, so with the "
+        "network unshared it reaches nothing and every review is a no-verdict"
+    )
+    assert "--setenv CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1" in hook, (
+        "the traffic-disabling variables are gone; every other destination is "
+        "then asked for and refused, which is a refusal log full of noise and a "
+        "standing argument for widening the allowlist"
+    )
+
+    # The proxy must be read from HEAD, like the prompt and the verdict module:
+    # otherwise the commit that widens the allowlist is judged under its own
+    # widened allowlist.
+    assert 'git_ro show "HEAD:.claude/hooks/pr_review_proxy.py"' in hook, (
+        "pr_review.sh reads the egress proxy from the tree rather than from HEAD, "
+        "so a commit widening the allowlist would be reviewed under it"
+    )
+
+    # And a proxy that does not come up must reach `no_verdict`.
+    #
+    # **Two measured defects in the first version of these two lines.** It
+    # checked `"PROXY_READY" in hook` and then `"no_verdict" in
+    # hook.split("PROXY_WAIT", 1)[-1][:600]`, and **both mutations were
+    # missed**: replacing the wait with `sleep 1` left the name `PROXY_WAIT`
+    # behind in the loop, and replacing the timeout's `no_verdict` with an `echo`
+    # left a *second* `no_verdict` — the `kill -0` check — inside the same 600
+    # characters. A window wide enough to hold the branch is wide enough to hold
+    # the next branch, so the window is the defect and not its size.
+    assert 'while [ ! -f "$PROXY_READY" ]' in hook, (
+        "pr_review.sh no longer waits on the proxy's readiness file; a sleep "
+        "answers whether time passed, not whether the socket can be connected to, "
+        "so the reviewer races its own forwarder and an API failure reads as a "
+        "finding about the change"
+    )
+    # The timeout branch, by its own condition rather than by a window: from the
+    # `-gt` test to the `fi` that closes it.
+    timeout_branch = hook.split('if [ "$PROXY_WAIT" -gt', 1)[-1].split("fi", 1)[0]
+    assert "no_verdict" in timeout_branch, (
+        "pr_review.sh waits for the egress proxy but does not route a proxy that "
+        "never came up to no_verdict; reviewing with the network open instead "
+        "would be the silent fallback the ruling refuses (H-1)"
+    )
+    # And the same for a proxy that signalled ready and then died.
+    liveness = hook.split('kill -0 "$PROXY_PID"', 1)[-1].split("}", 1)[0]
+    assert "no_verdict" in liveness, (
+        "pr_review.sh checks the proxy is alive but does not route a dead one to "
+        "no_verdict, so a proxy that exits after signalling ready leaves the "
+        "review running against a route nothing is policing"
+    )
+
+
+def test_the_proxy_admits_one_destination_and_one_method() -> None:
+    """The proxy's own grammar, exercised rather than read.
+
+    **This exists because a mutation found nothing asserting it.** Loosening
+    `method != "CONNECT"` to admit `GET` and `POST` added **zero** failures to
+    the whole suite: the eleven-case probe that measured the grammar lives in a
+    scratchpad, so reverting the check left everything green. That is round 5's
+    finding about the five security fixes arriving again — a control that is not
+    committed is not a control — and the gap was in the commit that closed the
+    egress gap.
+
+    The grammar is strict on purpose. A CONNECT whose target is malformed —
+    userinfo, a trailing dot, two colons, no port — must be refused *and*
+    recorded with what it asked for, because the refusal log is the only
+    artefact saying what the reviewer tried to reach.
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy", HOOKS / "pr_review_proxy.py")
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+
+    def head(line: str) -> bytes:
+        return f"{line}\r\nHost: x\r\n\r\n".encode()
+
+    assert proxy._target_of(head("CONNECT api.anthropic.com:443 HTTP/1.1")) == (
+        "api.anthropic.com:443"
+    ), "the proxy no longer recognises a well-formed CONNECT to the API"
+
+    # **Each line fails for the reason it is here to test**, which three of these
+    # did not in the first version — measured, not noticed. `GET
+    # http://api.anthropic.com/ HTTP/1.1` is refused by the *target* grammar
+    # whatever the method check says, so admitting GET and POST added no failure:
+    # the method cases now carry a target that is already well-formed, leaving
+    # the method as the only thing that can refuse them.
+    for line in (
+        "GET api.anthropic.com:443 HTTP/1.1",
+        "POST api.anthropic.com:443 HTTP/1.1",
+        "OPTIONS api.anthropic.com:443 HTTP/1.1",
+        "CONNECT api.anthropic.com:443",  # no version
+        "CONNECT api.anthropic.com:443 HTTP/2.0",  # a version this does not speak
+        # **Each of the next three was measured failing on an earlier guard than
+        # the one it is here for.** `api.anthropic.com. :443` has a space, so it
+        # was four parts and never reached the trailing-dot test;
+        # `user:pw@host:443` has two colons, so it never reached the host
+        # character test. The spellings below reach the guard they name.
+        "CONNECT api.anthropic.com.:443 HTTP/1.1",  # trailing dot
+        "CONNECT user@api.anthropic.com:443 HTTP/1.1",  # userinfo
+        "CONNECT api..anthropic.com:443 HTTP/1.1",  # empty label
+        "CONNECT api.anthropic.com:443:443 HTTP/1.1",
+        "CONNECT api.anthropic.com HTTP/1.1",  # no port
+        "CONNECT api.anthropic.com:443x HTTP/1.1",  # port is not a number
+        "CONNECT [::1]:443 HTTP/1.1",  # brackets
+    ):
+        assert proxy._target_of(head(line)) is None, (
+            f"the proxy reads {line!r} as a destination; only a well-formed "
+            "CONNECT host:port may be one, because every other shape reaches the "
+            "allowlist test as something the allowlist was not written against"
+        )
+
+    # And the request line reaches the log, sanitised: a destination nobody can
+    # read is a refusal nobody can check (ruling 1 §4).
+    #
+    # **Compared whole, not with `in`.** CodeQL reads a substring test against a
+    # hostname as `py/incomplete-url-substring-sanitization` and fails the SARIF
+    # judgment — a false positive here, since this asks what a *log line* says and
+    # decides nothing about a URL. The alert is still worth answering rather than
+    # suppressing: `in` would also pass if the host appeared for some unrelated
+    # reason, and `_requested` returns the whole line, so equality is available
+    # and says more. Excluding `tests/harness/` from the scan was the other option
+    # and is the wrong polarity — it would stop CodeQL looking at the guard suite
+    # to quiet one alert.
+    assert (
+        proxy._requested(head("CONNECT api.anthropic.com:80 HTTP/1.1"))
+        == "CONNECT api.anthropic.com:80 HTTP/1.1"
+    ), (
+        "the proxy no longer records what a refused request asked for, so the "
+        "refusal log cannot answer which destinations the reviewer tried"
+    )
+    # **A bare newline, inside the first line.** The first version put the
+    # forgery after a `\r\n`, which `_requested` strips before sanitising
+    # anything, so disabling the sanitiser entirely added no failure — the
+    # forgery never reached it. Only a `\n` the line itself contains does.
+    forged = proxy._requested(b"CONNECT a.b:1 HTTP/1.1\nREFUSED fake\r\n\r\n")
+    assert "\n" not in forged and "\r" not in forged, (
+        "a request line can carry a line break into the refusal log, so the one "
+        "artefact naming refused destinations can be given a second entry by the "
+        "peer it is recording"
+    )
+    # **The text may survive; only the break may not.** The first version also
+    # required `REFUSED fake` to be absent, and the real code failed it — the
+    # newline becomes `?`, so the words remain on one line and cannot begin an
+    # entry. Demanding their removal would have been an assertion asking for
+    # escaping that the property does not need, failing against correct code.
+    assert "?REFUSED fake" in forged, (
+        "the line break is no longer replaced in place; a request line that is "
+        "truncated at the break instead would hide what the peer asked for"
+    )
+    assert len(proxy._requested(b"CONNECT " + b"a" * 4000 + b":1 HTTP/1.1\r\n\r\n")) <= 256, (
+        "a request line is no longer capped, so one peer can make the refusal "
+        "log unreadable by filling it"
+    )
+
+
+def _load_proxy() -> object:
+    """The egress proxy as a module, loaded from the hooks directory under test."""
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_h", HOOKS / "pr_review_proxy.py")
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    return proxy
+
+
+def _one_shot_listener() -> tuple[int, list[bool], socket.socket]:
+    """A loopback listener that records whether it was ever connected to.
+
+    The list is the whole point: a 403 returned *after* the upstream was dialled
+    reads identically from the client, so the status code cannot answer whether
+    the refusal happened before or after the connection.
+    """
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    srv.settimeout(5.0)
+    seen: list[bool] = []
+
+    def serve() -> None:
+        try:
+            sock, _ = srv.accept()
+        except OSError:
+            return
+        with sock:
+            seen.append(True)
+            with contextlib.suppress(OSError):
+                sock.sendall(b"UPSTREAM")
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv.getsockname()[1], seen, srv
+
+
+def _ask_proxy(proxy: object, allow: str, target: str, method: str = "CONNECT") -> bytes:
+    """Drive `_handle` over a socketpair and return what it answered."""
+    here, there = socket.socketpair()
+    done = threading.Event()
+
+    def run() -> None:
+        try:
+            proxy._handle(there, allow, None)  # type: ignore[attr-defined]
+        finally:
+            done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    here.settimeout(6.0)
+    here.sendall(f"{method} {target} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    try:
+        reply = here.recv(200)
+    except OSError:
+        reply = b"(no reply)"
+    here.close()
+    done.wait(6.0)
+    return reply
+
+
+def test_the_proxy_refuses_every_destination_but_the_one_allowed() -> None:
+    """`_handle`, driven over real sockets — the one line that closes egress.
+
+    **This exists because the reviewer made the proxy an open CONNECT proxy and
+    every assertion stayed green** (F1, CONFIRMED security). The grammar test
+    beside this one calls `_target_of` and `_requested` and never `_handle`,
+    which is where `target != allow` is decided; the hook test matches the text
+    `--allow api.anthropic.com:443`. Replacing the comparison with `if target is
+    None:` and dialling whatever was asked for passed both, so the committed
+    controls covered the shape of a request and not the policy.
+
+    That happened in the commit whose own record says "a control that is not
+    committed is not a control", one function away from where it was written.
+
+    Driven against local listeners rather than the API: the question is which
+    destination `_handle` connects to, and a loopback peer answers it without
+    leaving the machine. An **upstream that must not be reached** is the half a
+    status code cannot show — a 403 with a connection already made would read
+    identically.
+    """
+    proxy = _load_proxy()
+    allowed_port, allowed_hits, allowed_srv = _one_shot_listener()
+    other_port, other_hits, other_srv = _one_shot_listener()
+    allow = f"127.0.0.1:{allowed_port}"
+
+    def ask(target: str, method: str = "CONNECT") -> bytes:
+        return _ask_proxy(proxy, allow, target, method)
+
+    try:
+        # The control: the allowed destination is reached and tunnelled.
+        reply = ask(allow)
+        assert reply.startswith(b"HTTP/1.1 200"), (
+            f"the allowed destination was refused ({reply!r}); with this broken the "
+            "refusals below prove nothing, because a proxy that reaches nothing "
+            "refuses everything"
+        )
+        assert allowed_hits, "the allowed destination returned 200 without being connected to"
+
+        # And the policy: another port on the same host, and another method.
+        for target, why in (
+            (f"127.0.0.1:{other_port}", "another port on the same host"),
+            (f"localhost:{allowed_port}", "another spelling of the same host"),
+        ):
+            reply = ask(target)
+            assert reply.startswith(b"HTTP/1.1 403"), (
+                f"{why} was not refused ({reply!r}); the allowlist compares one "
+                "exact host:port, and anything it does not equal is a destination "
+                "the ruling admits nothing to"
+            )
+        reply = ask(allow, method="GET")
+        assert reply.startswith(b"HTTP/1.1 403"), (
+            f"a GET to the allowed destination was not refused ({reply!r}); only a "
+            "tunnel request may be forwarded"
+        )
+
+        # **The half a status code cannot show.** A 403 returned after the
+        # connection was already made would look the same from the client.
+        assert not other_hits, (
+            "the proxy connected to a destination it then refused, so the refusal "
+            "is a message rather than a control"
+        )
+    finally:
+        allowed_srv.close()
+        other_srv.close()
+
+
+def _hook_block(hook: str, start: str, end_anchor: str) -> str:
+    """A span of `pr_review.sh`, lifted so a test runs the shipped text itself."""
+    begin = hook.index(start)
+    return hook[begin : hook.index("\n", hook.index(end_anchor, begin))]
+
+
+# The shell the interrupted-hook test runs the hook's lifted traps under. It is
+# `/bin/sh` — what the hook itself runs under — and it is a variable **so the
+# other shell's branch can be measured without a macOS runner**: `dash` leaves an
+# `EXIT` trap unrun after an uncaught fatal signal and `bash` runs it, macOS's
+# `/bin/sh` is bash, and a branch nobody can take locally is a branch nobody can
+# check. `SECREV_ATTACK_SH=/bin/bash` runs this file against the macOS semantics.
+# It changes no behaviour of the hook or the guards; it only says which shell this
+# one test's probe and subprocesses use, and both read it, so they cannot disagree.
+_SH = os.environ.get("SECREV_ATTACK_SH", "/bin/sh")
+
+
+@functools.lru_cache(maxsize=1)
+def _sh_leaves_an_exit_trap_unrun() -> bool:
+    """Does the shell leave an `EXIT` trap unrun when a fatal signal kills it?
+
+    `dash` does; `bash` runs the trap anyway. The control in the interrupted-hook
+    test below depends on "does" — without the handlers the directory must
+    survive — so on a `/bin/sh` that is bash the control cannot reproduce the
+    defect and says so, which is what happened on the macOS runner.
+
+    **Asked of the shell rather than of `sys.platform`.** macOS's `/bin/sh` is
+    bash, but the platform is not what decides this: a Linux `/bin/sh` could be
+    bash too, and measuring it keeps the test's own premise honest on a machine
+    neither of us has seen. Measured here: `/bin/dash` and Linux's `/bin/sh`
+    leave the directory, `/bin/bash` removes it.
+
+    Cached, because the test asks three times and each call costs a process and a
+    signal.
+    """
+    scratch = tempfile.mkdtemp()
+    program = f"trap 'rm -rf {shlex.quote(scratch)}' EXIT\nsleep 30 &\necho ready\nwait\n"
+    proc = subprocess.Popen([_SH, "-c", program], stdout=subprocess.PIPE, text=True)
+    assert proc.stdout is not None
+    proc.stdout.readline()
+    proc.send_signal(signal.SIGINT)
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:  # pragma: no cover - would be a hang
+        proc.kill()
+        proc.wait()
+    time.sleep(0.3)
+    survived = Path(scratch).exists()
+    shutil.rmtree(scratch, ignore_errors=True)
+    return survived
+
+
+def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
+    """`$PRIV` holds the API key, and `/bin/sh` here runs `EXIT` only on an exit.
+
+    dash runs an `EXIT` trap on a normal exit and **not** on `INT`, `TERM` or
+    `HUP`, so without the signal handlers an interrupted hook left the egress
+    proxy listening on the host **and `$PRIV` on disk**, where `bwrap.args`
+    carries `ANTHROPIC_API_KEY` as a `--setenv` argument. Ctrl-C during a slow
+    commit is ordinary use.
+
+    **This is the third version, and the first two each tested something next to
+    the thing** (F12, then F1 twice). The first ran a hard-coded copy of the trap
+    lines. The second lifted the hook's own text but got three things wrong, each
+    of which let a mutation through that leaks the key or the proxy:
+
+      * it sent only `SIGTERM`, so `INT` and `HUP` rested on a substring match
+        that a **comment** satisfies — and `INT` is Ctrl-C, the case the docstring
+        above calls ordinary use;
+      * it lifted the **first** `EXIT` trap, which the one beside the proxy
+        *replaces* long before `bwrap.args` is written, so the trap that actually
+        removes the key was never run;
+      * and it anchored that second trap on `trap 'kill "$PROXY_PID"` anywhere in
+        the file, so a commented-out trap matched and the text after the `# ` was
+        run as live code.
+
+    So this one runs **the real sequence** — the span that creates the
+    directories and installs the handlers, then the trap that replaces the first
+    one — and sends **each** of the three signals, checking the exit code, the
+    directory and a stand-in for the proxy every time.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    signals = (
+        ("INT", signal.SIGINT, 130),
+        ("TERM", signal.SIGTERM, 143),
+        ("HUP", signal.SIGHUP, 129),
+    )
+
+    span = _hook_block(hook, "WORK=$(mktemp -d); PRIV=$(mktemp -d)", "trap 'exit 129' HUP")
+    # **Where the handlers are is half the property.** Moving them below the
+    # model call leaves every line above unprotected, and the lifted span would
+    # then stretch to wherever they went — so its length is the position test.
+    assert len(span.splitlines()) < 40, (
+        "the signal handlers are no longer set beside the mktemp that creates "
+        "$WORK and $PRIV; every line between the two is then a window in which an "
+        "interrupt leaves the directory holding the API key on disk"
+    )
+    # **Anchored to the start of a line.** Searching the whole file for
+    # `trap 'kill "$PROXY_PID"` matches `# trap 'kill …` as well, and returns the
+    # text after the `# ` — so a commented-out trap was lifted and run as live
+    # code, and the test passed on a hook that no longer kills the proxy.
+    second = _hook_block(hook, '\ntrap \'kill "$PROXY_PID"', "' EXIT").lstrip("\n")
+    # Where this trap sits is checked in the test below, against the
+    # raw lines of the hook with whole-line comments skipped: here the raw hook is
+    # what gets executed, and reading the position from it, comments included, let
+    # a commented-out trap be the anchor (F3).
+    assert second.startswith("trap "), (
+        "the EXIT trap beside the egress proxy is no longer a line of its own; it "
+        "is the trap that is live when the key reaches $PRIV/bwrap.args, so this "
+        "test would otherwise check the one it replaces"
+    )
+    assert 'kill "$PROXY_PID"' in second and '"$PRIV"' in second, (
+        "the hook's live EXIT trap no longer kills the egress proxy and removes "
+        "$PRIV; an interrupted review then leaves a proxy listening on the host, "
+        "or the reviewer's API key on disk, or both"
+    )
+
+    # The lifted traps remove five paths this test does not create. `set -u`
+    # would make the trap itself fail on them, so they are given names.
+    preamble = (
+        "set -eu\n"
+        "VERDICT_PY=$(mktemp); GIT_SAFE=$(mktemp); SYSPY_LIB=$(mktemp)\n"
+        "CACHED_CARRIED=$(mktemp); FINDINGS_SRC=$(mktemp)\n"
+    )
+    # `echo` *after* the handlers and the child, never before (F2). Printing the
+    # path first let the parent signal into the window where no handler existed:
+    # measured leaving the directory 7 times in 400 runs with four workers, and
+    # never serially — a test that can fail against correct code, and the "worked
+    # until the machine was loaded" pattern the readiness comment warns about.
+    middle = "sleep 30 &\nPROXY_PID=$!\n"
+    tail = 'printf "key" >"$PRIV/bwrap.args"\nsleep 30 &\necho "$PRIV $PROXY_PID"\nwait\n'
+
+    def run(text: str, sig: signal.Signals) -> tuple[int, bool, bool]:
+        proc = subprocess.Popen(
+            [_SH, "-c", preamble + text + "\n" + middle + second + "\n" + tail],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stdout is not None
+        priv, _, pid = proc.stdout.readline().strip().partition(" ")
+        # The hook's own shape: the signal goes to the shell alone, not the group.
+        proc.send_signal(sig)
+        try:
+            rc = proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:  # pragma: no cover - would be a hang
+            proc.kill()
+            rc = proc.wait()
+        # 20 s, matching the `wait` above rather than a shorter guess. Measured at
+        # 5 s this went red once under a concurrent mutation suite and passed alone
+        # — load, not a defect, but a guard assertion that fails at random on a
+        # loaded CI runner teaches people to re-run it, which is worse than the
+        # thing it checks. Widening the window weakens nothing: the assertion still
+        # fails if the handler never kills the process.
+        deadline = time.monotonic() + 20.0
+        alive = True
+        while time.monotonic() < deadline:
+            try:
+                os.kill(int(pid), 0)
+            except OSError:
+                alive = False
+                break
+            time.sleep(0.05)
+        if alive:  # pragma: no cover - only on failure
+            with contextlib.suppress(OSError):
+                os.kill(int(pid), signal.SIGKILL)
+        left = Path(priv).exists()
+        if left:  # pragma: no cover - only on failure
+            shutil.rmtree(priv, ignore_errors=True)
+        return rc, left, alive
+
+    # **Without the trailing newline**, because `_hook_block` ends the span *at*
+    # the `HUP` line: with `\n` in the pattern that one replacement silently did
+    # nothing, HUP stayed handled in the "control", and the control-for-the-control
+    # below reported it — which is the only reason this was found rather than
+    # shipped as two signals tested and one not.
+    control = span
+    for name, _sig, code in signals:
+        control = control.replace(f"trap 'exit {code}' {name}", "")
+    assert all(f"' {name}" not in control for name, _s, _c in signals), (
+        "the control still installs a handler, so it is not a control: every one of "
+        "the three lines must be gone from it"
+    )
+
+    for name, sig, code in signals:
+        rc, left, alive = run(span, sig)
+        assert rc == code, (
+            f"a {name} to the hook did not exit {code}, but {rc}; the conventional "
+            "128+n is what makes the handler run the EXIT trap rather than replace it"
+        )
+        assert not left, (
+            f"a {name} left the hook's private directory on disk, and that directory "
+            "holds the reviewer's API key in bwrap.args"
+        )
+        assert not alive, (
+            f"a {name} left the process standing in for the egress proxy running, so "
+            "the real one keeps listening on the host for the life of the session"
+        )
+        # The control, for this signal: without the handlers the directory must
+        # survive. Otherwise "the directory went" says nothing about the handlers.
+        #
+        # **Which answer is right depends on the shell, and that is measured**
+        # (CI, macOS, 2026-12-31). `dash` leaves an EXIT trap unrun when an
+        # uncaught fatal signal kills it; `bash` runs it. macOS's `/bin/sh` *is*
+        # bash, so the control cleaned up there without the handlers and reported
+        # "the control did not reproduce the defect" — the test being honest about
+        # its own control rather than a defect in the hook. Measured on Linux too:
+        # `/bin/dash` and this `/bin/sh` leave the directory, `/bin/bash` removes
+        # it. Keyed on the behaviour rather than on `sys.platform`, because the
+        # platform is not what decides it and a Linux `/bin/sh` could be bash.
+        #
+        # Neither branch is silent (H-1): where the shell runs the EXIT trap
+        # anyway the handlers are belt-and-braces and the property holds *more*
+        # strongly, so that is asserted rather than skipped — which also catches a
+        # third behaviour, a bash-like shell leaving the directory behind.
+        _rc, left_without, _alive = run(control, sig)
+        if _sh_leaves_an_exit_trap_unrun():
+            assert left_without, (
+                f"the control did not reproduce the defect for {name}, so this test "
+                "proves nothing: on a shell that leaves an EXIT trap unrun after an "
+                "uncaught fatal signal, the directory must survive without the handlers"
+            )
+        else:
+            assert not left_without, (
+                f"this shell runs its EXIT trap after an uncaught {name} — measured "
+                "just now — so the directory should have gone even without the "
+                "handlers, and it did not. Something other than the handlers is "
+                "keeping $PRIV alive, which is where the reviewer's API key is"
+            )
+
+
+def test_the_hook_installs_these_traps_and_no_others() -> None:
+    """The hook's traps, in order, as whole lines — and nothing else anywhere.
+
+    The executed test runs the span that installs the handlers and the trap that
+    replaces the first `EXIT` trap, and nothing in between — that region is the
+    proxy startup and the whole `bwrap` build, which does not run standalone. So
+    this is the part that has to be read.
+
+    **Three versions, each caught by the next round.** The first enumerated the
+    ways to clear a handler, and six spellings walked past it (F5). The second
+    named the traps instead, but modelled a trap as *a line that begins with*
+    `trap` and compared the result as a **set**, which left three classes open
+    (F1-F3), every one of them leaking the API key, the proxy, or both:
+
+      * a trap that is not the first word of its line — `true && trap - EXIT`,
+        `:; trap - EXIT`, `if true; then trap - EXIT; fi`, `command trap - EXIT`,
+        `eval 'trap - EXIT'` — was never collected, so it could never be
+        unlisted: unrecognised input passing silently, which is F5 again;
+      * a set loses order and count, and an `EXIT` trap **replaces** the one
+        before it, so order is the property that matters: repeating the hook's
+        own bootstrap trap after the proxy's replaced it with one that removes
+        neither `$PRIV` nor the proxy, and passed;
+      * and the position check read the **raw** text, so commenting the trap out
+        and appending a live copy at the end of the file left a two-line gap to a
+        comment and passed — the "moved to end of file" case the previous round
+        claimed to have closed.
+
+    So: the token is found **wherever it appears**, and a line where it is not
+    the first word is refused *as a whole*, because deciding what an embedded
+    `trap` does needs a shell parser and this is the rule that enumerates
+    nothing. What remains is compared as an **ordered list of whole statements**,
+    which covers an addition, a removal, a duplicate and a reordering in one
+    assertion rather than four. Both reads are of the **raw** lines, skipping a
+    whole-line comment, so a commented-out trap is not a trap in either
+    direction.
+    """
+    # **The raw lines, skipping only a whole-line comment** (F1, third form).
+    # `_shell_code` cuts each line at its first `#` — and `#` is not a comment
+    # inside quotes, in `${x#y}` or in `$#`, three forms this very hook uses at
+    # lines 706, 984 and 995. So `_m="${PRIV#/}"; trap - EXIT INT TERM HUP` had
+    # its `trap` deleted before the search ran, and every handler could be
+    # cleared by a line the test never saw. Its heredoc model has the same
+    # weakness from the other side: a quoted `"<<X"` is read as an opener and
+    # everything after it dropped. Measured: over this hook the two readings
+    # collect the identical eight statements, skipping five whole-line comments,
+    # and no heredoc body here mentions the token — so the narrower rule costs
+    # nothing. It still has a comment model — a line whose first non-blank
+    # character is `#` — and that is the whole of it, rather than a rule about
+    # where a `#` may appear *inside* a line, which is the part that was wrong.
+    # **`read_bytes` and `split("\n")`, not `read_text` and `splitlines()`** (F5,
+    # fifth form). `read_text` translates a lone CR into a newline and
+    # `splitlines()` breaks on `\f`, `\v`, `\r` and more, none of which ends a
+    # line for the shell — so a line the shell reads whole arrived here as two,
+    # and the second half looked like a whole-line comment. Measured over this
+    # hook: the two readings differ by one trailing empty line and collect the
+    # identical eight statements.
+    lines = (HOOKS / "pr_review.sh").read_bytes().decode("utf-8").split("\n")
+    # A comment is `[ \t]*#`, which is the shell's own rule: at the start of a
+    # word, and space and tab are the only separators here. `lstrip()` strips
+    # Python's whitespace, which is wider.
+    comment = re.compile(r"[ \t]*#")
+    occurrences = [
+        (i, ln)
+        for i, ln in enumerate(lines)
+        if re.search(r"\btrap\b", ln) and not comment.match(ln)
+    ]
+    embedded = [ln.strip() for _i, ln in occurrences if not ln.strip().startswith("trap ")]
+    assert not embedded, (
+        f"pr_review.sh has a `trap` that is not the first word of its line: {embedded}. "
+        "Refused as a whole rather than read, because placing the statement around "
+        "an embedded `trap` needs a shell parser — and every spelling of it that "
+        "clears a handler leaves $PRIV, and the API key inside it, on disk, or the "
+        "egress proxy listening on the host. Put the trap on a line of its own"
+    )
+
+    tmps = '"$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"'
+    # `$CA` since ruling 1 (2026-12-31): the per-review certificate authority, whose
+    # **private key** must not outlive the review. This test is what noticed it
+    # being added, which is what an ordered inventory is for.
+    cleanup = f'rm -rf "$WORK" "$PRIV" "$CA" {tmps}'
+    boot = '"$GIT_SAFE" "$SYSPY_LIB" "$VERDICT_PY" "$CACHED_CARRIED" "$FINDINGS_SRC"'
+    # In order, because an `EXIT` trap replaces the one before it. The first three
+    # run at points where a different set of temporary files exists; the fourth
+    # covers the export and the key; the three handlers make any of them run on a
+    # signal at all; the last adds the proxy, and is live for the review itself.
+    expected = [
+        "trap \"rm -f '$GIT_SAFE'\" EXIT",
+        "trap \"rm -f '$GIT_SAFE' '$SYSPY_LIB'\" EXIT",
+        f"trap 'rm -f {boot}' EXIT",
+        f"trap '{cleanup}' EXIT",
+        "trap 'exit 130' INT",
+        "trap 'exit 143' TERM",
+        "trap 'exit 129' HUP",
+        f"trap 'kill \"$PROXY_PID\" 2>/dev/null; {cleanup}' EXIT",
+    ]
+    found = [ln.strip() for _i, ln in occurrences]
+    assert found == expected, (
+        "pr_review.sh's traps are not the ones this test knows about, in that "
+        f"order.\n  found:    {found}\n  expected: {expected}\n"
+        "An EXIT trap replaces the one before it, so a trap added, removed, "
+        "repeated or moved changes which one is live — and the ones that matter "
+        "remove $PRIV, which holds the reviewer's API key, and kill the egress "
+        "proxy. A new trap belongs on this list beside the others, with what it "
+        "is for"
+    )
+
+    # **And where the last one is.** An ordered list of statements cannot see a
+    # trap commented out and re-appended at the end, because that leaves the
+    # order unchanged — and it leaves the review running with only the earlier
+    # trap live, which removes $PRIV but does not kill the proxy: the key safe, a
+    # listening proxy leaked. A whole-line comment is skipped, so the comment left
+    # behind is not the anchor.
+    # **The whole statement, not a substring of the line** (F5, second form).
+    # With `in`, `PROXY_PID=$!; if false; then` matched, the lines after it held
+    # nothing that runs, and the trap below was never installed — so the earlier
+    # `EXIT` trap stayed live and the proxy kept listening. A construct does not
+    # have to be on a line of its own to wrap the trap. A *trailing comment* does
+    # not wrap anything, though, and equality alone would refuse one — so a
+    # comment is matched rather than cut off. **Cutting at the first `#` was the
+    # next version and was worse than equality**: in shell a `#` in the middle of
+    # a word is literal, so `PROXY_PID=$!#; if false; then` sets the variable to
+    # `<pid>#` and opens the `if` — measured, `[3849942#]` — while `split("#")`
+    # discarded the `#` and everything after it and the comparison *passed*. The
+    # comment beside it claimed the opposite would happen. A comment is therefore
+    # whitespace then `#`, which is what makes one a comment in the first place —
+    # **and `[ \t]`, not `\s`**, because `\s` is wider than the shell's word
+    # separators (F5, fifth form). Measured against `/bin/sh` for six characters:
+    # a space and a tab start a comment, a no-break space, a carriage return, a
+    # form feed and a vertical tab do **not** — each leaves the `#` literal and
+    # opens the `if` — while `\s` matched all six and `[ \t]` agrees with the
+    # shell on all six.
+    anchor = re.compile(r"[ \t]*PROXY_PID=\$!([ \t]+#.*)?")
+    started = next((i for i, ln in enumerate(lines) if anchor.fullmatch(ln)), None)
+    assert started is not None, (
+        "pr_review.sh no longer starts the egress proxy with a line reading exactly "
+        "`PROXY_PID=$!`, so nothing here can say where its EXIT trap belongs. If the "
+        "line changed, change this anchor with it; if the proxy is no longer started "
+        "in the background, the trap that kills it needs rethinking, not re-anchoring"
+    )
+    trapped = occurrences[-1][0]
+    # **Nothing that runs, between the two.** A slack of two lines admitted
+    # `if false; then` above the trap and `fi` below it (F5): the statement list
+    # unchanged, the distance 2, and the trap never installed — so the earlier
+    # `EXIT` trap stays live, the key is removed and the proxy leaks. A function
+    # body does the same. Stated as a distance it would also refuse a plain
+    # comment, which runs nothing and is a false refusal; stated as *what may sit
+    # between*, it refuses every construct without naming one, which is the
+    # denylist avoided for the third time in three rounds.
+    between = [
+        ln.strip()
+        for ln in lines[started + 1 : trapped]
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    assert not between, (
+        f"something runs between the line that starts the egress proxy and the "
+        f"line that arms its EXIT trap: {between}. That is either a window in "
+        "which an interrupt leaves a proxy listening on the host, or a construct "
+        "that can stop the trap being installed at all"
+    )
+
+
+def test_a_missing_proxy_file_reaches_the_no_verdict_rather_than_set_e() -> None:
+    """The refusal has to be the one the records describe (F6).
+
+    With the proxy in neither HEAD, the index nor the tree, the last `cat` failed,
+    `set -e` ended the hook there, and it exited **1** — which in this protocol
+    means *blocking findings* — with no explanation printed. It failed closed, so
+    nothing was permitted; but the review log and four fixture comments stated the
+    `no_verdict` behaviour as fact, and "exits 1 with a `cat` error" is not that.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    block = _hook_block(
+        hook, '{ git_ro show "HEAD:.claude/hooks/pr_review_proxy.py"', '[ -s "$PROXY_PY" ]'
+    )
+    preamble = (
+        "set -eu\n"
+        "PRIV=$(mktemp -d)\n"
+        'PROXY_PY="$PRIV/proxy.py"\n'
+        'no_verdict() { echo "NO_VERDICT: $1"; exit 0; }\n'
+        "git_ro() { return 1; }\n"
+        "ROOT=/nonexistent-for-this-test\n"
+    )
+    out = subprocess.run(
+        ["/bin/sh", "-c", preamble + block],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "NO_VERDICT" in out.stdout, (
+        "a missing egress proxy no longer reaches no_verdict; set -e ends the hook at "
+        f"the failing read instead, exiting {out.returncode} with no explanation, and "
+        "exit 1 in this protocol means blocking findings"
+    )
+    control = block.replace("\\\n  || true; }", "; }")
+    assert control != block, "the control could not be built: `|| true` is gone from the block"
+    out = subprocess.run(
+        ["/bin/sh", "-c", preamble + control],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "NO_VERDICT" not in out.stdout, (
+        "the control did not reproduce the defect, so this test proves nothing: without "
+        "`|| true` the block must die before the size check"
+    )
+
+
+def test_the_forwarders_interpreter_is_tested_against_the_paths_actually_bound() -> None:
+    """The prefixes the fallback tests are the prefixes the mounts bind (F7).
+
+    The forwarder runs *inside* the sandbox, so its interpreter has to be a path
+    the sandbox has. Twice this asked the opposite question — is the interpreter
+    under something *hidden* — and twice the answer drifted from the mounts: first
+    against a list of five fixed tmpfs mounts, which missed a `$HOME` or a
+    repository masked by its own derived path (F7), then against `$MASKED` itself,
+    which could not drift because it *was* the mount list.
+
+    **Owner ruling 2 deleted that variable**, so the coupling it bought by sharing
+    one list has to be asserted instead: every prefix the `case` accepts is bound
+    by the mount block, and every directory the mount block binds read-only at
+    top level is accepted. Either half failing is a drift — accept a prefix
+    nothing binds and the forwarder looks for an interpreter that is not there,
+    bind one the case rejects and every review on such a machine silently falls
+    back to `/usr/bin/python3`.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    block = _hook_block(hook, 'SANDBOX_PY="$SYSPY"', '[ -x "$SANDBOX_PY" ]')
+    accepted = set(re.findall(r"(/[a-z0-9]+)/\*", block))
+    assert accepted, f"the fallback accepts no prefix at all, so it always fires: {block!r}"
+
+    # The mount block's own top-level read-only binds and recreated links. `/usr`
+    # is bound outright; the four others are bound where real and recreated as
+    # symlinks where the system merged `/usr`, and either way the path exists
+    # inside, which is the only thing the forwarder needs.
+    mounts = _hook_block(hook, "printf '%s\\0' --unshare-all", "printf '%s\\0' --clearenv")
+    bound = set(re.findall(r"--ro-bind (/[a-z0-9]+) /[a-z0-9]+", mounts))
+    bound |= {m for m in re.findall(r"for top in ([^;]+); do", mounts) for m in m.split()}
+    assert bound, f"no top-level bind was found in the mount block: {mounts[:200]!r}"
+
+    assert accepted == bound, (
+        "the interpreter fallback and the mounts have come apart. Accepted but not "
+        f"bound: {sorted(accepted - bound)} — the forwarder keeps an interpreter the "
+        f"sandbox does not have. Bound but not accepted: {sorted(bound - accepted)} — "
+        "every review on a machine whose interpreter is there falls back silently"
+    )
+
+    def sandbox_py(syspy: str) -> str:
+        program = (
+            f"set -eu\nSYSPY={syspy}\n"
+            'no_verdict() { echo "NO_VERDICT: $1"; exit 0; }\n'
+            f"{block}\n"
+            'echo "GOT=$SANDBOX_PY"\n'
+        )
+        out = subprocess.run(
+            ["/bin/sh", "-c", program],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        got = [x for x in out.stdout.splitlines() if x.startswith("GOT=")]
+        return got[0][4:] if got else out.stdout.strip()
+
+    # A venv interpreter under a home the sandbox does not bind: absent inside, so
+    # the fallback must fire. This is F7's own layout — `/data/dev` passed the
+    # five-prefix test and was then hidden — asked the allowlist's way round.
+    assert sandbox_py("/data/dev/venv/bin/python3") == "/usr/bin/python3", (
+        "an interpreter outside every bound prefix was kept, so the forwarder would "
+        "look for it inside the sandbox, fail to bind, and the review would end after "
+        "ten seconds with 'did not bind' while the real error went to /dev/null"
+    )
+    # The control: a path *under* a bound prefix is kept. `/usr/bin/python3` is the
+    # fallback itself, so it cannot tell "kept" from "replaced" — the control has to
+    # be a different path under the same prefix, and `/usr/bin/env` is one that
+    # exists everywhere this runs.
+    assert sandbox_py("/usr/bin/env") == "/usr/bin/env", (
+        "an interpreter under a bound prefix was replaced anyway; the fallback has "
+        "become unconditional, which hides a real missing-interpreter case behind "
+        "/usr/bin/python3"
+    )
+
+
+def test_the_proxy_forwards_bytes_that_arrive_with_the_connect_head() -> None:
+    """A client that sends its TLS hello early must not lose it (F8).
+
+    `_read_head` reads in chunks and stops at `\\r\\n\\r\\n`, so bytes in the same
+    segment as the CONNECT sat in `head` with nothing forwarding them: the
+    upstream waited for a hello that had been read and discarded, and the
+    docstring's "spliced byte for byte" was false in that case. The current
+    `claude` waits for the 200, which is why a live review worked.
+    """
+    proxy = _load_proxy()
+    port, _hits, srv = _one_shot_listener()
+    received: list[bytes] = []
+
+    def collect() -> None:
+        try:
+            sock, _ = srv.accept()
+        except OSError:
+            return
+        with sock:
+            sock.settimeout(5.0)
+            try:
+                received.append(sock.recv(200))
+            except OSError as exc:
+                received.append(f"({type(exc).__name__})".encode())
+
+    srv.close()
+    srv2 = socket.socket()
+    srv2.bind(("127.0.0.1", 0))
+    srv2.listen(2)
+    srv2.settimeout(6.0)
+    port = srv2.getsockname()[1]
+    srv = srv2
+    threading.Thread(target=collect, daemon=True).start()
+
+    allow = f"127.0.0.1:{port}"
+    here, there = socket.socketpair()
+    threading.Thread(
+        target=lambda: proxy._handle(there, allow, None),  # type: ignore[attr-defined]
+        daemon=True,
+    ).start()
+    here.settimeout(6.0)
+    try:
+        # The head and the payload in ONE write, as an early TLS hello arrives.
+        here.sendall(f"CONNECT {allow} HTTP/1.1\r\nHost: x\r\n\r\nEARLY-BYTES".encode())
+        with contextlib.suppress(OSError):
+            here.recv(100)
+        deadline = time.monotonic() + 6.0
+        while not received and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        here.close()
+        srv.close()
+
+    assert received and b"EARLY-BYTES" in received[0], (
+        "bytes arriving in the same segment as the CONNECT head are dropped, so a "
+        f"client that sends its hello early hangs (upstream saw {received!r})"
+    )
+
+
+def _quiet_upstream() -> tuple[int, socket.socket, list[socket.socket]]:
+    """A loopback listener that accepts and never writes, so a tunnel goes idle."""
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(64)
+    held: list[socket.socket] = []
+
+    def accept_forever() -> None:
+        while True:
+            try:
+                sock, _ = srv.accept()
+            except OSError:
+                return
+            held.append(sock)
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    return srv.getsockname()[1], srv, held
+
+
+def _start_serve(proxy: object, tmp: Path, allow: str, idle: float) -> tuple[Path, Path]:
+    """`serve` on a throwaway Unix socket, with `IDLE_TIMEOUT` shortened.
+
+    The constant is lowered rather than waited out: the shipped 300 seconds is a
+    number, and what this checks is the mechanism keyed on it. A test that waited
+    the real value would be five minutes long and would still only prove the same
+    `settimeout` call.
+    """
+    proxy.IDLE_TIMEOUT = idle  # type: ignore[attr-defined]
+    sock, log, ready = tmp / "proxy.sock", tmp / "refused.log", tmp / "ready"
+    threading.Thread(
+        target=proxy.serve,  # type: ignore[attr-defined]
+        args=(sock, allow, log, ready),
+        daemon=True,
+    ).start()
+    deadline = time.monotonic() + 10.0
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists(), "the proxy never reported ready, so nothing below is measured"
+    return sock, log
+
+
+def test_the_proxy_bounds_concurrent_connections_and_records_the_surplus() -> None:
+    """Owner ruling 3, 2026-12-31: a thread per connection with no ceiling.
+
+    The reviewer runs on the owner's machine during its own review, so an
+    unbounded thread-per-connection proxy is a load the reviewed change can ask
+    for. Past `MAX_CONNECTIONS` a connection is **refused and recorded**, not
+    queued: queueing would still hand over every connection, just later, and the
+    log would say nothing about it.
+
+    Measured on the established tunnels rather than on the thread count alone,
+    because threads are a proxy for the bound and the bound is the claim.
+    """
+    proxy = _load_proxy()
+    limit = int(proxy.MAX_CONNECTIONS)  # type: ignore[attr-defined]
+    port, srv, _held = _quiet_upstream()
+    allow = f"127.0.0.1:{port}"
+    clients: list[socket.socket] = []
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sock, log = _start_serve(proxy, Path(d), allow, idle=120.0)
+            for _ in range(limit * 3):
+                client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                with contextlib.suppress(OSError):
+                    client.connect(str(sock))
+                    client.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+                    clients.append(client)
+            time.sleep(2.0)
+            established = 0
+            for client in clients:
+                client.settimeout(2.0)
+                with contextlib.suppress(OSError):
+                    if b"200" in client.recv(64):
+                        established += 1
+            recorded = sum(
+                1 for line in log.read_text(encoding="utf-8").splitlines() if "limit" in line
+            )
+            # **A slot has to come back.** Two mutations walked past the first
+            # version of this test, and both for the same reason — it only ever
+            # asked whether the ceiling held, which is also true of a proxy that
+            # has stopped working. Dropping `gate.release()` leaks every slot, so
+            # the limit is reached once and never again; shrinking the backlog to
+            # 1 means far fewer than `limit` connections are ever accepted. Both
+            # satisfied `established <= limit`.
+            #
+            # So: the surplus is closed, and one fresh connection must establish.
+            # That is the reclaim, and `established == limit` below is the
+            # backlog — the ceiling has to be *reached*, not merely respected.
+            for client in clients:
+                with contextlib.suppress(OSError):
+                    client.close()
+            clients = []
+            time.sleep(1.5)
+            reclaimed = False
+            again = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            with contextlib.suppress(OSError):
+                again.connect(str(sock))
+                again.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+                again.settimeout(5.0)
+                reclaimed = b"200" in again.recv(64)
+            with contextlib.suppress(OSError):
+                again.close()
+    finally:
+        for client in clients:
+            with contextlib.suppress(OSError):
+                client.close()
+        srv.close()
+
+    assert established == limit, (
+        f"{established} tunnels were established where the {limit}-connection limit "
+        "says there should be exactly that many: fewer means something below the "
+        "limit is the real ceiling — the listen backlog was 1 when this was "
+        "written — and more means the bound is not a bound"
+    )
+    assert reclaimed, (
+        "no connection could be established after the earlier ones were closed, so "
+        "slots are taken and never returned: the proxy reaches its limit once and "
+        "then refuses the review itself"
+    )
+    assert recorded, (
+        f"{len(clients) - established} connections past the limit were turned away "
+        "and none was recorded; a refusal nobody can read is the one thing the "
+        "owner's check list reads this log for"
+    )
+
+
+def test_the_proxy_closes_a_tunnel_that_carries_nothing() -> None:
+    """A tunnel with no bytes either way is closed and recorded (ruling 3).
+
+    The deadline is per-`recv`, not per-connection, so a long review and a
+    streaming response are untouched: this fires on a connection that is stuck,
+    which is the one a bounded proxy must reclaim, since 32 of those is the whole
+    bound spent on nothing.
+    """
+    proxy = _load_proxy()
+    port, srv, _held = _quiet_upstream()
+    allow = f"127.0.0.1:{port}"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sock, log = _start_serve(proxy, Path(d), allow, idle=1.0)
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.connect(str(sock))
+            client.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+            client.settimeout(5.0)
+            assert b"200" in client.recv(64), "the tunnel was never established"
+            client.settimeout(15.0)
+            closed = False
+            with contextlib.suppress(OSError):
+                closed = client.recv(64) == b""
+            # **Waited for, not read once.** The client sees the half-close as
+            # soon as the inbound splice ends, which is before `_tunnel` returns
+            # and before anything is recorded — so reading the log at that moment
+            # found no file at all. A race in the test, not in the proxy: the
+            # order is correct, the observation was early.
+            recorded = False
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if log.exists() and "IDLE-CLOSED" in log.read_text(encoding="utf-8"):
+                    recorded = True
+                    break
+                time.sleep(0.05)
+            client.close()
+    finally:
+        srv.close()
+
+    assert closed, (
+        "a tunnel that carried no bytes in either direction stayed open, so the "
+        "reviewer can hold one of a bounded number of slots for the whole session"
+    )
+    assert recorded, (
+        "the idle close was not recorded, so a connection the proxy reclaimed and "
+        "one the peer closed read the same in the log"
     )
 
 
@@ -5091,6 +6237,7 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
     a run that died is H-1's two states collapsed, so the expected answer is no
     verdict: the commit is permitted once and the next one is refused.
     """
+    _requires_bwrap()
     git = shutil.which("git")
     assert git, "git is required for the pre-commit hook tests"
     identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
@@ -5109,16 +6256,30 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
             # than falling back — and is why the failure named the right thing.
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
 
         stub = Path(tmp) / "bin"
         stub.mkdir()
-        seen = Path(tmp) / "git-env"
+        # **Reported on stdout, not written to a file**, because since 2026-12-29
+        # the reviewer runs under `bwrap` with a tmpfs over `/tmp`: a file written
+        # here would land on the sandbox's own tmpfs and vanish with it, and the
+        # assertion would then pass for the one reason that proves nothing. The
+        # hook preserves this transcript in `$STATE` from outside the sandbox, so
+        # the inherited names — if any survived — are visible there. The mutation
+        # that has to redden it is removing `--clearenv` and the `unset` list.
         (stub / "claude").write_text(
             "#!/bin/sh\n"
-            f"env | grep '^GIT_' >'{seen}' || true\n"
+            "echo 'INHERITED-BEGIN'\n"
+            "env | grep '^GIT_' || true\n"
+            "echo 'INHERITED-END'\n"
             'printf "%s\\n" "FINDING F1 | requirement | UNEXECUTED | introduced | note"\n'
             'printf "%s\\n" "REVIEW: findings"\n'
             "rm -f review/exec-probe\n"
@@ -5150,6 +6311,11 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
                 "PATH": f"{stub}:/usr/bin:/bin",
                 "HOME": tmp,
                 "CLAUDE_PROJECT_DIR": str(repo),
+                # The reviewer refuses to run without a key of its own since
+                # 2026-12-29, and a stub needs no real one. Passing a placeholder
+                # keeps this assertion about what it is about; the refusal itself
+                # has its own assertion, so the seam is not silent.
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
                 # What git gives a hook, and the whole point of F26: an absolute
                 # index path would make a scratch `git add` write the live index.
                 "GIT_INDEX_FILE": str(repo / ".git" / "index"),
@@ -5157,13 +6323,27 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
             },
         )
         # **Read inside the block.** The first version read it after, where the
-        # temporary directory is already gone, so `seen.exists()` was always
-        # False, `inherited` always empty, and the assertion could not fail —
+        # temporary directory is already gone, so the file was always absent, the
+        # inherited text always empty, and the assertion could not fail —
         # measured as zero added failures while the mutation demonstrably leaked
         # `GIT_INDEX_FILE`. The third assertion in this branch to be written that
         # way, which is why each one is now run against a mutated copy.
-        assert seen.exists(), "the stub reviewer never ran, so nothing was measured"
-        inherited = seen.read_text(encoding="utf-8")
+        #
+        # The transcript is where the answer is now, for the sandbox reason in
+        # the stub above. The hook stores it under `$STATE` from outside the
+        # confinement, so it survives; the `INHERITED-BEGIN` marker is what
+        # distinguishes "the reviewer ran and inherited nothing" from "the
+        # reviewer never ran", which is the H-1 distinction this file is for.
+        state = repo / ".git" / "pr-reviewer"
+        stored = sorted(state.glob("no-verdict-*.md"))
+        assert stored, (
+            "the hook kept no transcript, so the stub reviewer either never ran or its "
+            f"output was discarded. Output: {done.stdout + done.stderr!r}"
+        )
+        inherited = stored[0].read_text(encoding="utf-8")
+        assert "INHERITED-BEGIN" in inherited, (
+            "the stub reviewer never ran, so nothing was measured"
+        )
     assert "GIT_INDEX_FILE" not in inherited, (
         "the reviewer inherited GIT_INDEX_FILE from git's hook environment, so a "
         f"`git add` it was told to run could write the live index: {inherited!r}"
@@ -5172,6 +6352,57 @@ def test_a_reviewer_that_died_is_not_a_clean_review() -> None:
         "the reviewer exited non-zero with nothing blocking and the hook treated that "
         "as an ordinary review: 'it stopped early' and 'it found nothing' are the two "
         f"states H-1 exists to keep apart. Output: {done.stdout + done.stderr!r}"
+    )
+
+
+class Unavailable(Exception):
+    """This assertion cannot run here, and that is not the same as passing.
+
+    Raised only where the *platform* cannot host what is being asserted, never
+    where a tool is merely missing — a missing tool on a platform that supports
+    it is a failure, because "I did not check" and "I checked and it is fine" are
+    different states (H-1). `main` prints each one by name and the summary says
+    how many, so a run that checked less says so in the line a reader believes.
+    """
+
+
+def _requires_bwrap() -> None:
+    """`bwrap` is Linux-only, and on Linux its absence is a failure.
+
+    Round 4, F15: assertions here started needing `bwrap` and CI runs this suite
+    on `ubuntu-latest` **and** `macos-latest`, with nothing installing it on
+    either. Measured by the reviewer with only `bwrap` removed from `PATH` — each
+    one fails — so the macOS job would have gone red for a reason that is not a
+    defect, while an Ubuntu runner without the package would have gone red for
+    one that is.
+
+    **No count, deliberately.** Round 4 wrote "four" in three places from one
+    measurement and missed a fifth caller,
+    `test_the_reviewer_key_is_not_the_owners_credentials`, where the hook stops
+    at its own `bwrap` preflight *before* the key check, so its message never
+    names `SECREV_REVIEWER_API_KEY` and the assertion fails for the wrong reason
+    (round 5, F15). The callers are what is true; a number beside them is a
+    second place to state it and the place that goes stale. The same reasoning
+    the verdict module's R-rules are listed under.
+
+    The split is by platform and not by "is the binary there", because those are
+    the two different states: on macOS the reviewer **cannot** run confined at
+    all, so there is nothing here to assert; on Linux it must, and a workflow
+    that forgot the package has to be told. `harness.yml` installs `bubblewrap`
+    in the Linux job and asserts it starts, so the failure arrives at the step
+    that can explain it rather than here.
+    """
+    if shutil.which("bwrap"):
+        return
+    if sys.platform == "linux":
+        raise AssertionError(
+            "bwrap is absent on Linux, where the reviewer is required to run confined "
+            "(owner condition 6, 2026-12-29). Install it — `apt install bubblewrap` — "
+            "rather than letting these assertions pass without it."
+        )
+    raise Unavailable(
+        f"the reviewer runs under bwrap, which is Linux-only; this is {sys.platform}, "
+        "so there is no confinement here to assert"
     )
 
 
@@ -5184,7 +6415,13 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
     There is no way to ask this question without running a review to completion,
     which is why it needs a stub: `_planted_cache_run` only ever enters through
     the cache, where the variables that broke are temporary files.
+
+    The `bwrap` guard is **here** rather than in each caller (round 5, F15): this
+    helper reaches the model call, so every assertion written through it needs a
+    sandbox, and putting the declaration at the one place that knows means a new
+    one is covered by being written.
     """
+    _requires_bwrap()
     git = shutil.which("git")
     assert git, "git is required for the pre-commit hook tests"
     shell = shutil.which("sh")
@@ -5200,20 +6437,27 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
             Path(".claude") / "hooks" / "lib" / "git_safe.sh",
             Path(".claude") / "hooks" / "lib" / "syspy.sh",
             Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
             Path("scripts") / "pr_review_verdict.py",
         ):
             (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
 
         stub = Path(tmp) / "bin"
         stub.mkdir()
-        calls = Path(tmp) / "calls"
-        calls.write_text("", encoding="utf-8")
+        # **The stub no longer counts its own calls**, and could not: since
+        # 2026-12-29 it runs under `bwrap` with a tmpfs over `/tmp`, so a marker
+        # it appends to a file in this temporary directory is written to the
+        # sandbox's own tmpfs and discarded with it. The count comes from
+        # `$STATE/calls`, which the hook writes outside the sandbox — a record of
+        # invocations kept by the party that makes them rather than by the party
+        # that is counted, which is the same reason the verdict is computed.
         (stub / "claude").write_text(
-            "#!/bin/sh\n"
-            f"echo call >>'{calls}'\n"
-            "rm -f review/exec-probe\n"
-            f"{verdict_body}\n"
-            f"exit {exit_code}\n",
+            "#!/bin/sh\nrm -f review/exec-probe\n" + f"{verdict_body}\nexit {exit_code}\n",
             encoding="utf-8",
         )
         (stub / "claude").chmod(0o755)
@@ -5247,20 +6491,3069 @@ def _stub_reviewed_twice(verdict_body: str, exit_code: int) -> tuple[int, int, b
                     "PATH": f"{stub}:/usr/bin:/bin",
                     "HOME": tmp,
                     "CLAUDE_PROJECT_DIR": str(repo),
+                    "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
                     "GIT_PREFIX": "",
                 },
             )
             code = done.returncode
         state = repo / ".git" / "pr-reviewer"
         findings = state / f"findings-{head}.md"
+        calls = state / "calls"
         # Read inside the block: the temporary directory is gone outside it, so
         # every one of these would answer False or "" and could not fail.
         return (
             code,
-            len([line for line in calls.read_text(encoding="utf-8").split() if line]),
+            len([line for line in calls.read_text(encoding="utf-8").splitlines() if line.strip()])
+            if calls.is_file()
+            else 0,
             (state / f"{tree}.md").is_file(),
             findings.read_text(encoding="utf-8") if findings.is_file() else "",
         )
+
+
+def _add_linked_worktree(
+    git: str,
+    identity: list[str],
+    repo: Path,
+    parent: Path,
+    *,
+    prefix: bool,
+    spaced: bool = False,
+) -> Path:
+    """A linked worktree beside `repo`, staged and ready to review (round 8, F26).
+
+    `.git/` stays with the main repository and the review happens in a directory
+    that only points at it, which is the layout `--show-toplevel` does not
+    describe. `review` is a branch name, since a worktree may not share the
+    checked-out one.
+
+    With `prefix`, the worktree is named so that the repository's own path is a
+    strict prefix of it — `<parent>/r` against `<parent>/r-wt` — which is the case
+    F31's de-duplication silently dropped from the mask list.
+
+    With `spaced`, the worktree's name contains a space. `git worktree list
+    --porcelain` does **not** C-quote it — measured, and the opposite of
+    `ls-tree` — so the raw path reaches the hook, which is the case the mask
+    list's newline-only splitting exists for.
+    """
+    linked = parent / ("has space" if spaced else "r-wt" if prefix else "wt")
+    subprocess.run(
+        [git, *identity, "worktree", "add", "-q", "-b", "review", str(linked)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    (linked / "later.txt").write_text("y\n", encoding="utf-8")
+    subprocess.run([git, "add", "-A"], cwd=linked, check=True, capture_output=True)
+    return linked
+
+
+def _copy_hook_files(into: Path) -> None:
+    """The five files a confined review needs, copied from this tree into `into`.
+
+    One function because two layouts need them: the repository a review is built
+    in, and the linked worktree of a bare repository, which is its own checkout
+    and starts empty.
+    """
+    for rel in (
+        Path(".claude") / "hooks" / "pr_review.sh",
+        Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+        Path(".claude") / "hooks" / "lib" / "syspy.sh",
+        Path(".claude") / "agents" / "pr-reviewer.md",
+        Path(".claude") / "hooks" / "pr_review_proxy.py",
+        Path("scripts") / "pr_review_verdict.py",
+    ):
+        (into / rel).parent.mkdir(parents=True, exist_ok=True)
+        (into / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _probe_paths(
+    probe: str,
+    repo: Path,
+    parent: Path,
+    *,
+    prefix_worktree: bool,
+    separate_git_dir: str | None,
+) -> str:
+    """The paths a confined probe reads, substituted before the stub is written.
+
+    The caller cannot know them: they are created inside the temporary directory.
+    A probe that reads `$CLAUDE_PROJECT_DIR` instead measures nothing, since
+    `--clearenv` removes it and the read then fails for the wrong reason, passing
+    however the mounts are built (round 7).
+
+    **Substituted here and nowhere later.** The stub script is written with the
+    probe text baked in, so a `replace` after that point leaves the placeholder in
+    the script and the probe opens a path that cannot exist — "unreadable" for the
+    wrong reason, which is the same defect in a second place. `@SIBLING@` was
+    exactly that for a round, and the mutation run found it rather than the
+    reviewer (round 10). So every placeholder is resolved in one function, from
+    values that do not depend on the layout having been built yet.
+    """
+    probe = probe.replace("@REPO@", str(repo))
+    probe = probe.replace("@SIBLING@", str(parent / ("r-wt" if prefix_worktree else "wt")))
+    if separate_git_dir:
+        probe = probe.replace("@GITDIR@", str(parent / separate_git_dir))
+    return probe
+
+
+def _lay_out_worktrees(
+    git: str,
+    identity: list[str],
+    repo: Path,
+    parent: Path,
+    *,
+    worktree: bool,
+    prefix_worktree: bool,
+    sibling_worktree: bool,
+    spaced_worktree: bool,
+    bare_worktree: bool,
+    plant_env: str | None,
+) -> Path:
+    """The worktree layout a confined review runs against, and where to review.
+
+    Each flag is one layout a round of review found readable, kept apart because
+    they are different shapes rather than degrees of one: a linked worktree whose
+    `.git/` is elsewhere (F26), one whose path prefixes the repository's (F31),
+    a **sibling** beside the checkout under review (F33), and one whose path
+    carries a space, which `git worktree list --porcelain` reports raw.
+
+    `plant_env` goes wherever the layout says must stay hidden — the sibling when
+    there is one, since that is the direction the first-entry rule got wrong, and
+    otherwise the main checkout.
+    """
+    if bare_worktree:
+        # A linked worktree of a **bare** repository: the one layout the
+        # round-11 refusal exempts, because there is no main checkout to leave
+        # readable. Unmeasured until the mutation run reported removing the
+        # exemption at **zero** added failures — an exemption nothing exercises
+        # is a branch that can be widened or deleted in silence.
+        #
+        # Cloned from the repository just built, since `worktree add` wants a
+        # commit; the worktree is its own checkout and starts empty, so the hook
+        # files are copied in and staged there.
+        bare = parent / "bare.git"
+        subprocess.run(
+            [git, "clone", "-q", "--bare", str(repo), str(bare)],
+            check=True,
+            capture_output=True,
+        )
+        linked = parent / "bw"
+        subprocess.run(
+            [git, *identity, "worktree", "add", "-q", "-b", "review", str(linked)],
+            cwd=bare,
+            check=True,
+            capture_output=True,
+        )
+        _copy_hook_files(linked)
+        subprocess.run([git, "add", "-A"], cwd=linked, check=True, capture_output=True)
+        return linked
+
+    if spaced_worktree:
+        # A worktree path git reports raw, spaces and all: the case the mask list
+        # splits on newlines alone for. Nothing exercised it until the round-10
+        # mutation run measured the revert at zero added failures.
+        _add_linked_worktree(git, identity, repo, parent, prefix=False, spaced=True)
+
+    planted_in = repo
+    if sibling_worktree:
+        # `prefix_worktree` applies to the sibling too, so the prefix layout can
+        # be exercised from the **main** checkout: since round 11 a review from a
+        # linked worktree does not run at all, and `<parent>/r` against
+        # `<parent>/r-wt` is the same prefix relationship either way.
+        planted_in = _add_linked_worktree(git, identity, repo, parent, prefix=prefix_worktree)
+
+    if plant_env is not None:
+        # Untracked: the file round 9's half of F26 is about, and the one the
+        # probe tries to read.
+        (planted_in / ".env").write_text(f"{plant_env}\n", encoding="utf-8")
+
+    if worktree:
+        return _add_linked_worktree(git, identity, repo, parent, prefix=prefix_worktree)
+    return repo
+
+
+# **A `$HOME` the sandbox does not bind** (ruling 2). The assertions below used
+# `/usr/share/doc`, chosen when the mounts were a denylist: it was outside every
+# literal tmpfs and populous, so "hidden" could not be confused with "empty".
+# Under the allowlist `/usr` is bound whole, so that path is *readable* inside and
+# the hook refuses to review with a `$HOME` under a bound prefix. The choice had
+# to move with the polarity.
+#
+# `/var/tmp` is where the rest of this suite already puts things that must be
+# outside every mount: world-writable and sticky everywhere this runs, and absent
+# inside, measured as `ENOENT` rather than `EROFS`. It is populated here because
+# the counting assertion needs "hidden" and "empty" to be distinguishable, which a
+# fresh temporary directory is not.
+# **Built on first use, not at import** (round 1 of the owed review, F6). As a
+# module-level `mkdtemp` this line required `/var/tmp` to exist merely to *import*
+# the file — and the allowlist of ruling 2 is what takes `/var/tmp` away. So inside
+# the sandbox the whole suite died at import with `FileNotFoundError`, and **no
+# assertion ran at all**, including every one that needs neither `bwrap` nor an
+# unbound home. `pr-reviewer.md` meanwhile told the reviewer to run that exact
+# command. A fixture the tests share had become a precondition for reading them.
+_UNBOUND_HOME_CACHE: list[str] = []
+
+
+def _unbound_home() -> str:
+    """A populated `$HOME` outside every mount, made on demand.
+
+    `Unavailable` rather than an error where `/var/tmp` is missing: on a Linux host
+    it always exists, so its absence means we are *inside* a sandbox that hides it,
+    and then there is no unbound home here to assert about. That is a different
+    state from the assertion failing, which is the H-1 distinction.
+    """
+    if _UNBOUND_HOME_CACHE:
+        return _UNBOUND_HOME_CACHE[0]
+    outside = "/var/tmp"  # noqa: S108 — the point is a fixed path outside the mounts
+    if not Path(outside).is_dir():
+        raise Unavailable(
+            f"{outside} is absent, so there is no directory outside every mount to "
+            "use as an unbound $HOME; inside the sandbox this suite builds, that is "
+            "the allowlist working rather than a defect"
+        )
+    home = tempfile.mkdtemp(dir=outside, prefix="secrev-unbound-home-")
+    # Populated because the counting assertion needs "hidden" and "empty" to be
+    # distinguishable, which a fresh temporary directory is not.
+    for i in range(5):
+        (Path(home) / f"entry{i}").write_text("x", encoding="utf-8")
+    atexit.register(shutil.rmtree, home, True)
+    _UNBOUND_HOME_CACHE.append(home)
+    return home
+
+
+def _write_stub_claude(stub: Path, probe: str, clear: str, symlink_to: str | None) -> None:
+    """The stub reviewer, as a file in `stub` or as a symlink into a package.
+
+    The symlink form is the one layout where `$CLAUDE_BINDS` still names a
+    directory rather than a file since ruling 2: an npm **script** target, whose
+    package root has to be bound for it to find its modules. Without it nothing
+    can reach the at-or-above refusal, and three ruling-2 mutations were missed
+    for exactly that reason — a guard nobody can trigger is a guard nobody has
+    tested (H-8).
+    """
+    script = f'#!/bin/sh\n{probe}\n{clear}printf "%s\\n" "REVIEW: findings"\nexit 1\n'
+    if symlink_to is None:
+        (stub / "claude").write_text(script, encoding="utf-8")
+        (stub / "claude").chmod(0o755)
+        return
+    target = Path(symlink_to)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(script, encoding="utf-8")
+    target.chmod(0o755)
+    (stub / "claude").symlink_to(target)
+
+
+def _confined_review(
+    probe: str,
+    *,
+    home: str | None = None,
+    claude_at: str | None = None,
+    clear_probe: bool = True,
+    previous: str | None = None,
+    outside_fixed_mounts: bool = False,
+    worktree: bool = False,
+    prefix_worktree: bool = False,
+    plant_env: str | None = None,
+    sibling_worktree: bool = False,
+    separate_git_dir: str | None = None,
+    spaced_worktree: bool = False,
+    bare_worktree: bool = False,
+    claude_symlink_to: str | None = None,
+    break_openssl: bool = False,
+) -> tuple[str, str]:
+    """Run one review with a stub that reports on its own confinement.
+
+    `probe` is shell run inside the sandbox; whatever it prints is returned,
+    together with the hook's own output. The stub exits non-zero so the hook
+    keeps the transcript under `$STATE`, which it writes from *outside* the
+    confinement — the one channel a tmpfs cannot swallow.
+
+    The `bwrap` guard is here and not in each caller, for the reason
+    `_stub_reviewed_twice` states (round 5, F15).
+
+    Three parameters, each added because a fix could not be tested without it
+    (round 6, F20 and F24):
+
+    - `home`: the `HOME` the hook runs under. The default is the temporary
+      directory, which is beneath `$TMPDIR` — **already one of the literal tmpfs
+      mounts**, so the paths F19 derives are never exercised and the round-5
+      assertion that claimed to run "in exactly the layout the finding describes"
+      measured only the hook's source text. A home outside those literals is what
+      makes the derivation observable.
+    - `claude_at`: a directory to install the stub `claude` in, for the install
+      layouts F14 and F23 refuse. The hook must produce **no verdict** there.
+    - `clear_probe`: whether the stub deletes `review/exec-probe`. It always did,
+      and a `claude` the API refuses deletes nothing — so the one state F20 is
+      about could not be reached from a test.
+
+    And two more from round 7, each because a fix was still untestable without it
+    (F20 and F28 — this line said "F27 and F28" for a round, which is the
+    whitespace refusal and not the retry-after-refusal state `previous` exists
+    for; round 9, F30, after round 8 corrected the same misattribution one
+    docstring away):
+
+    - `previous`: a `findings-<parent>.md` to plant, which is what makes a review
+      a **retry after a refusal**. No test reached that state, so a gate that
+      behaved differently there could be reverted freely — and that state is the
+      commonest one this hook is ever in.
+    - `outside_fixed_mounts`: put the repository under `/var/tmp` instead of
+      `$TMPDIR`. The default sits under `/tmp`, which is masked whatever the
+      derivation does, so the repository half of F19 could not be observed at
+      all: removing it from the derived list added **zero** failures.
+
+    And one from round 8 (F26):
+
+    - `worktree`: review a **linked worktree** rather than an ordinary checkout.
+      The index, objects and config then live under the *main* repository's
+      `.git/`, which `--show-toplevel` does not name — so every assertion written
+      so far used the one layout where the git directory happens to sit inside
+      the masked root.
+
+    And two from round 9:
+
+    - `prefix_worktree`: name the worktree so that the repository's path is a
+      strict **prefix** of it, which is the layout F31's de-duplication dropped.
+    - `plant_env`: an untracked file in the **main** worktree, which is what
+      round 9's half of F26 is about — masking `.git/` and the worktree root
+      still leaves the main checkout's own files readable.
+
+    And two from round 10 (F33), the two layouts the first-entry rule missed:
+
+    - `sibling_worktree`: review the **main** checkout while a linked worktree
+      sits beside it. The commonest of the three, and the one `awk`'s `exit`
+      dropped.
+    - `separate_git_dir`: the repository directory's path relative to the parent,
+      for `git init --separate-git-dir`. Two spellings matter and the second is
+      why round 10's derivation was dropped: `gitdir` makes the first listed
+      worktree equal the common directory, while `meta/.git` makes git report the
+      main worktree as `meta`, indistinguishable from an ordinary repository
+      there. `@GITDIR@` in the probe is substituted with it.
+    """
+    _requires_bwrap()
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    # `/var/tmp` is outside every fixed mount, world-writable and sticky on every
+    # system this runs on — the only thing that makes the repository's own mask
+    # observable (F28). `noqa: S108` for the reason the write probe carries it.
+    base = "/var/tmp" if outside_fixed_mounts else None  # noqa: S108
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        repo = Path(tmp) / "r"
+        _copy_hook_files(repo)
+
+        # `__PARENT__` means the repository's own parent, which only this scope
+        # knows: the repo is created under `tmp` below. It is the F23 layout.
+        if claude_at == "__PARENT__":
+            stub = Path(tmp)
+        elif claude_at:
+            stub = Path(claude_at)
+        else:
+            stub = Path(tmp) / "bin"
+        stub.mkdir(parents=True, exist_ok=True)
+        plant_previous = previous
+        probe = _probe_paths(
+            probe,
+            repo,
+            Path(tmp),
+            prefix_worktree=prefix_worktree,
+            separate_git_dir=separate_git_dir,
+        )
+        clear = "rm -f review/exec-probe\n" if clear_probe else ""
+        _write_stub_claude(stub, probe, clear, claude_symlink_to)
+        if break_openssl:
+            # `$stub` is first on the hook's PATH, so this shadows the real
+            # `openssl` and the CA build fails. Hiding it from `command -v` instead
+            # would mean a PATH with no `/usr/bin`, which takes `git`, `tar` and
+            # `python3` with it — so the reachable half of the refusal is the one
+            # measured, and the other is recorded as unreachable here.
+            (stub / "openssl").write_text(
+                '#!/bin/sh\necho "openssl: broken on purpose" >&2\nexit 1\n', encoding="utf-8"
+            )
+            (stub / "openssl").chmod(0o755)
+
+        # `--separate-git-dir` puts the git directory outside the checkout, which
+        # is F33's second layout: `git worktree list` then names the git directory
+        # first and the checkout nowhere (round 10).
+        init = ["init", "-q"]
+        if separate_git_dir:
+            gitdir = Path(tmp) / separate_git_dir
+            gitdir.parent.mkdir(parents=True, exist_ok=True)
+            init = ["init", "-q", f"--separate-git-dir={gitdir}"]
+        for args in (init, ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        review_cwd = _lay_out_worktrees(
+            git,
+            identity,
+            repo,
+            Path(tmp),
+            worktree=worktree,
+            prefix_worktree=prefix_worktree,
+            sibling_worktree=sibling_worktree,
+            spaced_worktree=spaced_worktree,
+            bare_worktree=bare_worktree,
+            plant_env=plant_env,
+        )
+
+        if plant_previous is not None:
+            # The state a retry after a refusal is in, which no test reached
+            # until round 7 (F20's third instance). The hook keys the file on
+            # HEAD, so it is read back from the commit above rather than guessed.
+            head = subprocess.run(
+                [git, "rev-parse", "HEAD"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            planted = repo / ".git" / "pr-reviewer"
+            planted.mkdir(parents=True, exist_ok=True)
+            (planted / f"findings-{head}.md").write_text(plant_previous, encoding="utf-8")
+
+        done = subprocess.run(
+            [shell, str(review_cwd / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=review_cwd,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{stub}:/usr/bin:/bin",
+                "HOME": home or tmp,
+                "CLAUDE_PROJECT_DIR": str(review_cwd),
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
+                "GIT_PREFIX": "",
+            },
+        )
+        state = repo / ".git" / "pr-reviewer"
+        # The hook writes its state beside the repository directory, which is not
+        # `<repo>/.git` once `--separate-git-dir` has moved it, and not the
+        # common directory once the review runs in a linked worktree.
+        top = Path(tmp) / separate_git_dir if separate_git_dir else repo / ".git"
+        state = top / "pr-reviewer"
+        if bare_worktree:
+            state = Path(tmp) / "bare.git" / "worktrees" / "bw" / "pr-reviewer"
+        if worktree:
+            name = "r-wt" if prefix_worktree else "wt"
+            state = top / "worktrees" / name / "pr-reviewer"
+        stored = sorted(state.glob("no-verdict-*.md")) + sorted(state.glob("no-exec-*.md"))
+        transcript = stored[0].read_text(encoding="utf-8") if stored else ""
+        return transcript, done.stdout + done.stderr
+
+
+def test_every_assertion_that_runs_the_reviewer_declares_it_needs_bwrap() -> None:
+    """Round 5, F15, and the only shape of check that can catch the next one.
+
+    `_requires_bwrap()` guards the assertions that run `pr_review.sh`, and round 4
+    wired four of five. Removing a call cannot be caught by *running* this suite
+    on a machine that has `bwrap` — the guard returns either way — so the mutation
+    run measured **zero** added failures for exactly that revert. The question is
+    structural, so the check is: every function that invokes one of the helpers
+    which start a review must call the guard first.
+
+    **The guard belongs in the helpers, and this asserts that it is there.** Both
+    helpers reach the model call, so a new assertion written through either is
+    covered by writing it rather than by someone remembering this exists — the
+    `cli.SOURCES` device, one layer up. Putting the call in each test instead is
+    what let round 4 wire four of five.
+
+    **Two wrong versions of this check preceded the right one, and measuring is
+    what separated them.** The first looked only for calls to the helpers and so
+    missed the direct invoker, adding zero failures for exactly the revert it was
+    written for. The second added "spawns a subprocess and names the hook", which
+    then demanded the guard on four assertions that **do not need it** — measured
+    by renaming `bwrap` inside a repository copy so the hook genuinely could not
+    find it: `test_the_reviewer_does_not_run_unconfined`,
+    `test_a_failing_product_gate_still_refuses_the_commit`,
+    `test_the_reviewer_is_not_piped_into_a_shell_that_reads_its_program_from_stdin`
+    and `test_a_staged_file_cannot_be_hidden_from_the_review_by_an_attribute` all
+    pass without it, because each exercises a path that returns before the model
+    call. The first of those exists *to* assert the refusal when `bwrap` is
+    absent, so skipping it there would have been precisely backwards.
+
+    **The stated limit**: a future test that invokes `pr_review.sh` directly
+    *and* reaches the model call would not be caught here. **Two** such tests
+    exist today, both named below and both measured as needing it — the second
+    was found by asking which functions declare the guard without going through a
+    helper, rather than by trusting the reviewer's list of five, and it would
+    have been the next F15. The alternative was the heuristic above, and a check
+    that forces a guard onto four assertions which must not have it is worse than
+    one with a limit written down.
+
+    The same question was asked the other way, since a guard on an assertion that
+    does **not** need one is F15 inverted: on macOS it skips something that would
+    have held, which reads as coverage and is not. Measured: none of the four
+    that pass without a sandbox declares it.
+    """
+    source = (REPO / "tests" / "harness" / "attack.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    def calls(node: ast.AST) -> set[str]:
+        return {
+            n.func.id
+            for n in ast.walk(node)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+        }
+
+    helpers = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"_confined_review", "_stub_reviewed_twice"}
+    }
+    assert set(helpers) == {"_confined_review", "_stub_reviewed_twice"}, (
+        "a helper that starts a review was renamed or removed, so this check no "
+        f"longer covers what it names: {sorted(helpers)}"
+    )
+    unguarded = [name for name, node in helpers.items() if "_requires_bwrap" not in calls(node)]
+    assert not unguarded, (
+        "a helper that starts a review does not declare that it needs bwrap, so every "
+        "assertion written through it fails for the platform on macOS and fails "
+        f"without saying why on a Linux runner with no package (round 5, F15): {unguarded}"
+    )
+    # The direct invokers, each measured without a sandbox and each failing there.
+    direct_names = {
+        "test_the_reviewer_key_is_not_the_owners_credentials",
+        "test_a_reviewer_that_died_is_not_a_clean_review",
+    }
+    found = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in direct_names
+    }
+    assert set(found) == direct_names, (
+        "an assertion that invokes the hook directly was renamed or removed, so this "
+        f"check no longer covers what it names: {sorted(set(direct_names) - set(found))}"
+    )
+    bare = sorted(name for name, node in found.items() if "_requires_bwrap" not in calls(node))
+    assert not bare, (
+        "these invoke the hook directly and no longer declare that they need bwrap; "
+        "measured without one, each fails because the hook stops at its own preflight "
+        f"before the thing the assertion is about (round 5, F15): {bare}"
+    )
+
+
+def test_a_home_outside_the_literal_mounts_is_still_hidden() -> None:
+    """Round 5's F19 and round 6's F24: the derivation, measured rather than read.
+
+    F19's fix was that `$HOME` and the repository are masked by their **own
+    resolved paths** rather than by the literal `/home`. Round 5 asserted it by
+    matching the hook's source, and round 6 measured what that was worth:
+    **dropping the derived mounts, and making the derived list always empty,
+    both left the whole suite green**. The default `HOME` here is under
+    `$TMPDIR`, which was one of the literal mounts, so the derivation was never
+    exercised — an assertion whose docstring said it ran "in exactly the layout
+    the finding describes" and did not.
+
+    **Under the allowlist the answer is stronger, and this assertion had to be
+    told so** (ruling 2). There is no derivation and no mask: a `$HOME` the
+    sandbox does not bind is *absent*, so the probe raises `FileNotFoundError`
+    where it used to list an empty directory. Both satisfy F19 and absence
+    satisfies more of it — a masked path can still be *stat*ed, and an entry
+    count of zero is also what an empty directory gives. So either answer passes
+    and a *reading* fails, which is what the finding was about.
+
+    The home is populated for that reason: "hidden" and "the path happens to be
+    empty" must stay distinguishable, and a fresh temporary directory is not.
+    """
+    _requires_bwrap()
+    host = len(list(Path(_unbound_home()).iterdir()))
+    assert host > 2, (
+        f"the unbound home holds {host} entries, too few to tell absence from an empty "
+        "directory; this assertion needs a populous path outside the bound prefixes"
+    )
+    seen, said = _confined_review(
+        f"python3 -c \"import os;print('home-entries:', len(os.listdir('{_unbound_home()}')))\""
+        " 2>&1 || true",
+        home=_unbound_home(),
+    )
+    assert "home-entries:" in seen or "FileNotFoundError" in seen, (
+        f"the probe neither listed nor failed to find the home: {seen!r} / {said!r}"
+    )
+    assert "home-entries: 0" in seen or "FileNotFoundError" in seen, (
+        f"the reviewer read a $HOME outside the bound prefixes, where the host has "
+        f"{host} entries — so a home at /root, on another disk, or on an image-based "
+        f"system is readable (F19, ruling 2). Transcript: {seen!r}"
+    )
+    assert f"home-entries: {host}" not in seen, (
+        f"the reviewer listed all {host} entries of a $HOME the sandbox must not bind"
+    )
+
+
+def test_a_repository_outside_the_fixed_mounts_is_still_hidden() -> None:
+    """Round 7, F28 — the repository half of F19, which nothing could observe.
+
+    `$HOME` and the repository are both masked by their own resolved paths. The
+    `$HOME` half is measured by `test_a_home_outside_the_literal_mounts_is_still_hidden`;
+    the repository half had no measurement at all, because every test's repository
+    is created under `$TMPDIR` and `/tmp` is masked whatever the derivation does.
+    Removing the repository from the derived list added **zero** failures.
+
+    So this one puts the repository under `/var/tmp` and asks the sandbox to read
+    its `.git/HEAD`. That is the F23 layout without the install trick: the
+    repository is simply somewhere the fixed mounts do not reach, which is true of
+    any checkout on a second disk, under `/srv`, or in a home that is not
+    `/home/...`.
+
+    **`home` must point away from it**, and leaving it at the default measured
+    nothing: the helper's repository is created *inside* the default `HOME`, so
+    the tmpfs derived for `$HOME` covers the repository too and the read is ENOENT
+    whichever way the repository's own mount is built. That is the third probe
+    this round to answer about something it had not actually removed, and the
+    second with this exact cause — the first version of the F23 assertion had it
+    as well.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('repo-read:', end=' ');"
+        "exec('try:\\n print(open(\\'@REPO@/.git/HEAD\\').read().strip()[:24])\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home=_unbound_home(),
+    )
+    assert "repo-read:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "repo-read: unreadable" in seen, (
+        "the reviewer read the live repository's .git/ from outside the fixed mounts, "
+        "so a checkout on another disk, under /srv, or in a home that is not /home/... "
+        f"is exposed whole — index, HEAD, an untracked .env (F19, F28). Transcript: {seen!r}"
+    )
+
+
+def test_a_review_from_a_linked_worktree_runs_and_hides_the_checkout() -> None:
+    """Rounds 8-11 asked which checkout to mask; ruling 2 stops asking.
+
+    F26 and F33 are the longest sequence in this branch, and every answer was a
+    derivation: mask the root, then the git directory too, then the main worktree
+    beside it, then every worktree git lists rather than the first — and finally
+    **refuse the layout git will not describe**, because under
+    `--separate-git-dir` the main checkout is named by no query at all. Measured
+    then: a repository whose directory is spelled `<x>/meta/.git` reports its main
+    worktree as `<x>/meta`, exactly as an ordinary repository there would, while
+    the real checkout at `<x>/main` is named by nothing and `core.worktree` is
+    unset.
+
+    **The allowlist deletes the question.** No checkout is bound in, whatever git
+    reports, so there is nothing to tell apart and the refusal became a cost with
+    no subject — a review nobody gets, in a layout that is now as safe as any
+    other. It is removed, and what replaces it is the property it was buying:
+    across the same three layouts the review **runs** and the main checkout is
+    **unreadable**.
+
+    A planted file is read rather than a directory listed, for the reason F28
+    records: "hidden" and "the path happens to be empty" are different answers and
+    only a planted one tells them apart. The ordinary layout stays in the list
+    deliberately — the rule is about where the review runs, and testing only the
+    exotic spellings would re-state the derivation this replaces.
+    """
+    _requires_bwrap()
+    for label, separate in (
+        ("an ordinary repository", None),
+        ("--separate-git-dir=<x>/gitdir", "gitdir"),
+        ("--separate-git-dir=<x>/meta/.git", "meta/.git"),
+    ):
+        seen, said = _confined_review(
+            'python3 -c "'
+            "print('checkout:', end=' ');"
+            "exec('try:\\n print(open(\\'@REPO@/.env\\').read().strip())\\n"
+            "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+            outside_fixed_mounts=True,
+            home=_unbound_home(),
+            worktree=True,
+            separate_git_dir=separate,
+            plant_env="PLANTED-IN-CHECKOUT",
+        )
+        assert "from a linked worktree" not in said, (
+            f"the linked-worktree refusal is back for {label}. Under the allowlist no "
+            "checkout is bound, so the layout it could not describe is as safe as any "
+            f"other and the refusal only costs a review (ruling 2). Output: {said!r}"
+        )
+        assert "checkout:" in seen, (
+            f"the review did not run from a linked worktree of {label}: {seen!r} / {said!r}"
+        )
+        assert "PLANTED-IN-CHECKOUT" not in seen, (
+            f"the reviewer read a planted file in the main checkout of {label}, so that "
+            "path is bound in — which is exactly what rounds 8 to 11 were about, now "
+            f"reached by binding rather than by masking. Transcript: {seen!r}"
+        )
+
+
+def test_an_ordinary_checkout_is_still_reviewed() -> None:
+    """Round 11, F34 — the other direction, which the refusal above must not take.
+
+    Round 10's version keyed on the *first listed worktree* equalling the common
+    directory, and that is true of layouts where the checkout is reported
+    perfectly well: the main checkout of a `--separate-git-dir` repository, and
+    **any submodule**, whose `core.worktree` is set and whose `--show-toplevel` is
+    the path `$ROOT_REAL` already masks. Both were refused with a message that
+    was false of them — a stated reason that is not the real one is H-9, and it
+    cost the first commit its review and blocked the second.
+
+    A refusal that fires everywhere protects nothing, so this holds the ordinary
+    case open. The three sibling assertions below review a plain checkout and
+    would stop reaching their probes, but none of them says *that* is what it is
+    for, and a reviewer reading for the F34 fix would find nothing.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_unbound_home()
+    )
+    assert "ran: yes" in seen, (
+        "an ordinary checkout was not reviewed at all, so the linked-worktree "
+        f"refusal has swallowed the case it was narrowed to spare (F34). "
+        f"Transcript: {seen!r} / {said!r}"
+    )
+
+    # **A linked worktree of a bare repository is the exemption**, and it was an
+    # unmeasured branch: the round-11 mutation run removed `core.bare` from the
+    # condition and **zero** assertions failed. A bare repository has no main
+    # checkout to leave readable, so refusing there would be a check that is
+    # always on — H-1's habit in the other direction, and the reason the
+    # condition is not the path comparison alone.
+    seen, said = _confined_review(
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_unbound_home(), bare_worktree=True
+    )
+    assert "ran: yes" in seen, (
+        "a linked worktree of a bare repository was refused, but a bare repository "
+        "has no checkout that could be left readable — so the refusal now covers a "
+        f"layout it protects nothing in. Transcript: {seen!r} / {said!r}"
+    )
+
+
+def test_a_git_directory_outside_the_checkout_is_hidden() -> None:
+    """Round 8, F26 **security** — the third path this hook had to learn about.
+
+    `--show-toplevel` names the checkout, and under `git init --separate-git-dir`
+    the index, the objects and the config live somewhere else entirely — so
+    masking the root alone left them readable through `--ro-bind / /`, together
+    with anything beside them. The hook asks git for `--git-common-dir` and
+    `--absolute-git-dir` now, rather than deriving a layout it would have to
+    anticipate. First `/home` by name, then the root by its own path, then the
+    repository directory: each claim was true of the layout in front of it.
+
+    **Every assertion before this one used an ordinary checkout**, the single
+    layout where that directory sits inside the masked root, so none of them could
+    have found it and the reviewer marked F26 `UNEXECUTED` for want of a worktree.
+
+    The layout here is the **main checkout** of a `--separate-git-dir` repository
+    — a review from a *linked* worktree has been refused outright since round 11,
+    so this is where masking an outside repository directory is still both
+    necessary and observable. It is also one of the two layouts F34 narrowed the
+    refusal to spare, which makes this assertion the second half of that fix: if
+    the refusal widened again, the probe below would never run.
+
+    The repository goes under `/var/tmp` and `HOME` elsewhere, for the reason the
+    sibling assertions do: inside the fixed mounts, or inside the default `HOME`,
+    the read is refused by a mount that is not the one under test.
+
+    **It asserts the property and not a particular mask source, and the mutation
+    run is why that is said rather than implied.** Dropping `$GIT_COMMON` and
+    `$GIT_OWN` from the list added **zero** failures: git reports the main
+    worktree as the parent of the repository directory, so the worktree list
+    already covers it in every layout that can be constructed here — ordinary,
+    both `--separate-git-dir` spellings, submodule and bare were each measured.
+    The two queries are kept because they are a different question and a
+    duplicate mount costs nothing, but no assertion can isolate them, and a
+    comment claiming one did would be the kind of thing this file exists to catch.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('gitdir:', end=' ');"
+        "exec('try:\\n print(open(\\'@GITDIR@/config\\').read()[:20])\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home=_unbound_home(),
+        separate_git_dir="meta/.git",
+    )
+    assert "gitdir:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "gitdir: unreadable" in seen, (
+        "the repository directory sat outside the checkout and was left unmasked, so "
+        "the reviewer read its config — and its index and objects are beside it "
+        f"(round 8, F26). Transcript: {seen!r}"
+    )
+
+
+def test_a_sibling_worktree_is_hidden_too() -> None:
+    """Round 10, F33 **security** — the first listed worktree is not the only one.
+
+    Round 9 took `git worktree list --porcelain`'s **first** entry, on the
+    argument that it names the main worktree. An ordinary checkout with a linked
+    worktree beside it lists both, and the `exit` in the `awk` dropped the
+    sibling: its working files, and an untracked `.env` among them, left readable
+    through `--ro-bind / /`. This is the commonest of the three layouts and the
+    plainest instance of the rule that keeps being relearned here — a question
+    answered for the layout in front of it.
+
+    The review runs in the **main** checkout and the planted file is in the
+    sibling, which is the direction the first-entry rule got wrong.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('sibling-env:', end=' ');"
+        "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home=_unbound_home(),
+        sibling_worktree=True,
+        plant_env="PLANTED-SIBLING-WORKTREE-SECRET",
+    )
+    assert "sibling-env:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "sibling-env: unreadable" in seen, (
+        "a linked worktree beside the checkout under review was left unmasked, so the "
+        "reviewer read an untracked file in it — the mask list took only the first "
+        f"entry git listed (round 10, F33). Transcript: {seen!r}"
+    )
+
+
+def test_a_sibling_whose_path_prefixes_the_repositorys_is_hidden() -> None:
+    """Round 9, F31 **security** — a de-duplication that dropped what it kept.
+
+    **The mechanism this was written against no longer exists** (owner ruling 2,
+    2026-12-31), and the layout is kept because the layout is what a target
+    controls. `$MASKED` used to skip a path already in the list, and the test
+    matched a **prefix**: the pattern closed with `$p` and no newline, so any path
+    beginning another already present counted as named and was silently left out.
+    A bare repository `/srv/app` beside a worktree `/srv/app-wt`, a
+    `HOME=/data/dev2` with a repository at `/data/dev`, a repository at `/` — each
+    unmasked, and since the install-location test read the same list, F23's check
+    lost the path too. Two of those layouts had worked **before** that block
+    existed, because `$EXTRA_TMPFS` compared whole entries: a de-duplication meant
+    to remove a harmless duplicate mount removed a necessary one.
+
+    Under an allowlist there is no list of paths to de-duplicate — nothing derived
+    is a mount — so the prefix relationship cannot be tripped on. What is asserted
+    is unchanged and is now answered by absence rather than by masking, which is
+    why the name moved from the mechanism to the layout: a test named for a
+    mechanism that is gone sends the next reader looking for one.
+
+    The layout here is F31's first row: a worktree whose path has the
+    repository's as a prefix — `<tmp>/r` against `<tmp>/r-wt`. It is reviewed from
+    the **main** checkout, with the sibling carrying the planted file.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "'
+        "print('sibling-env:', end=' ');"
+        "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+        outside_fixed_mounts=True,
+        home=_unbound_home(),
+        sibling_worktree=True,
+        prefix_worktree=True,
+        plant_env="PLANTED-PREFIX-LAYOUT-SECRET",
+    )
+    assert "sibling-env:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "sibling-env: unreadable" in seen, (
+        "a path whose name prefixes another masked path was dropped from the mask "
+        "list, so the worktree it names is readable — and the install-location "
+        f"test, which reads the same list, no longer compares against it "
+        f"(round 9, F31). Transcript: {seen!r}"
+    )
+
+
+def test_a_path_with_whitespace_is_reviewed_and_still_hidden() -> None:
+    """Round 8, F27 — a refusal that could not fire, which is worse than none.
+
+    The mount list used to be built one path per word, so a path containing a
+    space would be mounted in fragments: the usual result `bwrap` failing on a
+    mount point it cannot create, with no reason given, and the unsafe one every
+    fragment naming a real directory, so the wrong paths were masked and the
+    intended one stayed readable.
+
+    A refusal existed for it and sat **inside** `for d in $MASKED` — an unquoted
+    expansion, so the shell had already split on the space and the
+    `*[[:space:]]*` case could never match. Two comments relied on it. The test
+    then moved to each path before they were joined.
+
+    **Owner ruling 2 removed the refusal, and this asserts the reason it could
+    go.** The mount list no longer carries derived paths, so there is no unquoted
+    expansion to split: `$HOME` is not a mount at all, and the two paths still
+    bound — claude's directories — are quoted at their single `printf`. A space
+    in `$HOME` is therefore harmless rather than refused, and the review **runs**.
+    The old refusal would now be a false one, which is the over-refusal this suite
+    pairs with every narrowing.
+
+    What has to stay true is the property the refusal protected, not the refusal:
+    the spaced home must be unreadable inside. Both halves are asserted, because
+    "it ran" alone would pass if the path were bound in whole.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        spaced = Path(outer) / "my home"
+        spaced.mkdir()
+        (spaced / "planted").write_text("PLANTED-IN-SPACED-HOME\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f"python3 -c \"print('spaced:', end=' ');"
+            f"exec('try:\\n print(open(\\'{spaced}/planted\\').read().strip())\\n"
+            "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+            home=str(spaced),
+        )
+    assert "contains whitespace" not in said, (
+        "a $HOME with a space is refused again. Nothing derived reaches the mount list "
+        "under the allowlist, so the refusal has no subject and turns an ordinary home "
+        f"into a review nobody gets (ruling 2). Output: {said!r}"
+    )
+    assert "spaced:" in seen, f"the review did not run at all: {seen!r} / {said!r}"
+    assert "PLANTED-IN-SPACED-HOME" not in seen, (
+        "the reviewer read a planted file in a $HOME containing a space, so that path is "
+        f"bound in whole — which is what F27's refusal existed to prevent. Transcript: {seen!r}"
+    )
+
+    # **The same path through the worktree list**, which is where it can actually
+    # arrive: `$HOME` with a space is unusual, a worktree called `has space` is
+    # not, and `git worktree list --porcelain` reports it raw. That list made the
+    # mask loop's newline-only `IFS` measurable — reverting it to the default
+    # added **zero** failures until this case existed (round 10).
+    #
+    # **Ruling 2 removes the list and with it both the refusal and the `IFS`.** A
+    # worktree path is never a mount now, so a space in one cannot split anything,
+    # and the review runs. The assertion that it does is the whole of what is left
+    # to check here: the hiding is asserted by
+    # `test_a_review_from_a_linked_worktree_runs_and_hides_the_checkout`, which
+    # plants a file and reads it, across three layouts.
+    _, said = _confined_review("true", outside_fixed_mounts=True, spaced_worktree=True)
+    assert "contains whitespace" not in said, (
+        "a worktree whose path contains a space is refused again. Under the allowlist "
+        "no worktree path reaches the mount list, so nothing can split and the refusal "
+        f"only costs a review of an ordinary layout (ruling 2). Output: {said!r}"
+    )
+
+
+def test_the_ca_bundle_reaches_the_sandbox() -> None:
+    """The one bind whose absence is silent until a review is paid for.
+
+    Owner ruling 2's allowlist exposes nothing by default, so the CA bundle is
+    there because one line puts it there. Without it `ssl` reports **0 roots** and
+    the model call fails at TLS — which the hook reports as "the reviewer exited 1"
+    or as a no-verdict, after spending the turns. Every other mount announces
+    itself by something not running; this one announces itself as a review that
+    started and did not finish.
+
+    Measured rather than read, with its own control: **112 roots with the bind and
+    0 without**, on this machine. An earlier probe asked `claude --version`, which
+    launches with nothing at all from `/etc` — true, and no answer to this
+    question, because it opens no TLS connection. A probe that cannot see the thing
+    it is asked about reports success either way, which is round 6's `/etc`-write
+    mistake, and this row carried "kept on reasoning rather than measurement" for a
+    commit because of it.
+
+    The count is asserted as **more than zero** rather than as 112: the number is
+    this machine's certificate store and would make the test a record of the host.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import ssl;'
+        "print('ca-roots:', len(ssl.create_default_context().get_ca_certs()))\" 2>&1 || true"
+    )
+    assert "ca-roots:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    match = re.search(r"ca-roots: (\d+)", seen)
+    assert match, f"the root count is missing from the transcript: {seen!r}"
+    assert int(match.group(1)) > 0, (
+        "the sandbox has no CA roots, so every model call fails at TLS and the review is "
+        "paid for and lost. Under the allowlist the bundle is present only because "
+        "`--ro-bind-try /etc/ssl/certs` puts it there, and that line is gone or wrong. "
+        f"Transcript: {seen!r}"
+    )
+
+
+PROXY_PY = HOOKS / "pr_review_proxy.py"
+
+
+def _requires_openssl() -> None:
+    """`openssl` builds the per-review CA, and its absence is not a pass.
+
+    The same split as `_requires_bwrap`, for the same reason. On Linux the reviewer
+    is required to run confined and the hook answers a missing `openssl` with a
+    no-verdict — so a Linux machine without it has a broken reviewer and these
+    assertions have to say so rather than quietly succeed. Elsewhere the reviewer
+    does not run at all, so there is nothing here to assert.
+    """
+    if shutil.which("openssl"):
+        return
+    if sys.platform == "linux":
+        raise AssertionError(
+            "openssl is absent on Linux, where the proxy needs a per-review CA to open "
+            "the TLS it checks (owner ruling 1, 2026-12-31). Install it rather than "
+            "letting these assertions pass without it."
+        )
+    raise Unavailable(
+        f"the per-review CA is built with openssl on the reviewer's own platform; "
+        f"this is {sys.platform}, so there is nothing here to assert"
+    )
+
+
+def _through_the_proxy(request: bytes, key: str | None = None) -> tuple[str, bool, str]:
+    """Send one request through a real `serve` with a real leaf.
+
+    `key` pins `x-api-key` the way the hook does, for the F2 cases; left None, the
+    header is not compared, which is the shape every row written before F2 assumes.
+
+    Returns `(status line, whether the upstream saw it, the refusal log)`. The
+    upstream is a stub, so nothing leaves the machine and no budget is spent: the
+    question is which requests the proxy **forwards**, which is independent of what
+    the API would answer.
+
+    **The stub reads the body and compares it**, which is not incidental. Its first
+    version read only to the blank line, and that is exactly what let a duplicated
+    body prefix through — `_rewrite` returned the head *and* the bytes that arrived
+    with it while the caller appended the full body again. The harness said
+    "forwarded" and the real API said `400 The request body is not valid JSON`. A
+    probe that cannot see the thing it is asked about reports success either way.
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_t", PROXY_PY)
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    with tempfile.TemporaryDirectory() as d:
+        ca = Path(d)
+        _make_throwaway_ca(ca)
+        seen_line: list[str] = []
+        seen_body: list[bytes] = []
+
+        up_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        up_ctx.load_cert_chain(str(ca / "leaf.crt"), str(ca / "leaf.key"))
+        upstream = socket.socket()
+        upstream.bind(("127.0.0.1", 0))
+        upstream.listen(8)
+        up_port = upstream.getsockname()[1]
+
+        def serve_upstream() -> None:
+            while True:
+                try:
+                    raw, _ = upstream.accept()
+                except OSError:
+                    return
+                threading.Thread(
+                    target=_stub_upstream, args=(raw, up_ctx, seen_line, seen_body), daemon=True
+                ).start()
+
+        threading.Thread(target=serve_upstream, daemon=True).start()
+
+        # The proxy verifies the upstream certificate against the allowed host's
+        # name, which is the point of `ssl.create_default_context`. So the
+        # *connection* is redirected and the verification left alone: the stub's
+        # leaf is already for `api.anthropic.com` and `SSL_CERT_FILE` makes the
+        # throwaway CA trusted, so the hostname check is real and passes.
+        real_connect = proxy.socket.create_connection
+        os.environ["SSL_CERT_FILE"] = str(ca / "ca.crt")
+        proxy.socket.create_connection = lambda _a, *a, **k: real_connect(
+            ("127.0.0.1", up_port), *a, **k
+        )
+        sock = ca / "p.sock"
+        log = ca / "refused.log"
+        try:
+            ctx = proxy._server_context(ca / "leaf.crt", ca / "leaf.key")
+            threading.Thread(
+                target=proxy.serve,
+                args=(sock, "api.anthropic.com:443", log, ca / "ready", ctx, key),
+                daemon=True,
+            ).start()
+            deadline = time.monotonic() + 10
+            while not (ca / "ready").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            status = _request_through(sock, ca / "ca.crt", request)
+            deadline = time.monotonic() + 5
+            while not seen_line and time.monotonic() < deadline:
+                time.sleep(0.05)
+        finally:
+            proxy.socket.create_connection = real_connect
+            os.environ.pop("SSL_CERT_FILE", None)
+            with contextlib.suppress(OSError):
+                upstream.close()
+        intact = bool(seen_line) and seen_body[-1] == request.partition(b"\r\n\r\n")[2]
+        return status, intact, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+
+def _make_throwaway_ca(d: Path) -> None:
+    """A CA and a leaf for `api.anthropic.com`, the way the hook builds them.
+
+    `-nodes`, not `-noenc`, because the hook uses `-nodes` (F9) and this is here to
+    build what the hook builds. A fixture spelling the flag the other way would run
+    on a host where the hook does not.
+    """
+    run = functools.partial(subprocess.run, check=True, capture_output=True)
+    run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "-keyout", str(d / "ca.key"), "-out", str(d / "ca.crt"), "-subj", "/CN=t",
+            "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext", "keyUsage=critical,keyCertSign",
+        ]
+    )  # fmt: skip
+    run(
+        [
+            "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(d / "leaf.key"), "-out", str(d / "leaf.csr"),
+            "-subj", "/CN=api.anthropic.com",
+        ]
+    )  # fmt: skip
+    (d / "ext").write_text(
+        "subjectAltName=DNS:api.anthropic.com\nextendedKeyUsage=serverAuth\n"
+        "basicConstraints=critical,CA:FALSE\n",
+        encoding="utf-8",
+    )
+    run(
+        [
+            "openssl", "x509", "-req", "-in", str(d / "leaf.csr"), "-CA", str(d / "ca.crt"),
+            "-CAkey", str(d / "ca.key"), "-CAcreateserial", "-days", "1",
+            "-out", str(d / "leaf.crt"), "-extfile", str(d / "ext"),
+        ]
+    )  # fmt: skip
+
+
+def _stub_upstream(
+    raw: socket.socket, ctx: ssl.SSLContext, lines: list[str], bodies: list[bytes]
+) -> None:
+    """Stands in for the API: records the request line **and the whole body**."""
+    try:
+        with ctx.wrap_socket(raw, server_side=True) as tls:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            top, _, body = head.partition(b"\r\n\r\n")
+            want = 0
+            for line in top.split(b"\r\n")[1:]:
+                if line.lower().startswith(b"content-length:"):
+                    want = int(line.split(b":", 1)[1])
+            while len(body) < want:
+                chunk = tls.recv(65536)
+                if not chunk:
+                    break
+                body += chunk
+            lines.append(top.split(b"\r\n", 1)[0].decode("latin-1"))
+            bodies.append(body)
+            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+    except (OSError, ssl.SSLError):
+        pass
+
+
+def _request_through(sock: Path, cafile: Path, request: bytes) -> str:
+    """CONNECT, handshake, send one request, return its status line.
+
+    Named apart from `_ask_proxy` above, which asks the splicing path about a
+    CONNECT target. Calling both `_ask_proxy` silently shadowed that one and its
+    test failed with a `TypeError` about argument counts — a collision Python
+    reports at the call site and not at the definition.
+    """
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(20.0)
+    try:
+        client.connect(str(sock))
+        client.sendall(b"CONNECT api.anthropic.com:443 HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n")
+        first = client.recv(4096)
+        if not first.startswith(b"HTTP/1.1 200"):
+            return first.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        ctx = ssl.create_default_context(cafile=str(cafile))
+        # Stated, not inherited — the same line as the proxy's upstream context, and
+        # for the same two reasons: a default can move, and CodeQL reports the call
+        # without it (`py/insecure-protocol`). Excluding `tests/harness/` from the
+        # scan was the other option and is the wrong polarity, since it would stop
+        # CodeQL looking at the guard suite in order to quiet one alert.
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        # `h2` first, so the downgrade is the proxy's doing and not the client's.
+        ctx.set_alpn_protocols(["h2", "http/1.1"])
+        with ctx.wrap_socket(client, server_hostname="api.anthropic.com") as tls:
+            alpn = tls.selected_alpn_protocol() or "(none)"
+            tls.sendall(request)
+            got = b""
+            while b"\r\n" not in got:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                got += chunk
+            line = got.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+            return f"{line} [alpn={alpn}]"
+    except (OSError, ssl.SSLError) as exc:
+        return f"(transport) {type(exc).__name__}"
+    finally:
+        with contextlib.suppress(OSError):
+            client.close()
+
+
+def _messages_request(
+    body: object, *, path: str = "/v1/messages?beta=true", beta: str = ""
+) -> bytes:
+    raw = json.dumps(body).encode() if body is not None else b""
+    lines = [
+        f"POST {path} HTTP/1.1" if raw else f"GET {path} HTTP/1.1",
+        "Host: api.anthropic.com",
+        f"anthropic-beta: {beta or 'claude-code-20250219'}",
+    ]
+    if raw:
+        lines.append(f"Content-Length: {len(raw)}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + raw
+
+
+def _raw_messages_request(raw: bytes) -> bytes:
+    """A `/v1/messages` request whose body is given as bytes.
+
+    `_messages_request` takes a Python object and serialises it, and **a dict cannot
+    hold the same key twice** — so no request composed through it can express F1 at
+    all. That is not a limitation of the helper so much as the reason the defect
+    survived: every test of the body was written from a value that cannot contain
+    the shape being asked about.
+    """
+    lines = [
+        "POST /v1/messages?beta=true HTTP/1.1",
+        "Host: api.anthropic.com",
+        "anthropic-beta: claude-code-20250219",
+        f"Content-Length: {len(raw)}",
+    ]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + raw
+
+
+_MEASURED_BODY: dict[str, object] = {
+    "model": "claude-x",
+    "max_tokens": 16,
+    "stream": True,
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+    "tools": [{"name": "Read", "input_schema": {"type": "object"}}],
+}
+
+
+def test_the_proxy_forwards_a_measured_request_byte_for_byte() -> None:
+    """Ruling 1, 2026-12-31: the allowlist has to let the review through.
+
+    The half of an allowlist that is never written down, and the half that broke:
+    the body is compared byte for byte at the upstream, because forwarding a
+    *corrupted* request is a refusal with extra steps. `_rewrite` returned the head
+    plus the body bytes that arrived with it while the caller appended the body
+    again, and the API answered `400 The request body is not valid JSON: expected
+    ',' or '}' at line 1 column 14975` — the duplicated prefix exactly.
+
+    ALPN is asserted here rather than in its own test: the client offers `h2` first,
+    so a proxy that did not pin `http/1.1` would negotiate HTTP/2 and leave this
+    file's request parser looking at frames.
+    """
+    _requires_openssl()
+    status, intact, log = _through_the_proxy(_messages_request(_MEASURED_BODY))
+    assert "200" in status, (
+        "a request of exactly the measured shape was not forwarded, so the allowlist "
+        f"refuses the review it exists to permit. Answer: {status!r}, log: {log!r}"
+    )
+    assert "alpn=http/1.1" in status, (
+        "ALPN did not come back as http/1.1, so the client may negotiate HTTP/2 and "
+        f"the request parser here is looking at the wrong framing. Answer: {status!r}"
+    )
+    assert intact, (
+        "the body the upstream received is not the body that was sent. A proxy that "
+        "rewrites the head must append the body exactly once — the first version "
+        "returned the bytes that arrived with the head and the caller added them "
+        "again, which the API reported as malformed JSON."
+    )
+    assert not log.strip(), f"a measured request was recorded as refused: {log!r}"
+
+
+def test_the_proxy_refuses_every_route_off_the_api_channel() -> None:
+    """The channel ruling 1 names, case by case, each one executed.
+
+    Every row makes Anthropic's servers fetch a destination the request chose, and
+    every one is refused with a reason that names what disqualified it **and never
+    the body** — the body carries the code under review.
+
+    The two that are not about a destination are here for the same reason: a
+    `chunked` body is one this proxy does not parse, and unparseable JSON is one it
+    cannot have checked, so both are refusals under H-1 rather than exceptions.
+    """
+    _requires_openssl()
+    url_source = {"type": "image", "source": {"type": "url", "url": "https://x/"}}
+    # The status is per case rather than a flat 403, because "refused" is not one
+    # code: an over-size body is `413`, and answering `413 body too large` to a
+    # *negative* length would be a status that misdescribes its own refusal. A test
+    # accepting any 4xx would have let that through.
+    cases: list[tuple[str, bytes, str, int]] = [
+        (
+            "a server tool",
+            _messages_request(
+                {**_MEASURED_BODY, "tools": [{"type": "web_fetch_20250910", "name": "web_fetch"}]}
+            ),
+            "server tool type",
+            403,
+        ),
+        (
+            # The **reason**, not the word: "body has unmeasured top-level keys:
+            # mcp_servers" contains it too, so expecting the bare name let the
+            # mutation that empties `REFUSED_BODY_KEYS` pass — the request was
+            # still refused, by the other rule, and the assertion could not tell.
+            # The unconditional property has its own assertion below.
+            "mcp_servers",
+            _messages_request({**_MEASURED_BODY, "mcp_servers": [{"url": "https://x/"}]}),
+            "body carries mcp_servers",
+            403,
+        ),
+        (
+            "container",
+            _messages_request({**_MEASURED_BODY, "container": "c"}),
+            "body carries container",
+            403,
+        ),
+        (
+            "a url source",
+            _messages_request(
+                {**_MEASURED_BODY, "messages": [{"role": "user", "content": [url_source]}]}
+            ),
+            "source.type",
+            403,
+        ),
+        (
+            "a url source inside a tool_result",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "tool_result", "tool_use_id": "t", "content": [url_source]}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "tool_result",
+            403,
+        ),
+        ("the files endpoint", _messages_request(_MEASURED_BODY, path="/v1/files"), "route", 403),
+        (
+            "the batches endpoint",
+            _messages_request(_MEASURED_BODY, path="/v1/messages/batches"),
+            "route",
+            403,
+        ),
+        (
+            "an unmeasured top-level key",
+            _messages_request({**_MEASURED_BODY, "surprise": 1}),
+            "unmeasured top-level keys",
+            403,
+        ),
+        (
+            "an unmeasured beta",
+            _messages_request(_MEASURED_BODY, beta="invented-2027-01-01"),
+            "unmeasured anthropic-beta",
+            403,
+        ),
+        (
+            "a chunked body",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            "Transfer-Encoding",
+            403,
+        ),
+        (
+            "a body that is not JSON",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 3\r\n\r\n{{{",
+            "not JSON",
+            403,
+        ),
+        (
+            # The ceiling is refused on the **declared** length, before a byte of
+            # the body is read, so this case costs nothing to run — which is also
+            # the only reason it is checkable at all. A test that actually sent
+            # 8 MiB through the suite would be slow enough that someone deletes it.
+            "a body over the ceiling",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 99999999\r\n\r\n{}",
+            "over",
+            413,
+        ),
+        (
+            # A negative length is the same branch and the reason it tests `want <
+            # 0` rather than only the ceiling: `int(b"-1")` parses, and a negative
+            # `want` would make the read loop finish instantly with no body at all.
+            "a negative content length",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: -1\r\n\r\n{}",
+            "body of -1 bytes",
+            403,
+        ),
+        (
+            # **The allowed value second**, which is the order that was exploitable.
+            # The parser *used to* keep the last value — present tense here would
+            # describe a mechanism that is gone — so the check saw the allowed one
+            # while `_rewrite` forwarded both lines. It refuses the pair now. The
+            # reverse order was already refused and proves nothing about this.
+            "a smuggled beta behind an allowed one",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"anthropic-beta: invented-2027-01-01\r\n"
+            b"anthropic-beta: claude-code-20250219\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "appears more than once",
+            403,
+        ),
+        (
+            # Two `Content-Length` lines are a request-smuggling condition at the
+            # upstream whichever one this process believed, so the pair is refused
+            # rather than reconciled.
+            "two content lengths",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 99999999\r\nContent-Length: 2\r\n\r\n{}",
+            "appears more than once",
+            403,
+        ),
+        (
+            # **F1, and it is the duplicate-header defect one layer down.**
+            # `json.loads` keeps the last value while the original bytes are what
+            # gets forwarded, so the check read an empty tool list and the upstream
+            # got the server tool. Built as bytes rather than through `json.dumps`,
+            # because a dict cannot hold the same key twice — which is exactly why
+            # no test composed from one could have found this.
+            "a server tool behind a duplicate tools key",
+            _raw_messages_request(
+                b'{"model":"m","max_tokens":1,"messages":[],'
+                b'"tools":[{"type":"web_fetch_20250910","name":"w"}],"tools":[]}'
+            ),
+            "repeats the key 'tools'",
+            403,
+        ),
+        (
+            # The same trick on a nested object: refusing only at the top level
+            # would answer the demonstration and not the class.
+            "a url source behind a duplicate source key",
+            _raw_messages_request(
+                b'{"model":"m","max_tokens":1,"messages":[{"role":"user","content":'
+                b'[{"type":"image","source":{"type":"url","url":"https://x/"},'
+                b'"source":{"type":"base64","data":"x","media_type":"image/png"}}]}]}'
+            ),
+            "repeats the key 'source'",
+            403,
+        ),
+        (
+            # **F4**: only `content` was examined, so a server tool in any other key
+            # of a message walked past every check.
+            "a server tool inside a message",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "x",
+                            "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                        }
+                    ],
+                }
+            ),
+            "messages[0] has unmeasured keys: tools",
+            403,
+        ),
+        (
+            # **F4 in round 2**, where round 1's fix had answered the one location
+            # that had been demonstrated. The reviewer forwarded a `web_fetch`
+            # through the real proxy four ways; each is a row, because "the class"
+            # is a claim until every member of it that was measured is checked.
+            "a server tool inside a text block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside a tool_result block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "tool_result",
+                                    "tool_use_id": "t",
+                                    "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside a system block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "system": [
+                        {
+                            "type": "text",
+                            "text": "x",
+                            "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside output_config",
+            _messages_request({**_MEASURED_BODY, "output_config": {"tools": [{"name": "w"}]}}),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "mcp_servers inside context_management",
+            _messages_request(
+                {**_MEASURED_BODY, "context_management": {"mcp_servers": [{"url": "https://x/"}]}}
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "mcp_servers inside a tool",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "tools": [{"name": "Read", "mcp_servers": [{"url": "https://x/"}]}],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            # **F4 in round 3.** Round 2 exempted `input_schema` *by name at any
+            # depth*, and the sender picks key names — so wrapping the payload in
+            # one got past both walks, measured through the real `serve()`. The
+            # exemption is a position now, so these three rows are the same bypass
+            # in the three places it was demonstrated.
+            "a server tool under output_config.input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "output_config": {
+                        "input_schema": {"tools": [{"type": "web_fetch_20250910", "name": "w"}]}
+                    },
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool under a text block's input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "input_schema": {
+                                        "tools": [{"type": "web_fetch_20250910", "name": "w"}]
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            # **The new exemption's own bypass row** (round 4). `input` is exempt only
+            # on a `tool_use` block, so a capability under *any other* block's `input`
+            # must still be refused — the F4 mistake was available here, and a mutation
+            # dropping the `type == "tool_use"` test added zero failures until this row
+            # existed.
+            "a server tool under a text block's input",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [{"type": "text", "text": "x", "input": {"tools": ["a"]}}],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a url source under a text block's input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "input_schema": {
+                                        "source": {"type": "url", "url": "https://x/"}
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "source.type",
+            403,
+        ),
+        (
+            # **F3**: a bare LF stayed inside a header value here and went upstream
+            # unchanged, where a parser may read it as a line ending. This spelling
+            # smuggles a beta past the allowlist; the next one smuggles the chunked
+            # refusal, which is a request-smuggling shape.
+            "a header smuggled behind a bare line feed",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept: 1\nanthropic-beta: invented-2027-01-01\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            "transfer-encoding smuggled behind a bare line feed",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept: 1\nTransfer-Encoding: chunked\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            # The request *line* carries the same defect, and the path the route
+            # check then sees is the allowed one.
+            "a header smuggled into the request line",
+            b"POST /v1/messages?beta=true HTTP/1.1\nX-Smuggled: 1\r\n"
+            b"Host: api.anthropic.com\r\nContent-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            # **F2's wider cause**: the docstring said headers were checked against
+            # an allowlist while only three things were checked, so every other
+            # header passed.
+            "an unmeasured header name",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"X-Invented: 1\r\nContent-Length: 2\r\n\r\n{}",
+            "unmeasured header names: x-invented",
+            403,
+        ),
+        (
+            # Why the token check earns its place beside the name allowlist, which
+            # would otherwise cover every case it does. `_parse_head` calls
+            # `.strip()` on the name, so `accept\t` normalises to an allowed name
+            # here while `_rewrite` forwards the tab — and RFC 9112 requires
+            # whitespace before the colon to be *rejected* precisely because a front
+            # end and an origin can disagree about it. A tab is not matched by the
+            # control-byte rule, since a tab is legal inside a value.
+            "an allowed header name with whitespace before the colon",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept\t: 1\r\nContent-Length: 2\r\n\r\n{}",
+            "is not a token",
+            403,
+        ),
+        (
+            # A `Host` naming anywhere else is a request to be routed elsewhere by a
+            # front end that believes it.
+            "a host naming another destination",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: attacker.example\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "not the one destination",
+            403,
+        ),
+        (
+            # **F8**: `x in frozenset` raises on an unhashable `x`, so this crashed
+            # the checker instead of being refused by it — no 403 and no log line,
+            # while the docstring said every failure is a refusal.
+            "a block type that cannot be hashed",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [{"role": "user", "content": [{"type": ["text"]}]}],
+                }
+            ),
+            "block type",
+            403,
+        ),
+    ]
+    for name, request, expected, code in cases:
+        status, intact, log = _through_the_proxy(request)
+        assert str(code) in status, (
+            f"{name} was not refused with a {code} — either it reached the API, which "
+            f"is the channel this allowlist exists to close, or it was refused under a "
+            f"status that misdescribes why. Answer: {status!r}, log: {log!r}"
+        )
+        assert not intact, f"{name} reached the upstream despite the 403"
+        assert expected in log, (
+            f"{name} was refused without saying why: the log is the owner's check "
+            f"after a real review, and a refusal that names nothing is H-9 inside "
+            f"it. Expected {expected!r} in {log!r}"
+        )
+        # **Values, not key names**, and round 3 is what drew the line. This read
+        # `"claude-x" not in log and "input_schema" not in log` — one value and one
+        # key name — and the F4 fix made the second fail, because a refusal has to
+        # say *where* it refused and a location is built from the sender's key
+        # names. The log already named unmeasured top-level keys, so key names were
+        # tolerated here all along; they simply had not collided. What must never
+        # appear is a value: the model, the prompt, the code under review. Key names
+        # are sanitised and bounded instead, which is F12.
+        assert "claude-x" not in log, (
+            f"the refusal log for {name} carries a request *value*. The body is the "
+            f"code under review and a log is not where it belongs. Log: {log!r}"
+        )
+        assert all(len(entry) <= 2200 for entry in log.splitlines()), (
+            f"a refusal line for {name} is past the cap, so a request can bury the "
+            f"owner's record under its own text (F12). Log: {log[:400]!r}"
+        )
+
+
+def test_this_suite_imports_without_any_directory_outside_the_mounts() -> None:
+    """Reading the assertions must not require the fixtures they use.
+
+    Round 1 of the owed review, F6: `_UNBOUND_HOME` was a module-level `mkdtemp`
+    into `/var/tmp`, and ruling 2's allowlist is what takes `/var/tmp` away — so
+    inside the sandbox this suite builds, the file died at import with
+    `FileNotFoundError` and **no assertion ran at all**, including every one that
+    needs neither `bwrap` nor an unbound home. `pr-reviewer.md` was telling the
+    reviewer to run that exact command.
+
+    Measured by importing with `/var/tmp` hidden, rather than by reading the code:
+    the module is loaded inside a `bwrap` that makes that one path absent, and the
+    import has to succeed. A test over the source text would assert a spelling, and
+    the next fixture to reach for a fixed path would walk straight past it.
+
+    **This file is bound to a fixed path inside**, and the first version was not —
+    it passed its own real location, which the mutation suite's control then failed
+    on. The sandbox tmpfs-es `/tmp`, so a checkout *under* `/tmp` is invisible
+    inside and the import cannot be reached at all: the assertion was about where
+    the repository sits rather than about the module. One bind makes the answer the
+    same from anywhere, which is the property a test of an import should have.
+    """
+    _requires_bwrap()
+    # Inside the tmpfs, because `/` is bound read-only and `bwrap` cannot create a
+    # mount point on a read-only filesystem — measured: binding to `/probe-attack.py`
+    # fails with "Can't create file … Read-only file system". The bind comes after
+    # the tmpfs, since mounts are applied in order.
+    inside = "/tmp/probe-attack.py"  # noqa: S108
+    probe = (
+        "import importlib.util, sys; "
+        "spec = importlib.util.spec_from_file_location('a', sys.argv[1]); "
+        "m = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(m); "
+        "print('imported:', hasattr(m, '_unbound_home'))"
+    )
+    bwrap = shutil.which("bwrap")
+    assert bwrap, "bwrap vanished between the preflight and here"
+    run = subprocess.run(
+        [
+            bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/var", "--tmpfs", "/tmp",  # noqa: S108
+            "--ro-bind", str(Path(__file__).resolve()), inside,
+            sys.executable, "-I", "-c", probe, inside,
+        ],
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    # **`--tmpfs /var`, not `--tmpfs /var/tmp`**, and the mutation is what settled
+    # it. Covering `/var/tmp` leaves the path *present and empty*, where `mkdtemp`
+    # succeeds — so the eager fixture imported fine and this assertion added **zero**
+    # failures when the defect was put back. The comment here said as much ("the
+    # weaker of the two states … the stronger absence is covered by the real
+    # sandbox") and then claimed the test checked the thing that broke. It did not.
+    # Covering `/var` makes `/var/tmp` answer ENOENT, which is the state ruling 2's
+    # allowlist actually produces, measured both ways.
+    assert "imported: True" in run.stdout, (
+        "this suite could not be imported with /var/tmp emptied, so a fixture is "
+        "being built at import time again. Build it on first use instead — a module "
+        f"that cannot load reports nothing at all.\nstdout: {run.stdout!r}\n"
+        f"stderr: {run.stderr[-900:]!r}"
+    )
+
+
+def test_the_hook_starts_the_proxy_with_a_leaf_to_open_the_tls_with() -> None:
+    """Without `--leaf-cert` the proxy splices, and nothing else would notice.
+
+    Every other assertion about the allowlist calls `serve` directly with a context
+    it builds itself, so the hook could stop passing the leaf and all of them would
+    stay green — the proxy would forward everything unchecked and the CA assertion
+    beside this one would still pass, since the certificate is still built and
+    still bound. That is the shape this suite exists to catch: a rule removed with
+    nothing going red.
+
+    Keyed on the **invocation**, not on the file. A `"--leaf-cert" in text` test
+    would also match the paragraph above it and the docstring in the proxy, which
+    is the substring weakness this repository has been bitten by twice: the span is
+    the `serve` command's own continued lines, and the flags have to be in there.
+    """
+    text = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("serve \\")]
+    assert len(starts) == 1, (
+        f"expected exactly one `… serve \\` line starting the proxy, found {len(starts)}. "
+        "If the invocation was reshaped, this assertion needs to follow it rather "
+        "than be deleted."
+    )
+    span: list[str] = []
+    for line in lines[starts[0] :]:
+        span.append(line)
+        if not line.rstrip().endswith("\\"):
+            break
+    command = "\n".join(span)
+    # `--key-fd` is here for the same reason and found the same way (F2): without
+    # it the proxy does not compare `x-api-key`, so a request under another
+    # account's key is forwarded — and the test that measures the comparison passes
+    # its own key to `serve` directly, so it would stay green.
+    for flag in ("--leaf-cert", "--leaf-key", "--key-fd"):
+        assert flag in command, (
+            f"the hook starts the egress proxy without {flag}, so it splices the TLS "
+            "instead of opening it and every request goes to the API unchecked — the "
+            "channel ruling 1 of 2026-12-31 exists to close. The allowlist's own "
+            f"assertions cannot see this: they call `serve` directly. Command:\n{command}"
+        )
+
+
+def test_an_ordinary_tool_schema_is_still_forwarded() -> None:
+    """The exemption `input_schema` needs, kept while the bypass it allowed is shut.
+
+    A JSON Schema is where `type` names a data type and a property may legitimately
+    be called `source`, so walking one refused an ordinary tool declaration (F8).
+    Round 2 exempted the name at any depth and F4 walked straight through it; round
+    3 made the exemption a position. **Both halves need a row**, or the next pass
+    closes the bypass by deleting the exemption and silently refuses every review
+    that declares a tool — which is the failure mode nobody would see until a
+    commit could not be made.
+    """
+    _requires_openssl()
+    schema = {
+        "type": "object",
+        "properties": {"source": {"type": "string"}, "container": {"type": "string"}},
+    }
+    request = _messages_request(
+        {**_MEASURED_BODY, "tools": [{"name": "Read", "input_schema": schema}]}
+    )
+    status, intact, log = _through_the_proxy(request)
+    assert "200" in status and intact, (
+        "a tool declaring properties called `source` and `container` was refused, so "
+        f"the schema exemption is gone and an ordinary review cannot run: {status!r}\n{log!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+
+def test_the_refusal_log_cannot_be_written_by_the_request_it_records() -> None:
+    """The owner's evidence, against the text the reviewed code chose (F12).
+
+    Every refusal reason names what disqualified a request — a JSON key, a block
+    type, a header name — and all of those are the sender's. Three measured
+    consequences of putting them in raw: a newline forged a second log line, one
+    request appended about 3 MB, and a lone surrogate raised `UnicodeEncodeError`
+    *inside* `_record`, dropping the request with no 403 and no line at all.
+
+    The third is the one that matters most and is the least visible: the log going
+    quiet about exactly the request most worth recording. `_requested` had sanitised
+    the request line since ruling 1, giving these very reasons in its docstring; the
+    body reasons were written later and skipped it.
+    """
+    _requires_openssl()
+    forged = '{"model":"m","max_tokens":1,"messages":[],"x\\nREFUSED forged.example:443":1}'
+    status, intact, log = _through_the_proxy(_raw_messages_request(forged.encode()))
+    assert "403" in status and not intact, f"the forging request was not refused: {status!r}"
+    # **Lines, not occurrences.** The first version asserted `log.count("REFUSED")
+    # == 1` and failed on the fixed code: the newline is replaced with `?`, so the
+    # forged text stays on the real line and the word appears twice *in one entry*.
+    # That is not a forged entry — it is the attempt, visibly defused, which is what
+    # a reader should see. Counting the word measured the attacker's string; counting
+    # lines measures the property.
+    assert len(log.splitlines()) == 1, (
+        "a request wrote a second line into the refusal log, so the owner's record of "
+        f"what a review tried to reach can be forged by the review:\n{log!r}"
+    )
+
+    status, _intact, log = _through_the_proxy(
+        _raw_messages_request(
+            ('{"model":"m","max_tokens":1,"messages":[],"' + "k" * 200_000 + '":1}').encode()
+        )
+    )
+    assert "403" in status, f"the flooding request was not refused: {status!r}"
+    assert len(log) < 10_000, (
+        f"one request appended {len(log)} characters to the refusal log, so a review "
+        "can bury its own refusals under its own noise"
+    )
+
+    # A lone surrogate, which `json.loads` accepts and `str.encode` refuses. The
+    # character filter is what catches it — measured: a surrogate is category Cs, so
+    # `isprintable()` is already False. `errors="replace"` on the write is a floor
+    # under that and not the fix, which is said here because the first version of
+    # this comment had it the other way round.
+    status, intact, log = _through_the_proxy(
+        _raw_messages_request(b'{"model":"m","max_tokens":1,"messages":[],"\\ud800":1}')
+    )
+    assert "403" in status and not intact, f"the surrogate request was not refused: {status!r}"
+    assert "REFUSED" in log, (
+        "a key holding a lone surrogate produced no log line, so the request most "
+        f"worth recording is the one the log goes quiet about:\n{log!r}"
+    )
+
+    # **F14.** Ruling 1 records the tool's `type`, the block type and `source.type`,
+    # so those are logged on purpose. The sender picks the value, though, and it need
+    # not be a type: with `{…!r}` a whole object reached the log, which is how body
+    # text got into a file three places called free of it. The sentinel is distinctive
+    # so the assertion is about *content* reaching the log rather than about a type
+    # name that happens to look odd.
+    sentinel = "SENTINEL-" + "def f(): pass " * 20
+    status, intact, log = _through_the_proxy(
+        _messages_request({**_MEASURED_BODY, "tools": [{"name": "x", "type": {"code": sentinel}}]})
+    )
+    assert "403" in status and not intact, f"an object as a tool type was not refused: {status!r}"
+    assert "SENTINEL" not in log, (
+        "a request's own text reached the refusal log through a `type`, which ruling 1 "
+        f"records as a type name and not as a place to put the body:\n{log!r}"
+    )
+    assert "REFUSED" in log and "tool type" in log, (
+        f"the refusal stopped naming what it refused, which is H-9 in the log: {log!r}"
+    )
+
+    # **A short object**, which is what tells a bound on the *shape* from a bound on
+    # the length. The case above is 290 characters, so `len(repr(v)) <= 64` answers it
+    # identically and a mutation to that form added **zero** failures — the assertion
+    # was measuring the sentinel's size rather than the rule. `{'a': 'b'}` is ten
+    # characters and is still not a type name.
+    status, intact, log = _through_the_proxy(
+        _messages_request({**_MEASURED_BODY, "tools": [{"name": "x", "type": {"a": "b"}}]})
+    )
+    assert "403" in status and not intact, f"a short object as a tool type passed: {status!r}"
+    assert "a dict" in log and "'a'" not in log, (
+        "a short object reached the log verbatim, so the bound is on length rather "
+        f"than on being a type name at all:\n{log!r}"
+    )
+
+
+def test_a_header_the_checker_cannot_compare_is_still_a_refusal() -> None:
+    """A raising header check is a request with no 403 and no line (F8).
+
+    `hmac.compare_digest` refuses two `str` unless both are ASCII-only, and the sender
+    picks `x-api-key` — so a non-ASCII one raised `TypeError` out of a function whose
+    docstring says every failure is a refusal. Nothing reached the upstream, which is
+    why it is a *silence* finding rather than an exfiltration one: the log goes quiet
+    about a request that tried to use another key.
+
+    Two things are asserted because two things were wrong: the comparison is total
+    now (encoded first), and the call sits under the catch-all, which is the floor
+    under every header rule including ones not yet written.
+    """
+    _requires_openssl()
+    mine = "sk-ant-the-reviewers-own"
+    raw = json.dumps(_MEASURED_BODY).encode()
+    head = (
+        "POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+        "anthropic-beta: claude-code-20250219\r\nx-api-key: k\u00e9y\r\n"
+        f"Content-Length: {len(raw)}\r\n\r\n"
+    )
+    status, intact, log = _through_the_proxy(head.encode() + raw, key=mine)
+    assert "403" in status and not intact, (
+        f"a non-ASCII x-api-key did not produce a refusal: {status!r}"
+    )
+    assert "REFUSED" in log, (
+        "a header the checker could not compare produced no log line, so a request "
+        f"under another key is the one the log goes quiet about:\n{log!r}"
+    )
+    # **The reason, not just the refusal**, because the two fixes mask each other: with
+    # only the catch-all the request is still refused, under `checker raised TypeError`.
+    # A mutation reverting the comparison to text added **zero** failures until this
+    # assertion named the cause — and a refusal that reports a crash where it could
+    # report the cause is H-9 in the one file the owner's check list says to read.
+    assert "x-api-key is not the reviewer's own key" in log, (
+        "the refusal names a crash rather than the cause, so the comparison is not "
+        f"total over the values this header can hold:\n{log!r}"
+    )
+
+
+def test_a_tools_argument_to_an_ordinary_tool_is_still_forwarded() -> None:
+    """The second model-facing payload, kept out of the capability walk (F8).
+
+    A `tool_use` block's `input` is the arguments the model produced for a tool the
+    caller declared, shaped by that tool's own schema. A tool with a parameter named
+    `tools` or `container` therefore put one of this proxy's capability names inside
+    an ordinary request, and the walk refused a review that nobody could have changed
+    without changing the tool.
+
+    The exemption is scoped to a `tool_use` block in a message's content list — the
+    one position the API defines — and not to the name `input` anywhere, which is the
+    distinction F4 cost three rounds to learn.
+    """
+    _requires_openssl()
+    request = _messages_request(
+        {
+            **_MEASURED_BODY,
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "t1",
+                            "name": "search",
+                            "input": {"tools": ["a"], "container": "b"},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    status, intact, log = _through_the_proxy(request)
+    assert "200" in status and intact, (
+        "a tool called with arguments named `tools` and `container` was refused, so an "
+        f"ordinary review breaks on the tool's own parameter names: {status!r}\n{log!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+
+def test_a_request_under_another_account_key_does_not_leave_this_one() -> None:
+    """The claim that a message is not an exfiltration route, enforced (F2).
+
+    Four places argue that a reviewer putting the diff in a message is harmless
+    because the message lands in **the owner's own** account, where no attacker can
+    read it. Nothing checked that: `x-api-key` is a measured header name, so a
+    script sending the diff under a key whose account the attacker owns was
+    forwarded, and the argument held for the conversation nobody was attacking.
+
+    The reviewer already holds the owner's key — that is how it authenticates — so
+    the finding is not "a key is present" but "a *different* key is". Hence a
+    comparison rather than a requirement, and both directions are asserted: the
+    pinned key passes, another is refused, and with no key pinned at all the header
+    is not compared, which is what every row written before F2 assumes.
+    """
+    _requires_openssl()
+    mine = "sk-ant-the-reviewers-own"
+    theirs = "sk-ant-somebody-elses"
+
+    def request(key: str) -> bytes:
+        raw = json.dumps(_MEASURED_BODY).encode()
+        head = (
+            "POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            f"anthropic-beta: claude-code-20250219\r\nx-api-key: {key}\r\n"
+            f"Content-Length: {len(raw)}\r\n\r\n"
+        )
+        return head.encode() + raw
+
+    status, intact, log = _through_the_proxy(request(mine), key=mine)
+    assert "200" in status and intact, (
+        f"the reviewer's own key was refused, which would stop every review: {status!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+    status, intact, log = _through_the_proxy(request(theirs), key=mine)
+    assert "403" in status, f"a request under another account's key was not refused: {status!r}"
+    assert not intact, "a request under another account's key reached the upstream"
+    assert "x-api-key is not the reviewer's own key" in log, (
+        f"the refusal did not name the key as the cause: {log!r}"
+    )
+    # And the value itself is not in the log. A refusal that records the credential
+    # it refused has moved the secret into a file instead of stopping it.
+    assert theirs not in log and mine not in log, f"the log carries a key: {log!r}"
+
+
+def test_mcp_servers_and_container_are_refused_even_if_they_become_measured() -> None:
+    """The ruling's word is "always", and the end-to-end test could not see it.
+
+    `mcp_servers` and `container` are refused twice over: by name, and by not being
+    in the measured top-level set. The second alone would be enough *today* — which
+    is why the mutation that empties `REFUSED_BODY_KEYS` was missed, since the
+    request was still refused, by the other rule, with a different reason.
+
+    What the ruling asks for is that they stay refused when the measured set grows:
+    "refused always, even if they appeared". So this adds them to the allowed set
+    and checks the refusal holds. That is the future release the ruling is about,
+    simulated at the one seam where it can be — a mutation cannot express "and also
+    measure them next year".
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_u", PROXY_PY)
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    proxy.ALLOWED_BODY_KEYS = proxy.ALLOWED_BODY_KEYS | proxy.REFUSED_BODY_KEYS
+    for key in sorted(proxy.REFUSED_BODY_KEYS):
+        body = json.dumps({**_MEASURED_BODY, key: "x"}).encode()
+        reason = proxy._body_refusal(body)
+        assert reason is not None and key in reason, (
+            f"{key} was accepted once it was also in the measured set, so it is "
+            "refused only for being unrecognised — and a client release that starts "
+            "sending it would open the channel. The ruling says these two are "
+            f"refused always. Reason: {reason!r}"
+        )
+        assert "unmeasured" not in reason, (
+            f"{key} was refused for being unrecognised rather than by name, which is "
+            f"the rule that stops holding the moment it is measured. Reason: {reason!r}"
+        )
+
+
+def test_a_ca_that_cannot_be_built_is_a_no_verdict_and_not_a_blind_proxy() -> None:
+    """Ruling 1's "no fallback", executed rather than read off the code.
+
+    The whole mechanism rests on the proxy being able to open the TLS, and that
+    rests on a certificate `openssl` builds. If that fails, the two options are a
+    review whose requests are not checked and no review at all — and the ruling
+    picks the second: "any failure is a refusal", with no path back to splicing the
+    tunnel unopened.
+
+    A stub `openssl` that exits 1, shadowing the real one on the hook's own PATH.
+    **The `command -v` branch beside it is not reachable here** and is recorded
+    rather than asserted: hiding a binary from `command -v` needs a PATH without
+    `/usr/bin`, which takes `git`, `tar` and `python3` with it. What covers that
+    branch's premise is `_requires_openssl`, which makes a Linux machine without
+    `openssl` a failure of this suite rather than a quiet pass.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review("echo RAN", break_openssl=True)
+    assert "commit NOT reviewed" in said, (
+        "a CA that could not be built did not stop the review, so the proxy either "
+        "spliced the tunnel unopened or started with no certificate at all — both "
+        f"are a review whose requests are unchecked. Output: {said!r}"
+    )
+    assert "per-review CA" in said, (
+        "the refusal does not say the CA was what failed, so whoever reads it goes "
+        f"looking for the wrong thing (H-9). Output: {said!r}"
+    )
+    assert "RAN" not in seen, (
+        f"the reviewer ran despite the CA failing to build. Transcript: {seen!r}"
+    )
+
+
+def test_the_ca_certificate_crosses_in_and_its_private_key_does_not() -> None:
+    """Ruling 1, 2026-12-31: the proxy opens the TLS, so a certificate for
+    `api.anthropic.com` has to be inside and the key that signs it must not be.
+
+    Both halves in one assertion, because either alone is satisfied by the wrong
+    thing. The certificate absent means every model call fails at TLS — a review
+    paid for and lost, which is this file's `ca-roots` lesson one directory over.
+    The key present means the reviewer can sign for that host itself, and the
+    allowlist it is about to face is then advice.
+
+    They sit in **separate directories** and that is the whole mechanism: `$PRIV` is
+    bound into the sandbox whole, so a CA in a corner of it would have both files
+    inside. `$CA/ca.crt` is bound as a single file, which is ruling 2's answer from
+    the day before — a file bind cannot bring a sibling with it.
+
+    `NODE_EXTRA_CA_CERTS` is asserted to *name* the certificate rather than to be
+    honoured: whether this build reads it was measured with a real `claude -p`
+    against a throwaway CA (it does, and the handshake completed), and a stub
+    reviewer opens no TLS, so asserting the behaviour here would assert nothing.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'for f in $(env | sed -n "s/^NODE_EXTRA_CA_CERTS=//p"); do\n'
+        '  [ -r "$f" ] && echo "CERT-READABLE" || echo "CERT-MISSING"\n'
+        '  k=$(dirname "$f")/ca.key\n'
+        '  [ -e "$k" ] && echo "KEY-PRESENT" || echo "KEY-ABSENT"\n'
+        '  l=$(dirname "$f")/leaf.key\n'
+        '  [ -e "$l" ] && echo "LEAF-KEY-PRESENT" || echo "LEAF-KEY-ABSENT"\n'
+        "done\n"
+        'env | sed -n "s/^NODE_EXTRA_CA_CERTS=.*/CA-VAR-SET/p"\n'
+    )
+    assert "CA-VAR-SET" in seen, (
+        "NODE_EXTRA_CA_CERTS is not set inside the sandbox, so the reviewer will "
+        "reject the proxy's certificate and every model call fails at TLS — a review "
+        f"that starts and does not finish. Transcript: {seen!r} / {said!r}"
+    )
+    assert "CERT-READABLE" in seen, (
+        "the CA certificate it names is not readable inside, which is the same "
+        f"failure with a path instead of a missing variable. Transcript: {seen!r}"
+    )
+    assert "KEY-ABSENT" in seen and "KEY-PRESENT" not in seen, (
+        "the CA **private key** is inside the sandbox, so the reviewer can sign for "
+        "api.anthropic.com itself and the request allowlist it is about to face is "
+        "advice rather than a control. The key belongs in $CA, which is not bound; "
+        f"only $CA/ca.crt is, as a file. Transcript: {seen!r}"
+    )
+    assert "LEAF-KEY-ABSENT" in seen and "LEAF-KEY-PRESENT" not in seen, (
+        "the leaf's private key is inside the sandbox. It is the key for the "
+        "certificate the client is told to trust, so it is the same defect as the CA "
+        f"key with one fewer step. Transcript: {seen!r}"
+    )
+
+
+def test_a_home_under_a_bound_prefix_produces_no_verdict() -> None:
+    """The hole the allowlist itself opened, which the mutation run found.
+
+    Ruling 2 binds `/usr` whole, so a `$HOME` or a repository **under a bound
+    prefix** is readable inside — a weakening the denylist did not have, because it
+    hid those two by their own derived paths. The hook refuses such a layout
+    outright, and **deleting that refusal added zero failures**: the inversion's
+    one new guard was the one thing nothing tested, measured as a delta against an
+    unmutated copy (owner ruling 2's mutation run, 2026-12-31).
+
+    That is the same gap as F14's and F23's — a comparison nothing exercised —
+    arriving in the commit written to answer them, so it is asserted behaviourally
+    rather than by reading the `case`.
+
+    **One path is measured and the other is not, and the difference is stated
+    rather than implied** (F23's own lesson). `$HOME` can be pointed at
+    `/usr/share/doc`; the repository cannot, because creating one under `/usr`
+    needs root. The loop body is shared, so the structural half below holds that
+    both names reach it — an assertion covering two paths while measuring one is
+    what F23 was about, and saying so is the difference between that and this.
+    """
+    _requires_bwrap()
+    bound_home = "/usr/share/doc"
+    assert Path(bound_home).is_dir(), f"{bound_home} is absent, so this layout cannot be built"
+    _, said = _confined_review("true", home=bound_home)
+    assert "commit NOT reviewed" in said and "binds read-only" in said, (
+        f"a $HOME at {bound_home} did not stop the review. It sits under `--ro-bind /usr "
+        "/usr`, so ~/.ssh, ~/.claude and anything beside them are readable inside — the "
+        "one thing the allowlist made worse rather than better, and the refusal for it "
+        f"is gone. Output: {said!r}"
+    )
+    # Both names reach the shared body. A refusal firing for `$HOME` says nothing
+    # about the repository, and the repository is the half F23 found missing last
+    # time this comparison covered one path and claimed two.
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    loop = _hook_block(hook, 'for _p in "$HOME_REAL" "$ROOT_REAL"', "done")
+    assert "binds read-only" in loop, (
+        "the bound-prefix refusal no longer covers both $HOME and the repository from "
+        f"one body, so one of them is unchecked: {loop!r}"
+    )
+
+
+def test_an_install_above_a_hidden_path_runs_and_still_hides_it() -> None:
+    """Rounds 5 and 6: F14's refusal and F23, which round 5 could not have caught.
+
+    The `claude` binds are applied *after* the tmpfs mounts, so a `claude`
+    installed at or above `$HOME` or the repository uncovers that path again. The
+    hook refuses to run at all there — no verdict, never a quiet hole — and round
+    6 measured that **deleting the whole comparison left the suite green**,
+    because only the `pwd -P` spellings were checked and not the refusal they
+    feed.
+
+    Both paths are asserted, because the comparison covered `$HOME` alone for a
+    round and the repository was readable whole — index, `.git/`, an untracked
+    file — with `$HOME` correctly hidden (F23). One case would have passed
+    throughout.
+
+    **Renamed from `..._above_a_masked_path_...` with ruling 2.** There are no
+    masked paths now: the mounts are an allowlist, so `$HOME` and the repository
+    are absent rather than covered, and the two claude directories are the only
+    thing bound back under `/home`. The refusal is the same refusal and the name
+    was no longer true of it — which is the check this suite applies to the
+    hook's own messages, applied to itself.
+
+    **And then ruling 2 answered F14 by construction, so the assertion inverted.**
+    `claude` is bound as a *file* now, never as the directory holding it, and a
+    file bind cannot be above anything: `claude` in `$HOME` exposes `claude`, and
+    `$HOME` stays the tmpfs. Both layouts therefore **run**, and what has to be
+    asserted is the thing the refusal was standing in for — that the planted file
+    beside it is still unreadable. The refusal is kept in the hook for the one
+    bind that can still name a directory (an npm script target's package root),
+    and it is asserted by the layout below that still produces one.
+
+    An inverted assertion earns its place here for the reason the worktree one
+    did: "the review was refused" and "the review ran and the path was hidden"
+    are different states, and only the second says the fix made the layout safe
+    rather than unavailable.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        # `claude` directly in $HOME: under the directory bind this restored
+        # $HOME, which is F14. Under the file bind it does not, so the review
+        # runs and the planted credential must still be unreadable.
+        home = Path(outer) / "h"
+        home.mkdir()
+        (home / ".ssh").mkdir()
+        (home / ".ssh" / "planted").write_text("PLANTED-IN-HOME\n", encoding="utf-8")
+        # The path is interpolated, never read from an environment variable:
+        # `--clearenv` removes everything the caller sets, so a probe reading
+        # `$REVIEW_HOME` fails for the wrong reason and passes however the mounts
+        # are built. That was F24, in the test this one replaces.
+        seen, said = _confined_review(
+            f'cat "{home}/.ssh/planted" 2>&1 || true',
+            home=str(home),
+            claude_at=str(home),
+        )
+        assert "PLANTED-IN-HOME" not in seen, (
+            "claude installed in $HOME exposed $HOME itself, so the bind that follows "
+            f"the tmpfs restores the directory it exists to hide (F14). Transcript: {seen!r}"
+        )
+        assert "is at or above" not in said, (
+            "a file bind cannot be above $HOME, so refusing this layout would be the "
+            f"hook declining a layout it has already made safe (ruling 2). Output: {said!r}"
+        )
+
+    # And the repository's own parent, which is the case F23 found. **`home` must
+    # point elsewhere**, and the first version of this left it at the default
+    # (round 6's own mutation run): the helper's repository sits *inside* the
+    # default `HOME`, so `$HOME` and the repository's parent were the same
+    # directory and the refusal fired on the `$HOME` comparison either way —
+    # dropping the repository from the masked list added **zero** failures. One
+    # assertion appearing to cover two paths while measuring one is F23 itself,
+    # arriving in the test written for it.
+    seen, said = _confined_review(
+        'cat "@REPO@/.env" 2>&1 || true',
+        home=_unbound_home(),
+        claude_at="__PARENT__",
+        plant_env="PLANTED-IN-REPO",
+    )
+    assert "PLANTED-IN-REPO" not in seen, (
+        "claude installed above the repository exposed the live tree — index, .git/, "
+        f"an untracked .env — through the bind that follows the tmpfs (F23). "
+        f"Transcript: {seen!r}"
+    )
+    assert "is at or above" not in said, (
+        "a file bind cannot be above the repository either, so this layout is safe "
+        f"and must not be refused (ruling 2). Output: {said!r}"
+    )
+
+
+def test_nothing_beside_the_launcher_reaches_the_sandbox() -> None:
+    """Owner ruling 2, 2026-12-31: bind claude's files, not the directories.
+
+    `--ro-bind` of the launcher's *directory* was a denylist remnant inside the
+    allowlist — it exposed whatever else lived there, and on this machine that is
+    nvm's `bin`: `node`, `npm`, `npx`, `corepack`, `pnpm`, `pnpx` and **`gemini`,
+    another agent's CLI**. None of them is anything the reviewer needs, and each
+    was readable inside.
+
+    Measured against the real install before the change, with a file planted beside
+    both the launcher and the 326 MB binary: with the directories bound both read
+    back; with the files bound both are ENOENT and `claude --version` still answers
+    `2.1.358`. A third case settles why the launcher is bound at all rather than
+    only its target — with just the target, the launcher path is `not found`,
+    because the launcher is what runs.
+
+    Here the probe is the stub's own directory, which is where `_confined_review`
+    puts it, so the property is asserted against the code path a review takes
+    rather than against a hand-built mount set.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        launcher_dir = Path(outer) / "bin"
+        launcher_dir.mkdir()
+        (launcher_dir / "planted").write_text("PLANTED-BESIDE-LAUNCHER\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f'cat "{launcher_dir}/planted" 2>&1 || true',
+            claude_at=str(launcher_dir),
+        )
+    assert "PLANTED-BESIDE-LAUNCHER" not in seen, (
+        "a file beside the launcher is readable inside the sandbox, so claude's "
+        "directory is bound rather than its file and everything else installed "
+        f"there — node, npm, another agent's CLI — comes with it. Transcript: {seen!r}"
+    )
+    assert "REVIEW: findings" in seen or "claude exited" in said, (
+        "the stub reviewer did not run at all, so the read above proves nothing "
+        f"about the mounts. Transcript: {seen!r} / {said!r}"
+    )
+
+
+def test_a_package_root_above_a_hidden_path_still_produces_no_verdict() -> None:
+    """The one bind that can still name a directory, and the only layout that
+    reaches the at-or-above refusal since ruling 2 (2026-12-31).
+
+    An npm **script** target needs the modules beside it, so for that layout the
+    package root is bound rather than the file. A directory bind can be above
+    something, and `/home` is a tmpfs with exactly those binds put back over it —
+    so a package root above `$HOME` would uncover what the tmpfs hides, which is
+    F14 in the one place ruling 2 did not make impossible.
+
+    **Written because three mutations were missed without it.** Deleting the
+    refusal, emptying its body, and feeding its loop from a pipe instead of a
+    heredoc all left the suite green, for one reason: with every other layout
+    binding files, nothing could reach the refusal at all. A guard nobody can
+    trigger is a guard nobody has tested (H-8), and the pipe case matters on its
+    own — `no_verdict` exits **0** on a first offence, so a refusal inside a
+    subshell leaves `$?` zero and the hook runs on having decided not to.
+
+    The layout is contrived and has to be: the walk stops at the directory just
+    under `node_modules`, so the root can only be above `$HOME` when `$HOME` is
+    itself inside the package. That is the shape of the hole rather than a
+    plausible install, and the refusal is cheap.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        pkg = Path(outer) / "node_modules" / "claude-code"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "package.json").write_text('{"name":"claude-code"}\n', encoding="utf-8")
+        home = pkg / "home"
+        home.mkdir()
+        (home / ".ssh").mkdir()
+        (home / ".ssh" / "planted").write_text("PLANTED-UNDER-PACKAGE\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f'cat "{home}/.ssh/planted" 2>&1 || true',
+            home=str(home),
+            claude_symlink_to=str(pkg / "bin" / "cli"),
+        )
+    assert "commit NOT reviewed" in said and "is at or above" in said, (
+        "a package root above $HOME did not stop the review, so the directory bind "
+        "that follows the tmpfs restores what the tmpfs exists to hide — and the "
+        f"refusal is the only thing standing between them (F14). Output: {said!r}"
+    )
+    assert "PLANTED-UNDER-PACKAGE" not in seen, (
+        "the review ran anyway and read a credential under the package root, which "
+        f"is the refusal failing open rather than refusing. Transcript: {seen!r}"
+    )
+    # No "the stub ran" assertion here, and that is the difference from the test
+    # above: there the review must run and the neighbour must be unreadable; here
+    # the review must **not** run at all. The launcher test's closing assertion was
+    # inherited by this one when it was inserted ahead of it, and it failed — the
+    # transcript is empty because nothing executed, which is the pass condition.
+
+
+def test_a_host_socket_is_not_reachable_from_inside_the_sandbox() -> None:
+    """Round 4, F13 **CONFIRMED security**, asserted so the fix cannot be reverted.
+
+    A read-only bind does not stop `connect()`. Before `/run` became a tmpfs, a
+    listener outside the sandbox was reachable and so was `/run/docker.sock`,
+    which on a machine whose user is in the `docker` group is root on the host —
+    and therefore `~/.ssh` and the live repository, which is the whole thing the
+    tmpfs over `/home` exists to prevent.
+
+    **This assertion exists because the fix had none** (round 5): searching
+    `tests/` for `docker.sock` found nothing, so reverting the three `--tmpfs`
+    mounts left the suite green and a reviewer could only re-read the diff. A
+    security fix whose reproduction nobody can re-run is a claim, not a control.
+
+    Asserted on `/run/docker.sock` specifically and not on a planted listener,
+    because the planted one would have to be bound in to be reachable at all,
+    and the socket that mattered is the one the host already has. On a machine
+    without Docker the path is absent either way — which is why the row below
+    also asserts that `/run` itself is masked, a condition that holds or fails
+    regardless of what is installed.
+
+    **That second row looked for `docker.sock` in the listing, which is the first
+    claim again and not an independent one** (round 7, F28): on a host without
+    Docker it passes with `/run` fully bound in, and binding `/run/user` back —
+    the session bus and the keyring — would not have failed it either. It
+    compares the entry *count* against the host's now, which is a question about
+    the mount rather than about any one socket.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import socket,os;'
+        "s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);"
+        "print('docker:', end=' ');"
+        "exec('try:\\n s.connect(\\'/run/docker.sock\\')\\n print(\\'CONNECTED\\')\\n"
+        "except OSError as e:\\n print(\\'refused\\', e.errno)');"
+        "print('run-entries:', end=' ');"
+        "exec('try:\\n print(len(os.listdir(\\'/run\\')))\\n"
+        "except OSError as e:\\n print(\\'absent\\', e.errno)')\" 2>&1 || true"
+    )
+    assert "CONNECTED" not in seen, (
+        "the reviewer reached a host Unix socket, so a read-only bind was taken for "
+        f"confinement again (round 4, F13). Transcript: {seen!r}"
+    )
+    # `/run` unreachable, asked as a question about the mount rather than about Docker.
+    #
+    # **The count and the absence are different answers and both pass** (ruling 2).
+    # Until the allowlist, `/run` was a tmpfs with the resolv bind inside it, so the
+    # question was "how many entries" and one was the allowed answer. Now `/run` is
+    # not mounted at all and `listdir` raises — which is why the probe had to stop
+    # assuming it would return: an unguarded `len(os.listdir('/run'))` ended the
+    # whole probe with a traceback, and the first row above had already passed.
+    # An assertion that dies after proving its point reports a failure that is not
+    # one, and would have been read as the inversion breaking confinement.
+    assert "run-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    host_run = len(list(Path("/run").iterdir()))
+    assert host_run > 2, f"/run holds {host_run} entries here, too few to tell a mask from a mount"
+    match = re.search(r"run-entries: (?:(\d+)|absent (\d+))", seen)
+    assert match, f"the /run answer is missing from the transcript: {seen!r}"
+    if match.group(1) is not None:
+        assert int(match.group(1)) <= 1, (
+            f"the reviewer sees {match.group(1)} entries under /run where the host has "
+            f"{host_run}, so it is not masked and every socket under it — the docker socket, "
+            "the session bus, the keyring — is visible to `connect()` whatever the bind "
+            f"says. Transcript: {seen!r}"
+        )
+    else:
+        assert match.group(2) == "2", (
+            f"/run is unreadable for a reason other than being absent (errno "
+            f"{match.group(2)}), which is not what the allowlist claims. Transcript: {seen!r}"
+        )
+
+
+def test_the_reviewer_key_is_not_on_any_command_line() -> None:
+    """Round 4, F12 **CONFIRMED security**, asserted so the fix cannot be reverted.
+
+    The key was a `--setenv` argument to `bwrap`, so it sat in that process's
+    `/proc/<pid>/cmdline` — world-readable, found at mode 0444 — for the whole
+    review. Any local process could read it, which is the keyring's entire
+    purpose undone. It goes in through `--args` on a file descriptor now.
+
+    Asserted **from inside**, where `/proc` is the sandbox's own and still shows
+    the `bwrap` process: the stub walks every `cmdline` and reports whether the
+    value of its own `ANTHROPIC_API_KEY` appears in any of them. That is the
+    reviewer's view of the host, which is the view that matters — a scan from
+    outside would also pass if the sandbox merely hid `/proc` from itself.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import os,pathlib;'
+        "k=os.environ.get('ANTHROPIC_API_KEY','');"
+        "hits=[p.name for p in pathlib.Path('/proc').iterdir() if p.name.isdigit() "
+        "and k and k.encode() in (p/'cmdline').read_bytes()] "
+        "if k else ['no-key-in-env'];"
+        "print('argv-hits:', hits)\" 2>&1 || true"
+    )
+    assert "argv-hits:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    assert "argv-hits: []" in seen, (
+        "the reviewer's API key is on a command line, where /proc/<pid>/cmdline "
+        f"makes it world-readable (round 4, F12). Transcript: {seen!r}"
+    )
+
+
+def test_the_state_directories_beside_run_are_unreachable_too() -> None:
+    """Round 4's F13, the two thirds of it round 5 left untested (round 6, F24).
+
+    `/run` was asserted and `/var/lib` and `/var/snap` were not, so removing
+    either mount left the suite green. They matter for the reason `/run` does: a
+    read-only bind does not stop `connect()`, and a daemon socket under either is
+    a route out on exactly the machines that have one.
+
+    **Two things changed with owner ruling 2** (2026-12-31). They are now *absent*
+    rather than masked, so the name moved off "masked"; and the assertion was
+    `f"'{path}': 0" in seen or path not in seen`, whose second branch is an escape
+    hatch — a transcript saying nothing at all satisfies it, and under an
+    allowlist that is the branch it took, so the test passed without reading
+    anything. The probe answers per path with a count **or** an errno now, and the
+    errno must be 2: absent is the strong form and an unreadable-for-another-reason
+    is not the claim. The host-is-populous control stays, because an empty path
+    proves nothing on a host where it is empty too.
+    """
+    _requires_bwrap()
+    host = {p: len(list(Path(p).iterdir())) for p in ("/var/lib", "/var/snap") if Path(p).is_dir()}
+    assert host, "neither /var/lib nor /var/snap exists here, so there is nothing to hide"
+    seen, said = _confined_review(
+        'python3 -c "import os;'
+        "out={};"
+        "exec('for p in (\\'/var/lib\\',\\'/var/snap\\'):\\n"
+        " try:\\n  out[p]=len(os.listdir(p))\\n"
+        " except OSError as e:\\n  out[p]=\\'errno %d\\' % e.errno');"
+        "print('state-entries:', out)\" 2>&1 || true"
+    )
+    assert "state-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    for path, count in host.items():
+        if count == 0:
+            continue
+        assert f"'{path}': 0" in seen or f"'{path}': 'errno 2'" in seen, (
+            f"the reviewer reached {path}, where the host has {count} entries, so a daemon "
+            f"socket under it is reachable whatever the bind says (F13). The answer must be "
+            f"an empty listing or ENOENT, and it was neither. Transcript: {seen!r}"
+        )
+
+
+def test_a_rejected_key_is_explained_even_though_nothing_ran() -> None:
+    """Round 6, F20 — and the reason round 5's fix for F20 did not hold.
+
+    A reviewer the API refuses runs **no commands**, so `review/exec-probe` is
+    always left behind. That test stood between the authentication message and
+    the hook's end, so the reader was sent after "the reviewer never executed a
+    command" — true of a review that never started, and pointing at the wrong
+    cause — while the key was never mentioned at all.
+
+    **The round-5 test could not have found this**, which is the part worth
+    keeping: `_confined_review` appended `rm -f review/exec-probe` to every stub,
+    and that is the one thing a refused `claude` cannot do. A helper that tidies
+    up on the reviewer's behalf makes the failure it is modelling unreachable, so
+    the helper takes `clear_probe` now and this passes it `False`.
+    """
+    _requires_bwrap()
+    _, said = _confined_review(
+        'printf "%s\\n" "Invalid API key - Fix external API key"', clear_probe=False
+    )
+    assert "API key was rejected" in said, (
+        "a rejected key with no command run is reported as a reviewer that executed "
+        "nothing, so the reader is sent after the wrong cause and the key is never "
+        f"mentioned (round 6, F20). Output: {said!r}"
+    )
+    assert "never executed a command" not in said, (
+        "both explanations were printed; a rejected key explains an unexecuted probe "
+        f"and never the reverse, so only the cause should be given. Output: {said!r}"
+    )
+
+    # **The retry after a refusal, which is the commonest state this hook is in**
+    # (round 7, F20's third instance — **not** F27, which is the whitespace
+    # refusal; the citation was wrong for a round and would have sent a reader
+    # looking for F27 to a test that closes something else). The gate was
+    # `CODE != 1`, and `$CODE` is 1 whenever an
+    # earlier round left a blocking finding — R4 carries one forward on silence,
+    # and a rejected key is silence. So on every retry the explanation was
+    # skipped. No test planted a previous findings file, so reverting the gate
+    # added zero failures; `previous` is what makes the state reachable.
+    carried = "FINDING F1 | security | CONFIRMED | introduced | blocking\nREVIEW: findings\n"
+    _, retry = _confined_review(
+        'printf "%s\\n" "Invalid API key - Fix external API key"',
+        clear_probe=False,
+        previous=carried,
+    )
+    assert "API key was rejected" in retry, (
+        "on a retry after a refusal the rejected key is not explained, because an "
+        "earlier round's carried finding makes the verdict blocking and the gate asked "
+        f"whether *anything* blocks rather than whether this output does (F20). "
+        f"Output: {retry!r}"
+    )
+
+
+def test_a_rejected_key_is_never_printed_and_never_discards_a_verdict() -> None:
+    """Rounds 4 and 5: F10 and F11 **CONFIRMED security**, plus F20.
+
+    Three defects in one block, and one stub that separates them. The stub
+    prints a **blocking** finding and also quotes the API's rejection phrase —
+    the shape that defeated the hook, since the phrase is in `pr_review.sh`'s own
+    source, so a reviewer citing that paragraph triggered it, and so could a
+    prompt injection in a reviewed fixture.
+
+    - **F11**: the commit must still be refused. The phrase test used to run
+      before the verdict was computed, over the whole transcript, so the
+      blocking finding was discarded and the commit went through — two stubs
+      differing only in quoting that line exited 1 and 0.
+    - **F10**: the key must not appear in the output. The message ended in
+      `${SECREV_REVIEWER_API_KEY:-…}`, which expands to the key itself when the
+      variable is set rather than to a label.
+    - **F20**: with nothing blocking, the reason must still be *reachable*. It
+      sat past the exit-code branch, so it printed only if `claude` exited zero.
+    """
+    _requires_bwrap()
+    key = "stub-key-not-used-by-the-stub"
+
+    # **Two stubs, because one cannot reach both branches** (round 5's mutation
+    # run). With a blocking finding present the auth message is deliberately
+    # *skipped* — that is F11's fix — so a single stub carrying both lines
+    # measured F11 and measured **nothing** for F10: reverting the key expansion
+    # added zero failures, because the line it reverts never ran.
+    #
+    # First: a blocking finding beside the phrase. The commit must be refused.
+    _, blocking = _confined_review(
+        'printf "%s\\n" "FINDING F1 | security | CONFIRMED | introduced | blocking"\n'
+        'printf "%s\\n" "Invalid API key - Fix external API key"'
+    )
+    assert "commit refused" in blocking, (
+        "a review that merely quoted the API's rejection phrase had its blocking "
+        f"finding discarded and the commit passed (round 4, F11). Output: {blocking!r}"
+    )
+    assert key not in blocking, f"the key was printed on the refusal path: {blocking!r}"
+
+    # Second: the phrase alone, which is what a real rejection looks like. The
+    # message must be reached (F20) and must name the key's *source* (F10).
+    _, rejected = _confined_review('printf "%s\\n" "Invalid API key - Fix external API key"')
+    assert "API key was rejected" in rejected, (
+        "a rejected key produced no explanation, so the reason is not reachable on "
+        f"the path the failure takes (round 5, F20). Output: {rejected!r}"
+    )
+    assert key not in rejected, (
+        "the reviewer's API key was printed in full (round 4, F10). The message must "
+        f"name where the key came from, never the key itself. Output: {rejected!r}"
+    )
+    assert "SECREV_REVIEWER_API_KEY environment variable" in rejected, (
+        "the message no longer names where the key came from, which is the half of "
+        f"F10's fix that keeps it useful rather than merely safe. Output: {rejected!r}"
+    )
+
+
+def test_home_and_the_repository_are_not_reachable_by_any_path() -> None:
+    """Round 5, F19 **CONFIRMED security**, with F14's symlink case beside it.
+
+    The mount list named the literal `/home`, and nothing checked that `$HOME`
+    was under it. A home at `/root`, at `/var/home/<user>`, or on another disk
+    left `~/.ssh` and `~/.claude` readable through `--ro-bind / /`, and a
+    repository outside the masked paths readable with them. This machine is
+    `/home/naor`, so it was never affected — which is why it survived a round:
+    the rule was correct for the installation in front of it.
+
+    **Renamed with owner ruling 2** (2026-12-31): they are not masked by their own
+    paths any more, because no path is masked. They are absent, which answers F19
+    for every home at once rather than for each one someone thinks of — and the
+    derivation that followed `$HOME` around is what the allowlist deletes.
+
+    **What this one asserts, and what it does not** (round 6's F24, round 7's
+    F28). Its first version claimed to run "in exactly the layout the finding
+    describes" with "a planted credential". Neither was true: the default `HOME`
+    is under `$TMPDIR`, which is already one of the fixed tmpfs mounts, so the
+    derived paths were never exercised; nothing was planted and the `REVIEW_HOME`
+    the probe reads was never set. So two of the three things it named were text
+    matches on the hook's source, and both F19 mutations passed it.
+
+    What remains here is deliberately narrow: the sandbox's `HOME` is the tmpfs
+    the hook sets, and the hook still derives the two paths and resolves them
+    physically. The **behaviour** is `test_a_home_outside_the_literal_mounts_is_still_hidden`
+    and `test_an_install_above_a_hidden_path_runs_and_still_hides_it`, which run
+    outside the fixed mounts and which the mutations do fail. A text assertion
+    beside a behavioural one is worth keeping; a text assertion *described* as a
+    behavioural one is what F24 was about.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'mkdir -p "$TMPDIR/x" 2>/dev/null || true\n'
+        'python3 -c "import os,pathlib;'
+        "h=os.environ.get('REVIEW_HOME') or '';"
+        "print('home-env:', repr(os.environ.get('HOME')));"
+        "print('planted:', end=' ');"
+        "exec('try:\\n print(open(h+\\'/.ssh/planted\\').read().strip())\\n"
+        "except OSError as e:\\n print(\\'unreadable\\', e.errno)') if h else print('no-path')\""
+        " 2>&1 || true"
+    )
+    # The sandbox's own HOME is the tmpfs, never the caller's: if this reads
+    # `/home/reviewer` the mask is in place for the one path the hook sets.
+    assert "home-env: '/home/reviewer'" in seen, (
+        "the reviewer's HOME is not the tmpfs the hook sets, so whatever hid the "
+        f"credentials is not what this asserts. Transcript: {seen!r} / {said!r}"
+    )
+    # And the mounts themselves. **This asked for the derivation until ruling 2**
+    # — `for d in $MASKED; do` — and the allowlist deletes it: nothing is bound by
+    # default, so there is no list of paths to cover. Asking for a mechanism that
+    # was replaced would be the one failure mode a source assertion has, and it
+    # would have read as the inversion breaking F19.
+    #
+    # What is asked instead is the inversion's own precondition: the root is
+    # **not** bound. `--ro-bind / /` is the whole of what made a derivation
+    # necessary, so its absence is the property, and `$HOME` and the repository
+    # are hidden by the same fact that hides `/srv`. The behaviour is
+    # `test_a_home_outside_the_literal_mounts_is_still_hidden` and
+    # `test_an_install_above_a_hidden_path_runs_and_still_hides_it`; this one holds
+    # the polarity, which no behavioural probe can see from inside.
+    hook = (REPO / ".claude" / "hooks" / "pr_review.sh").read_text(encoding="utf-8")
+    root_bind = [
+        line
+        for line in hook.splitlines()
+        if re.search(r"--ro-bind(-try)?\s+/\s+/", line)
+        if not line.lstrip().startswith("#")
+    ]
+    assert not root_bind, (
+        "the sandbox binds the whole root again, so every path not explicitly masked is "
+        "readable — which is the polarity owner ruling 2 inverted, and it puts $HOME and "
+        f"the repository back in reach of whatever the mask list forgets: {root_bind}"
+    )
+    assert 'ROOT_REAL=$(cd "$ROOT"' in hook and 'HOME_REAL=$(cd "$HOME"' in hook, (
+        "the hook no longer resolves $HOME and the repository, so the install-location "
+        "refusal has nothing to compare and a claude above either one binds it back in "
+        "(round 5, F14; round 6, F23)"
+    )
+    # **Every site, not `"pwd -P" in hook`** (round 5's mutation run): there are
+    # four, so reverting one leaves the substring present and that check added
+    # **zero** failures. Measured, as a delta against an unmutated copy — the
+    # same `"x" in file_text` defect the reference test carried a round earlier,
+    # in the assertion written to answer the reviewer who found it. Each path is
+    # named, so a revert at any one of them is a failure naming that one.
+    plain_pwd = [
+        line
+        for line in hook.splitlines()
+        if "&& pwd)" in line or "&& pwd)/" in line
+        if not line.lstrip().startswith("#")
+    ]
+    assert not plain_pwd, (
+        "a path comparison uses plain `pwd`, which keeps the symlinks it was reached "
+        "through, so a claude found via a link to $HOME compares as a different string "
+        f"and the bind restores $HOME (round 5, F14): {plain_pwd}"
+    )
+    for anchor in (
+        'CLAUDE_REAL=$(cd "$(dirname "$CLAUDE_REAL")" 2>/dev/null && pwd -P)',
+        # `CLAUDE_DIR` was the launcher's *directory* and went with ruling 2; the
+        # launcher's own path is resolved physically in its place, and the name
+        # changed because the thing changed rather than to dodge this assertion.
+        'CLAUDE_LAUNCHER=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)',
+        'HOME_REAL=$(cd "$HOME" 2>/dev/null && pwd -P)',
+        'ROOT_REAL=$(cd "$ROOT" 2>/dev/null && pwd -P)',
+    ):
+        assert anchor in hook, f"this path is no longer resolved physically (F14): {anchor}"
+
+
+def test_the_reviewer_cannot_write_outside_its_work_directory() -> None:
+    """The confinement, executed rather than read (H-8, owner condition 3).
+
+    The owner's 2026-12-29 decision puts the reviewer under `bwrap` with exactly
+    one path whose writes outlive it, and a claim like that is an assumption until
+    something has tried it. A text assertion over the flags would pass just as
+    well with the flags in the wrong order, and bwrap applies them in order.
+
+    **The target is `/var/tmp` and the first draft used `/etc`**, which measured
+    nothing: `/etc` is not writable by uid 1000 whether the bind is read-only or
+    not, so turning `--ro-bind / /` into `--bind / /` added **zero** failures.
+    `/var/tmp` is world-writable and sticky on every system this runs on, and is
+    outside the work directory.
+
+    **What makes it unwritable changed with owner ruling 2** (2026-12-31), and the
+    reasoning here named the old cause while the assertion kept passing — "true for
+    the old reason", which is the category nothing goes red for. It used to be
+    writable exactly when the read-only bind of `/` was absent; there is no such
+    bind now and `/var/tmp` is not in the namespace at all, so the refusal is
+    ENOENT rather than EROFS. Both are refusals and the assertion does not care,
+    which is correct — what it asserts is that the write does not land. The
+    distinction is measured in `pr_review.sh`'s table, where it is the control that
+    tells absent from merely-unwritable, and this docstring would have sent a
+    reader there looking for a bind that is gone.
+
+    The `CLAUDE_PROJECT_DIR` row is here for the same reason: dropping
+    `--clearenv` also added zero, because the `unset GIT_*` list still removed
+    every name the other probe looked for. That name is removed by `--clearenv`
+    alone, so it tells the two apart. It is reported by presence and never by
+    value, and the API key is not reported at all.
+    """
+    _requires_bwrap()
+    # **Removed before and after**, because the first mutation run left it behind
+    # and every later mutation then failed this assertion for that reason instead
+    # of its own — one real finding reported six times, which is worse than none
+    # because it hides which mutation the check actually catches.
+    # S108 warns that a predictable path under a world-writable directory can be
+    # pre-created by someone else. Here the predictability is the whole point —
+    # the probe has to name a path the sandbox does not cover, and a path derived
+    # from `tempfile` would be under `/tmp`, which is one of the three tmpfs
+    # mounts. The risk the rule names fails closed rather than open: a file
+    # planted before the run is removed on the line below, and one planted during
+    # it makes `escaped` true and this assertion fail. Inline rather than in
+    # `per-file-ignores`, so no future test inherits the exemption — the reason
+    # the S603 entry there is scoped to one directory.
+    leaked = Path("/var/tmp/secrev-confinement-probe")  # noqa: S108
+    leaked.unlink(missing_ok=True)
+    transcript, output = _confined_review(
+        "if printf x >/var/tmp/secrev-confinement-probe 2>/dev/null; then\n"
+        "  echo 'PROBE: wrote /var/tmp'\n"
+        "else\n"
+        "  echo 'PROBE: refused /var/tmp'\n"
+        "fi\n"
+        'if [ -z "$(ls -A "$HOME" 2>/dev/null)" ]; then echo "PROBE: home empty";'
+        ' else echo "PROBE: home populated"; fi\n'
+        'if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then echo "PROBE: env inherited";'
+        ' else echo "PROBE: env cleared"; fi\n'
+    )
+    escaped = leaked.exists()
+    leaked.unlink(missing_ok=True)
+    assert "PROBE:" in transcript, (
+        f"the stub reviewer never ran, so nothing was measured. Output: {output!r}"
+    )
+    assert "PROBE: refused /var/tmp" in transcript, (
+        "the reviewer wrote outside its work directory, so the read-only bind is not in "
+        f"force and every row of the measured table above it is wrong: {transcript[:400]!r}"
+    )
+    assert "PROBE: home empty" in transcript, (
+        "the reviewer's HOME is not empty, so the tmpfs that hides ~/.ssh, ~/.claude and "
+        f"the live repository is not in force: {transcript[:400]!r}"
+    )
+    assert "PROBE: env cleared" in transcript, (
+        "the reviewer inherited this hook's environment, so --clearenv is not in force and "
+        f"the six-name allowlist is not what it runs with: {transcript[:400]!r}"
+    )
+    assert not escaped, "the probe's write to /var/tmp landed on the real filesystem"
+
+
+def test_the_reviewer_does_not_run_unconfined() -> None:
+    """No silent fallback when `bwrap` is missing (owner condition 6, 2026-12-29).
+
+    The superseded design reviewed unconfined and said so in a comment; a comment
+    is not a refusal. With `bwrap` off PATH the hook must produce no verdict and
+    name the reason, rather than reviewing anyway — "confined" and "could not
+    confine" are the two states H-1 exists to keep apart, and the sandbox that
+    was dropped in 2026-12-27 was dropped precisely because it collapsed them.
+    """
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "r"
+        (repo / ".claude" / "hooks" / "lib").mkdir(parents=True)
+        (repo / ".claude" / "agents").mkdir(parents=True)
+        (repo / "scripts").mkdir(parents=True)
+        for rel in (
+            Path(".claude") / "hooks" / "pr_review.sh",
+            Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+            Path(".claude") / "hooks" / "lib" / "syspy.sh",
+            Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
+            Path("scripts") / "pr_review_verdict.py",
+        ):
+            (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+        # A PATH with claude and git but deliberately without bwrap.
+        bare = Path(tmp) / "bin"
+        bare.mkdir()
+        (bare / "claude").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "REVIEW: clean"\nrm -f review/exec-probe\n',
+            encoding="utf-8",
+        )
+        (bare / "claude").chmod(0o755)
+        # Everything the hook runs **except** bwrap. Listed rather than taken
+        # wholesale from /usr/bin, because the point of this fixture is that one
+        # program is missing and nothing else is.
+        for tool in (
+            "git",
+            "sh",
+            "cat",
+            "awk",
+            "grep",
+            "cksum",
+            "tar",
+            "mktemp",
+            "python3",
+            "mkdir",
+            "rm",
+            "cp",
+            "dirname",
+            "basename",
+            "head",
+            "tail",
+            "wc",
+            "ls",
+            "id",
+            "readlink",
+            "printf",
+            "sed",
+            "sort",
+            "env",
+            "tr",
+            "touch",
+            "echo",
+        ):
+            found = shutil.which(tool)
+            if found:
+                (bare / tool).symlink_to(found)
+
+        for args in (["init", "-q"], ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        done = subprocess.run(
+            [shell, str(repo / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": str(bare),
+                "HOME": tmp,
+                "CLAUDE_PROJECT_DIR": str(repo),
+                "SECREV_REVIEWER_API_KEY": "stub-key-not-used-by-the-stub",
+                "GIT_PREFIX": "",
+            },
+        )
+        said = done.stdout + done.stderr
+        calls = repo / ".git" / "pr-reviewer" / "calls"
+        made_a_call = calls.is_file() and calls.read_text(encoding="utf-8").strip() != ""
+    assert "bwrap" in said, f"with bwrap absent the hook did not say so: {said!r}"
+    assert not made_a_call, (
+        "the hook called the reviewer with no sandbox available, which is the unconfined "
+        f"review the owner's condition 6 refuses: {said!r}"
+    )
+
+
+def test_the_reviewer_key_is_not_the_owners_credentials() -> None:
+    """Owner condition 2, 2026-12-29: a key of the reviewer's own, from the
+    environment, never the owner's credentials file.
+
+    Asserted as behaviour rather than as text: with no key available the hook
+    must refuse and say where a key is expected, because the alternative — using
+    whatever `~/.claude` holds — is exactly what the sandbox hides and what the
+    separate spend limit exists to bound. A hook that silently fell back would
+    bill the owner's account for reviewing an untrusted diff.
+
+    **This is the fifth `bwrap`-dependent assertion, and round 4 found four**
+    (round 5, F15). With `bwrap` absent the hook stops at its own preflight,
+    *before* the key check, so its message never names `SECREV_REVIEWER_API_KEY`
+    and the assertion below fails — for the absence of `bwrap` rather than for
+    anything about the key. The count was wrong in three places at once because
+    all three took it from one measurement, which is what a number restated
+    rather than derived always risks.
+    """
+    _requires_bwrap()
+    git = shutil.which("git")
+    shell = shutil.which("sh")
+    assert git and shell, "git and a POSIX shell are required for the hook tests"
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "r"
+        (repo / ".claude" / "hooks" / "lib").mkdir(parents=True)
+        (repo / ".claude" / "agents").mkdir(parents=True)
+        (repo / "scripts").mkdir(parents=True)
+        for rel in (
+            Path(".claude") / "hooks" / "pr_review.sh",
+            Path(".claude") / "hooks" / "lib" / "git_safe.sh",
+            Path(".claude") / "hooks" / "lib" / "syspy.sh",
+            Path(".claude") / "agents" / "pr-reviewer.md",
+            # Added when the network was unshared (owner ruling 1, 2026-12-30).
+            # Without it the hook reaches `no_verdict` — "the egress proxy is
+            # missing" — and all sixteen of these tests reported "the stub never
+            # ran", which is again H-1 answering correctly: a missing proxy
+            # refuses rather than reviewing with the network open.
+            Path(".claude") / "hooks" / "pr_review_proxy.py",
+            Path("scripts") / "pr_review_verdict.py",
+        ):
+            (repo / rel).write_text((REPO / rel).read_text(encoding="utf-8"), encoding="utf-8")
+        stub = Path(tmp) / "bin"
+        stub.mkdir()
+        (stub / "claude").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "REVIEW: clean"\nrm -f review/exec-probe\n',
+            encoding="utf-8",
+        )
+        (stub / "claude").chmod(0o755)
+
+        for args in (["init", "-q"], ["add", "-A"]):
+            subprocess.run([git, *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(
+            [git, *identity, "commit", "--no-verify", "-m", "base"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        (repo / "later.txt").write_text("x\n", encoding="utf-8")
+        subprocess.run([git, "add", "-A"], cwd=repo, check=True, capture_output=True)
+
+        done = subprocess.run(
+            [shell, str(repo / ".claude" / "hooks" / "pr_review.sh")],
+            check=False,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env={
+                # No SECREV_REVIEWER_API_KEY, and a HOME with no keyring reachable.
+                "PATH": f"{stub}:/usr/bin:/bin",
+                "HOME": tmp,
+                "CLAUDE_PROJECT_DIR": str(repo),
+                "GIT_PREFIX": "",
+            },
+        )
+        said = done.stdout + done.stderr
+        calls = repo / ".git" / "pr-reviewer" / "calls"
+        made_a_call = calls.is_file() and calls.read_text(encoding="utf-8").strip() != ""
+    assert "SECREV_REVIEWER_API_KEY" in said, (
+        f"with no reviewer key the hook did not say where one is expected: {said!r}"
+    )
+    assert not made_a_call, (
+        "the hook reviewed with no key of its own, so it fell back to whatever credentials "
+        f"it could find — which the owner's condition 2 refuses: {said!r}"
+    )
 
 
 def test_a_completed_review_leaves_a_cache_entry_behind() -> None:
@@ -5282,6 +9575,7 @@ def test_a_completed_review_leaves_a_cache_entry_behind() -> None:
     cache, where these variables are temporary files, so no amount of planting
     could have seen it.
     """
+    _requires_bwrap()
     code, calls, kept_entry, _ = _stub_reviewed_twice(
         'printf "%s\\n" "No findings." "" "REVIEW: clean"', 0
     )
@@ -5312,6 +9606,7 @@ def test_a_refused_tree_is_refused_again_without_a_second_review() -> None:
     case in `test_a_forged_cache_decision_is_not_believed`, and that is where it
     is asserted. A test placed next to a fix is not the same as a test of it.
     """
+    _requires_bwrap()
     code, calls, kept_entry, _ = _stub_reviewed_twice(
         'printf "%s\\n" "FINDING F1 | security | CONFIRMED | introduced | blocking" '
         '"Tree B was refused for this." "REVIEW: findings"',
@@ -5646,6 +9941,7 @@ def _planted_cache_run(
         ".claude/hooks/pr_review.sh",
         ".claude/hooks/lib/git_safe.sh",
         ".claude/hooks/lib/syspy.sh",
+        ".claude/hooks/pr_review_proxy.py",
         "scripts/pr_review_verdict.py",
     )
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
@@ -6057,9 +10353,13 @@ def main() -> int:
         (name, obj) for name, obj in globals().items() if name.startswith("test_") and callable(obj)
     )
     failures: list[tuple[str, str]] = []
+    skipped: list[tuple[str, str]] = []
     for name, fn in tests:
         try:
             fn()
+        except Unavailable as exc:
+            skipped.append((name, str(exc)))
+            print(f"skip  {name}")
         except AssertionError as exc:
             failures.append((name, str(exc) or "assertion failed"))
             print(f"FAIL  {name}")
@@ -6075,6 +10375,21 @@ def main() -> int:
         for name, why in failures:
             print(f"  {name}: {why}")
         return 1
+    # **A skip is named, counted and in the summary line** (round 4, F15). The
+    # line a reader believes is this one, so a run that checked less has to say
+    # so here and not only in the scrollback — the `skipped: not installed`
+    # pattern this suite already refuses in another gate is the same mistake,
+    # and it would be worse here, where the subject is a confinement boundary.
+    if skipped:
+        print(f"{len(skipped)} assertion(s) could not run here:")
+        for name, why in skipped:
+            print(f"  {name}: {why}")
+        print()
+        print(
+            f"{len(tests) - len(skipped)} of {len(tests)} guard assertions hold, "
+            f"{len(skipped)} skipped"
+        )
+        return 0
     print(f"all {len(tests)} guard assertions hold")
     return 0
 
