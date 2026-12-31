@@ -48,6 +48,7 @@ read-only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import socket
 import sys
 import threading
@@ -59,6 +60,20 @@ MAX_HEAD = 8192
 HEAD_TIMEOUT = 15.0
 CONNECT_TIMEOUT = 20.0
 CHUNK = 65536
+
+# Owner ruling 3, 2026-12-31: a thread per connection with no ceiling let the
+# reviewer load the owner's machine during its own review. Past the limit a
+# connection is refused and recorded rather than queued, so the number is what it
+# says: queueing would make the ceiling a delay instead of a bound.
+MAX_CONNECTIONS = 32
+# The backlog is the same number for the same reason — `listen(16)` under a limit
+# of 32 would make 16 the real ceiling while 32 was the one written down (H-1).
+BACKLOG = MAX_CONNECTIONS
+# A tunnel with no bytes either way is closed and recorded. A review's streaming
+# response carries data continuously, so this fires on a stuck connection rather
+# than a slow one; it is per-`recv`, not per-connection, so a long review is
+# untouched.
+IDLE_TIMEOUT = 300.0
 
 _log_lock = threading.Lock()
 
@@ -78,29 +93,62 @@ def _record(log: Path | None, line: str) -> None:
             fh.write(line + "\n")
 
 
-def _splice(src: socket.socket, dst: socket.socket) -> None:
-    """Copy one direction until it closes, then half-close the far side."""
+def _splice(src: socket.socket, dst: socket.socket) -> str:
+    """Copy one direction until it closes, then half-close the far side.
+
+    Returns why it ended, because "the peer hung up" and "nothing moved for
+    `IDLE_TIMEOUT`" are different states and the log has to tell them apart
+    (ruling 3). `TimeoutError` is caught ahead of `OSError` and is the same class
+    as `socket.timeout` from 3.10 on, so the order is what distinguishes them.
+    """
+    reason = "closed"
     try:
         while True:
             data = src.recv(CHUNK)
             if not data:
                 break
             dst.sendall(data)
+    except TimeoutError:
+        reason = "idle"
     except OSError:
-        pass
+        reason = "error"
     finally:
-        try:
+        with contextlib.suppress(OSError):
             dst.shutdown(socket.SHUT_WR)
-        except OSError:
-            pass
+    return reason
 
 
-def _tunnel(a: socket.socket, b: socket.socket) -> None:
-    """Splice both directions and wait for both to finish."""
-    t = threading.Thread(target=_splice, args=(a, b), daemon=True)
-    t.start()
-    _splice(b, a)
-    t.join(timeout=5.0)
+def _tunnel(a: socket.socket, b: socket.socket) -> str:
+    """Splice both directions, returning as soon as **either** ends.
+
+    Not when both end, which is what this did when ruling 3's bound was written
+    and is what the bound's own test then caught against unmutated code. A
+    CONNECT tunnel has two blocking reads, and the peer only ever closes one of
+    them: when the reviewer's client went away, the upstream read stayed blocked
+    until `IDLE_TIMEOUT`, and the handler held its slot for all of it. Thirty-two
+    closed connections took the whole bound with them for five minutes — a
+    denial of the review by the reviewed change, which is the shape ruling 3
+    exists to stop.
+
+    Either direction finishing means the tunnel is over. The other thread may
+    still be blocked in `recv` when this returns, and that does not leak: the
+    caller closes both sockets on the way out, which ends the blocked call at
+    once. The socket close, not a join, is what frees it — the close is also why
+    joining the blocked side would only add its deadline to every teardown.
+    """
+    reasons: dict[str, str] = {}
+    done = threading.Event()
+
+    def run(name: str, src: socket.socket, dst: socket.socket) -> None:
+        try:
+            reasons[name] = _splice(src, dst)
+        finally:
+            done.set()
+
+    for name, src, dst in (("out", a, b), ("in", b, a)):
+        threading.Thread(target=run, args=(name, src, dst), daemon=True).start()
+    done.wait()
+    return "idle" if "idle" in list(reasons.values()) else "closed"
 
 
 def _read_head(conn: socket.socket) -> bytes:
@@ -210,8 +258,11 @@ def _handle(conn: socket.socket, allow: str, log: Path | None) -> None:
 
         with upstream:
             conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            conn.settimeout(None)
-            upstream.settimeout(None)
+            # Not `None` (ruling 3): a tunnel with no deadline is one the reviewer
+            # can leave standing for the life of the session, and 32 of those is
+            # the bound spent on nothing.
+            conn.settimeout(IDLE_TIMEOUT)
+            upstream.settimeout(IDLE_TIMEOUT)
             # **Bytes that arrived in the same segment as the head go first**
             # (F8). `_read_head` reads in chunks and stops at `\r\n\r\n`, so a
             # client that sends its TLS hello together with the CONNECT had
@@ -227,7 +278,8 @@ def _handle(conn: socket.socket, allow: str, log: Path | None) -> None:
             early = head.split(b"\r\n\r\n", 1)[1]
             if early:
                 upstream.sendall(early)
-            _tunnel(conn, upstream)
+            if _tunnel(conn, upstream) == "idle":
+                _record(log, f"IDLE-CLOSED {allow} after {IDLE_TIMEOUT:.0f}s with no bytes")
     except OSError:
         pass
     finally:
@@ -235,6 +287,21 @@ def _handle(conn: socket.socket, allow: str, log: Path | None) -> None:
             conn.close()
         except OSError:
             pass
+
+
+def _serve_one(
+    conn: socket.socket, allow: str, log: Path | None, gate: threading.BoundedSemaphore
+) -> None:
+    """One connection, releasing its slot however it ends.
+
+    `BoundedSemaphore` rather than `Semaphore` on purpose: a double release raises
+    instead of quietly raising the ceiling, so a bug here is a crash in the log and
+    not a limit that drifts upward unseen.
+    """
+    try:
+        _handle(conn, allow, log)
+    finally:
+        gate.release()
 
 
 def serve(sock_path: Path, allow: str, log: Path | None, ready: Path | None) -> int:
@@ -247,7 +314,8 @@ def serve(sock_path: Path, allow: str, log: Path | None, ready: Path | None) -> 
     # window is not reachable by another user. The chmod is belt to that brace.
     listener.bind(str(sock_path))
     sock_path.chmod(0o600)
-    listener.listen(16)
+    listener.listen(BACKLOG)
+    gate = threading.BoundedSemaphore(MAX_CONNECTIONS)
     if ready is not None:
         ready.write_text("ready\n", encoding="utf-8")
     while True:
@@ -255,7 +323,18 @@ def serve(sock_path: Path, allow: str, log: Path | None, ready: Path | None) -> 
             conn, _ = listener.accept()
         except OSError:
             break
-        threading.Thread(target=_handle, args=(conn, allow, log), daemon=True).start()
+        # Non-blocking: past the limit the connection is refused now and recorded,
+        # which is a bound. Blocking here would accept it and hold it, which is a
+        # queue — the reviewer would still get every connection it asked for, just
+        # later, and the log would say nothing (ruling 3).
+        if not gate.acquire(blocking=False):
+            _record(log, f"REFUSED (at the {MAX_CONNECTIONS}-connection limit) {allow}")
+            with contextlib.suppress(OSError):
+                conn.sendall(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+            with contextlib.suppress(OSError):
+                conn.close()
+            continue
+        threading.Thread(target=_serve_one, args=(conn, allow, log, gate), daemon=True).start()
     return 0
 
 
@@ -264,7 +343,12 @@ def forward(sock_path: Path, port: int, ready: Path | None = None) -> int:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", port))
-    listener.listen(16)
+    listener.listen(BACKLOG)
+    # Bounded on this side too. The threads are inside the sandbox but they are
+    # the host's threads, and each one holds a slot of `serve`'s bound open, so
+    # leaving this side unbounded would make the ceiling on the other side the
+    # only one — and this is the side the reviewer connects to directly.
+    gate = threading.BoundedSemaphore(MAX_CONNECTIONS)
     # **The ready file is written after `listen`, and the caller waits for it.**
     # Without it the reviewer races its own forwarder: `claude` starts, resolves
     # `HTTPS_PROXY`, and gets `ECONNREFUSED` because nothing is bound yet — which
@@ -278,20 +362,36 @@ def forward(sock_path: Path, port: int, ready: Path | None = None) -> int:
 
     def pump(conn: socket.socket) -> None:
         try:
-            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.connect(str(sock_path))
-        except OSError:
+            try:
+                up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                up.connect(str(sock_path))
+            except OSError:
+                conn.close()
+                return
+            conn.settimeout(IDLE_TIMEOUT)
+            up.settimeout(IDLE_TIMEOUT)
+            with up:
+                _tunnel(conn, up)
             conn.close()
-            return
-        with up:
-            _tunnel(conn, up)
-        conn.close()
+        finally:
+            gate.release()
 
     while True:
         try:
             conn, _ = listener.accept()
         except OSError:
             break
+        if not gate.acquire(blocking=False):
+            # No HTTP status here: this side is a byte pipe and the client has
+            # not spoken yet, so closing is the only answer it can read. The
+            # refusal is on stderr, which the hook captures.
+            sys.stderr.write(
+                f"pr-review-proxy: refused a connection at the {MAX_CONNECTIONS} limit\n"
+            )
+            sys.stderr.flush()
+            with contextlib.suppress(OSError):
+                conn.close()
+            continue
         threading.Thread(target=pump, args=(conn,), daemon=True).start()
     return 0
 

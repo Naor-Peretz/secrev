@@ -4527,6 +4527,182 @@ def test_the_proxy_forwards_bytes_that_arrive_with_the_connect_head() -> None:
     )
 
 
+def _quiet_upstream() -> tuple[int, socket.socket, list[socket.socket]]:
+    """A loopback listener that accepts and never writes, so a tunnel goes idle."""
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(64)
+    held: list[socket.socket] = []
+
+    def accept_forever() -> None:
+        while True:
+            try:
+                sock, _ = srv.accept()
+            except OSError:
+                return
+            held.append(sock)
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    return srv.getsockname()[1], srv, held
+
+
+def _start_serve(proxy: object, tmp: Path, allow: str, idle: float) -> tuple[Path, Path]:
+    """`serve` on a throwaway Unix socket, with `IDLE_TIMEOUT` shortened.
+
+    The constant is lowered rather than waited out: the shipped 300 seconds is a
+    number, and what this checks is the mechanism keyed on it. A test that waited
+    the real value would be five minutes long and would still only prove the same
+    `settimeout` call.
+    """
+    proxy.IDLE_TIMEOUT = idle  # type: ignore[attr-defined]
+    sock, log, ready = tmp / "proxy.sock", tmp / "refused.log", tmp / "ready"
+    threading.Thread(
+        target=proxy.serve,  # type: ignore[attr-defined]
+        args=(sock, allow, log, ready),
+        daemon=True,
+    ).start()
+    deadline = time.monotonic() + 10.0
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists(), "the proxy never reported ready, so nothing below is measured"
+    return sock, log
+
+
+def test_the_proxy_bounds_concurrent_connections_and_records_the_surplus() -> None:
+    """Owner ruling 3, 2026-12-31: a thread per connection with no ceiling.
+
+    The reviewer runs on the owner's machine during its own review, so an
+    unbounded thread-per-connection proxy is a load the reviewed change can ask
+    for. Past `MAX_CONNECTIONS` a connection is **refused and recorded**, not
+    queued: queueing would still hand over every connection, just later, and the
+    log would say nothing about it.
+
+    Measured on the established tunnels rather than on the thread count alone,
+    because threads are a proxy for the bound and the bound is the claim.
+    """
+    proxy = _load_proxy()
+    limit = int(proxy.MAX_CONNECTIONS)  # type: ignore[attr-defined]
+    port, srv, _held = _quiet_upstream()
+    allow = f"127.0.0.1:{port}"
+    clients: list[socket.socket] = []
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sock, log = _start_serve(proxy, Path(d), allow, idle=120.0)
+            for _ in range(limit * 3):
+                client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                with contextlib.suppress(OSError):
+                    client.connect(str(sock))
+                    client.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+                    clients.append(client)
+            time.sleep(2.0)
+            established = 0
+            for client in clients:
+                client.settimeout(2.0)
+                with contextlib.suppress(OSError):
+                    if b"200" in client.recv(64):
+                        established += 1
+            recorded = sum(
+                1 for line in log.read_text(encoding="utf-8").splitlines() if "limit" in line
+            )
+            # **A slot has to come back.** Two mutations walked past the first
+            # version of this test, and both for the same reason — it only ever
+            # asked whether the ceiling held, which is also true of a proxy that
+            # has stopped working. Dropping `gate.release()` leaks every slot, so
+            # the limit is reached once and never again; shrinking the backlog to
+            # 1 means far fewer than `limit` connections are ever accepted. Both
+            # satisfied `established <= limit`.
+            #
+            # So: the surplus is closed, and one fresh connection must establish.
+            # That is the reclaim, and `established == limit` below is the
+            # backlog — the ceiling has to be *reached*, not merely respected.
+            for client in clients:
+                with contextlib.suppress(OSError):
+                    client.close()
+            clients = []
+            time.sleep(1.5)
+            reclaimed = False
+            again = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            with contextlib.suppress(OSError):
+                again.connect(str(sock))
+                again.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+                again.settimeout(5.0)
+                reclaimed = b"200" in again.recv(64)
+            with contextlib.suppress(OSError):
+                again.close()
+    finally:
+        for client in clients:
+            with contextlib.suppress(OSError):
+                client.close()
+        srv.close()
+
+    assert established == limit, (
+        f"{established} tunnels were established where the {limit}-connection limit "
+        "says there should be exactly that many: fewer means something below the "
+        "limit is the real ceiling — the listen backlog was 1 when this was "
+        "written — and more means the bound is not a bound"
+    )
+    assert reclaimed, (
+        "no connection could be established after the earlier ones were closed, so "
+        "slots are taken and never returned: the proxy reaches its limit once and "
+        "then refuses the review itself"
+    )
+    assert recorded, (
+        f"{len(clients) - established} connections past the limit were turned away "
+        "and none was recorded; a refusal nobody can read is the one thing the "
+        "owner's check list reads this log for"
+    )
+
+
+def test_the_proxy_closes_a_tunnel_that_carries_nothing() -> None:
+    """A tunnel with no bytes either way is closed and recorded (ruling 3).
+
+    The deadline is per-`recv`, not per-connection, so a long review and a
+    streaming response are untouched: this fires on a connection that is stuck,
+    which is the one a bounded proxy must reclaim, since 32 of those is the whole
+    bound spent on nothing.
+    """
+    proxy = _load_proxy()
+    port, srv, _held = _quiet_upstream()
+    allow = f"127.0.0.1:{port}"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sock, log = _start_serve(proxy, Path(d), allow, idle=1.0)
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.connect(str(sock))
+            client.sendall(f"CONNECT {allow} HTTP/1.1\r\n\r\n".encode())
+            client.settimeout(5.0)
+            assert b"200" in client.recv(64), "the tunnel was never established"
+            client.settimeout(15.0)
+            closed = False
+            with contextlib.suppress(OSError):
+                closed = client.recv(64) == b""
+            # **Waited for, not read once.** The client sees the half-close as
+            # soon as the inbound splice ends, which is before `_tunnel` returns
+            # and before anything is recorded — so reading the log at that moment
+            # found no file at all. A race in the test, not in the proxy: the
+            # order is correct, the observation was early.
+            recorded = False
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if log.exists() and "IDLE-CLOSED" in log.read_text(encoding="utf-8"):
+                    recorded = True
+                    break
+                time.sleep(0.05)
+            client.close()
+    finally:
+        srv.close()
+
+    assert closed, (
+        "a tunnel that carried no bytes in either direction stayed open, so the "
+        "reviewer can hold one of a bounded number of slots for the whole session"
+    )
+    assert recorded, (
+        "the idle close was not recorded, so a connection the proxy reclaimed and "
+        "one the peer closed read the same in the log"
+    )
+
+
 def test_session_start_reports_the_marker_and_says_when_the_brief_is_absent() -> None:
     """M1 is closed, so the marker reads M2 and there is no `BRIEF_M2.md` yet.
 
