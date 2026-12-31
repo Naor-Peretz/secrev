@@ -1103,8 +1103,16 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 # because a path the mount block does not name does not exist in the namespace.
 # That sentence has been corrected three times about *this* installation while
 # describing the rule, which is why the measurement table below is the claim and
-# this paragraph only points at it. What remains beyond this milestone is
-# exfiltration through the API itself — the route the review needs.
+# this paragraph only points at it.
+#
+# What remains is exfiltration **through the API itself**, and this line said it
+# was "beyond this milestone" and described it as a reviewer putting the diff in
+# a message. Both were wrong (ruling 1, 2026-12-31). A message lands in the
+# owner's own account and no attacker reads it; the route is anything that makes
+# Anthropic's servers fetch a destination the request names — `web_fetch` and the
+# other server tools, `mcp_servers`, a content block with `source.type: "url"`,
+# Files and Batches. And it is not beyond this milestone: the ruling places it on
+# this branch, as ledger item 49.
 #
 # **The two halves take different instruments, and saying they took one was the
 # fourth such claim** (owner ruling 3, 2026-12-30). This comment read "both gaps
@@ -1121,10 +1129,66 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 #     needs instead of binding `/` and masking — a different design for the whole
 #     mount set, not a mount to add.
 #
-# The network half is **done, in this commit**: `--unshare-net` below, with the
-# proxy started above it. The mount half is the commit after. This paragraph read
-# "`--share-net` is therefore deliberate and is being removed" for as long as the
-# flag was still here, which was right then and false the moment it went (F4).
+# Both halves are **done**: the network one in the commit that added
+# `--unshare-net` below with the proxy above it, the mount one in the commit that
+# inverted the mount block to an allowlist (ruling 2 of 2026-12-30, ledger item
+# 44). This read "the mount half is the commit after" until that commit landed,
+# which is the same tense defect as the sentence below it: this paragraph also
+# read "`--share-net` is therefore deliberate and is being removed" for as long as
+# the flag was still here, right then and false the moment it went (F4). A comment
+# in the future tense is a comment with an expiry date on it.
+#
+# **Why the key is passed and not inherited** is above. `--setting-sources user`
+# now resolves against the tmpfs `HOME`, so the owner's own settings and hooks
+# are not loaded either; that used to be how auth worked, and auth is the key.
+#
+# Superseded, kept because it records what was true and why it changed: Claude's
+# own sandbox was dropped on 2026-12-27 after it could not start, and the reach
+# left behind was measured under ruling 4 on 2026-12-28 as:
+#
+#   a file outside the working directory, via Bash `cat`           REFUSED
+#   the same file, via the Read tool                               REFUSED
+#   `cat /etc/hostname`                                            REFUSED
+#   `curl https://example.com`                                     REFUSED
+#   `touch "$HOME/pr-reviewer-reach-probe"`                        ALLOWED
+#   `getent hosts example.com`                                     ALLOWED
+#   a *script* it wrote, reading that same outside file            ALLOWED
+#   a *script* it wrote, fetching https://example.com              ALLOWED  (200)
+#
+# **The last two rows are the whole answer, and the first draft of this comment
+# had neither.** It tried two read routes, found both refused, and concluded
+# that the reviewer "cannot read a credential" and that "the exposure is writes,
+# not reads" — a conclusion about every route from a measurement of two. Review
+# found the third (round 41, F1 **CONFIRMED**): this layer governs the
+# *commands the client recognises*, and nothing governs what a process those
+# commands start goes on to open. The prompt tells the reviewer to run scripts,
+# and item 28 already recorded that it does, so the route was in this
+# repository's own records while the comment beside it said otherwise.
+#
+# So the reviewer **can** read any file this user can and **can** reach the
+# network, by writing four lines of Python. An external review predicted exactly
+# that exposure, by a different route — it expected Bash `cat` to reach
+# `~/.ssh`, and on this version that one is refused. The prediction was right
+# about the consequence and wrong about the mechanism, and a measurement that
+# only checked the predicted mechanism read as a refutation. That is the shape
+# this whole file exists to refuse.
+#
+# What that leaves, stated without hedging: a prompt injection in a reviewed
+# fixture can read credentials and send them out. `snap()` sees none of it — it
+# watches the repository, and only its names at that (item 24, F18). The
+# remaining bound is that the reviewer reads an export rather than the live
+# tree, which bounds *what it reviews*, not what it can touch.
+#
+# None of that was a sandbox: every refusal in the superseded table is the
+# client's permission layer rather than the kernel's, a mode change or an upgrade
+# moves every row, and nothing asserted any of them. The rows above it are the
+# kernel's, which is the whole of the change. `blockReadsOutsideWorkingDirectories`
+# is kept as well, not instead: two layers that fail differently.
+cat >"$PRIV/settings.json" <<'JSON'
+{
+  "permissions": { "blockReadsOutsideWorkingDirectories": true }
+}
+JSON
 
 # **Can the reviewer execute at all?** Asked by measurement, not by asking it.
 # The prompt's first instruction is to delete this file with Bash; the hook then

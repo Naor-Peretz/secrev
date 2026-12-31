@@ -20,12 +20,25 @@ too. It does not: a **pathname** socket under a directory that is neither masked
 nor absent is a file, and a file is reached through the mount namespace. That
 half is closed by binding in only what the reviewer needs, not by this file.
 
-**What this deliberately does not do.** It never opens the TLS session: a CONNECT
-tunnel is spliced byte for byte, so the reviewer's traffic to the API is private
-from the hook as well as from the network. That means the residual exfiltration
-route is the API itself — a reviewer told to put the diff in a message can do so,
-and nothing here can see it. Narrowing that needs a different mechanism than a
-proxy and is recorded rather than implied (ledger item 33).
+**What this deliberately does not do, and what that leaves open.** It never opens
+the TLS session: a CONNECT tunnel is spliced byte for byte, so the reviewer's
+traffic to the API is private from the hook as well as from the network.
+
+That leaves a route, and **this paragraph named the wrong one** until ruling 1 of
+2026-12-31. It said "a reviewer told to put the diff in a message can do so" —
+which is not exfiltration: such a message lands in the owner's own Anthropic
+account and no attacker can read it. The route is anything that makes
+**Anthropic's servers** fetch a destination the request names: the server tools
+(`web_fetch`, `web_search`, `code_execution`), `mcp_servers`, a content block with
+`source.type: "url"`, and the Files and Batches endpoints. A script the reviewer
+runs can send its own request with the reviewer's key and `https://attacker/?d=…`
+in a `web_fetch`, and the server fetches it — through this proxy, which sees
+ciphertext.
+
+Closing it means opening the TLS here and checking every request against an
+allowlist, which is ledger item 49 and the next commit on this branch. It was
+deferred to M8 while the channel was described wrongly, and a message only the
+owner can read needs no mechanism — so the wrong description set the wrong plan.
 
 Two modes, because the sandbox has no route to a host TCP port once the network
 namespace is unshared:

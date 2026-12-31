@@ -799,8 +799,27 @@ the hook refuses outright. That hole is the inversion's own, and **F19's and F28
 what found it** — they used `/usr/share/doc` as "a home outside the mounts", chosen when the mounts
 were a denylist, and under the allowlist they read the host's files straight through.
 
-What stays open is one thing: exfiltration **through the API itself**, the route the review needs
-(item 33, M8's). The before-and-after comparison below is by name, not content.
+**The proxy is bounded, and claude is bound in as files** (owner rulings 3 and 2, 2026-12-31).
+`MAX_CONNECTIONS = 32` with the surplus refused and recorded rather than queued, `IDLE_TIMEOUT` on
+every tunnel socket, and `BACKLOG` the same number as the limit — `listen(16)` under a limit of 32
+makes 16 the real ceiling while 32 is the one written down. The bound's own test then found a defect
+in shipped code: `_tunnel` waited for **both** directions of a tunnel the peer only ever half-closes,
+so thirty-two closed connections held the whole bound for five minutes. And `--ro-bind` of claude's
+*directory* was a denylist remnant inside the allowlist, carrying in `node`, `npm`, `npx`, `pnpm`,
+`corepack` and **`gemini`, another agent's CLI**; the launcher and its target are bound as files,
+`PATH` no longer names their directory, and `claude` runs by absolute path. That answers F14 and F23
+**by construction** — a file bind cannot be above anything — so both of those layouts now run and
+the assertion is that the planted credential is still unreachable.
+
+What stays open is one thing: exfiltration **through the API itself**, the route the review needs.
+**The channel was described wrongly until ruling 1 of 2026-12-31**, as "a reviewer putting the diff
+in a message" — which is no route at all, since the message lands in the owner's own account. It is
+anything that makes **Anthropic's servers** fetch a destination the request names: `web_fetch` and
+the other server tools, `mcp_servers`, a content block with `source.type: "url"`, Files and Batches.
+Naming it wrongly is what sent it to M8, because a channel only the owner can read needs no
+mechanism; it is now item 49 and the next commit on this branch, closed by a proxy that opens the
+TLS and checks every request against an allowlist. The before-and-after comparison below is by name,
+not content.
 
 **Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
 start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`

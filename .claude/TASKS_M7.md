@@ -1055,10 +1055,21 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         else, a forwarder inside over a Unix socket, and no fallback.
 
         **What this item still carries is exfiltration through the API itself**, which the proxy
-        cannot touch because it is the route the review needs: a prompt injection in a reviewed
-        fixture can still reach Anthropic with the staged export in a message. That is M8's first box
-        with the CI reviewer (item 20's record, item 32's open box). **The filesystem half is not
-        here** — see below: ruling 2 places it in M7.
+        cannot touch because it is the route the review needs. **The description above was wrong
+        about the channel and the review corrected it** (ruling 1 of 2026-12-31): "the staged export
+        in a message" is not an exfiltration route at all — such a message lands in the owner's own
+        Anthropic account and no attacker can read it. The route is anything that makes
+        **Anthropic's servers** fetch a destination the request names: the server tools
+        (`web_fetch`, `web_search`, `code_execution`), `mcp_servers`, a content block with
+        `source.type: "url"`, and the Files and Batches endpoints. A script the reviewer runs can
+        send its own request with the reviewer's key and `https://attacker/?d=<data>` in a
+        `web_fetch`, and the server fetches it.
+
+        Naming the wrong channel is not a cosmetic error: it set M8's plan, because a message
+        nobody but the owner can read needs no mechanism, while a server-side fetch needs the proxy
+        to open the TLS and check every request. **It is no longer deferred to M8** — ruling 1
+        places it on this branch, tracked as item 49. **The filesystem half is not here** — see
+        below: ruling 2 of 2026-12-30 places it in M7, item 44.
 
         **A third gap belonged here and had no box anywhere** (round 6, F25), and **item 44 closed
         it on 2026-12-31**: a **filesystem** socket *outside* the masked directories was reachable,
@@ -1106,8 +1117,13 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         gate reporting green having verified nothing.
 
         What will remain when both land is the residue neither instrument reaches: the reviewer
-        talks to the API, and a prompt injection can put the diff in a message. That needs a
-        different mechanism than egress control and stays M8's, now correctly sized.
+        talks to the API. **This sentence then named that residue wrongly** — "a prompt injection
+        can put the diff in a message" — and ruling 1 of 2026-12-31 corrected it: a message lands
+        in the owner's own account where no attacker can read it, while the real route is anything
+        making Anthropic's servers fetch a destination the request names. It is **not** M8's any
+        more either; the ruling places it on this branch as item 49. Both halves of the sentence
+        were wrong, and the second followed from the first: a channel only the owner can read needs
+        no mechanism, so sizing it that way is what sent it to M8.
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 41", "Round 6", and
         "Ledger item 43". The round is cited with the section that scopes it because 18 round
@@ -2275,6 +2291,18 @@ stronger fact's words is the thing this project keeps finding in other people's 
         starts at the last commit a review passed. Using the env var is the documented escape rather
         than a bypass, and the condition on it is this sentence.
 
+        **The three commits of 2026-12-31's rulings are unreviewed for the same reason**, and the
+        attempt is recorded rather than the outcome assumed: the first was offered to the reviewer
+        without the env var and came back `API Error: 400 You have reached your specified workspace
+        API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.` The hook read that
+        exactly right in two independent ways — no finding in the grammar, **and** `review/exec-probe`
+        still present, so "clean" would have meant "nothing was run" — and then refused the commit as
+        the second unreviewed in a row. Five commits are now owed a review; one `pr-reviewer` run
+        after the reset covers all five, because the diff starts at the last commit a review passed.
+        What would make this wrong is a run that never happens: the owed review is an obligation on
+        the next session, not a waiver, and nothing here enforces it, which is the same gap the CI
+        reviewer closes (item 33).
+
         The first probe of this was wrong in a way worth keeping: it granted `--share-net` without
         `/etc/resolv.conf` and failed with `EAI_AGAIN`, which reads as the mounts breaking the API
         and is instead the probe's own artifact — the hook unshares the network and the proxy
@@ -2356,3 +2384,138 @@ stronger fact's words is the thing this project keeps finding in other people's 
         for the box.
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Round 8 of the proxy commit".
+
+46. - [x] **A third external review of PR #46, and three more owner rulings** (2026-12-31). Three
+        fixes, given in priority order and with no numeric scores — the 8.5/5.5/3.5 scoring belongs
+        to the *previous* review, of #45, and attributing it here was this entry's own first error.
+        The owner's instruction was to do all three on this branch rather than on a new one, each in
+        its own commit, in the review's order — **ruling 3 first, because its bound also has to
+        apply to the proxy ruling 1 replaces**, then ruling 2, then ruling 1.
+
+        The three are recorded as items 47, 48 and 49. What the review found closed from the round
+        before — the cache recomputation, `CLAUDE.md`'s `git commit` sentence, the 3.13/3.14 matrix,
+        `destination` in §7, and eight symlink kinds with no `stat` outside the root — is in the
+        log.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".
+
+47. - [x] **Owner ruling 3 of 2026-12-31: the proxy had a thread per connection and no ceiling.**
+        The reviewer runs on the owner's machine during its own review, so an unbounded
+        thread-per-connection proxy is a load the reviewed change can ask for — and a quiet tunnel
+        had no deadline at all, so a connection could be held for the life of the session.
+
+        Done 2026-12-31. `MAX_CONNECTIONS = 32` as a `BoundedSemaphore` on both sides of the proxy,
+        `IDLE_TIMEOUT = 300` on every tunnel socket, and the surplus **refused and recorded** rather
+        than queued: queueing would hand over every connection the reviewer asked for, just later,
+        and the log would say nothing. `BoundedSemaphore` rather than `Semaphore` so a double
+        release raises instead of quietly raising the ceiling. `BACKLOG` is the same number as the
+        limit, because `listen(16)` under a limit of 32 makes 16 the real ceiling while 32 is the
+        one written down (H-1).
+
+        **Measured**: 96 simultaneous connections give exactly 32 tunnels, 64 refusals in the log,
+        and 64 threads — two per tunnel, at the ceiling. A tunnel carrying nothing closes and is
+        recorded as `IDLE-CLOSED`.
+
+        **And the mutation run found a defect in the unmutated code, through the test's own second
+        half.** Two mutations — never releasing a slot, and shrinking the backlog to 1 — were
+        *missed*, because the first version of the bound test only asked whether the ceiling held,
+        which is also true of a proxy that has stopped working. Strengthening it to "close the
+        surplus, then one fresh connection must establish" then **failed against the shipped
+        code**: `_tunnel` waited for *both* directions, and a CONNECT tunnel has two blocking reads
+        of which the peer only ever closes one, so when the reviewer's client went away the
+        upstream read stayed blocked for the whole `IDLE_TIMEOUT` and the handler held its slot.
+        Thirty-two closed connections took the entire bound with them for five minutes — a denial of
+        the review by the reviewed change, which is the shape ruling 3 exists to stop. `_tunnel`
+        now returns as soon as **either** direction ends; the caller's socket close is what ends the
+        other, which is what the docstring had already claimed while the code never reached it.
+
+        **What would make this wrong**: a review whose streaming response is silent for more than
+        300 seconds would be closed as idle. The deadline is per-`recv`, not per-connection, so a
+        long review is untouched; a model that streams nothing for five minutes is not something
+        measured here.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".
+
+48. - [x] **Owner ruling 2 of 2026-12-31: claude's whole directory was exposed, not its files.**
+        `--ro-bind` of the launcher's directory was a denylist remnant inside the allowlist — it
+        carried in whatever else lived there, and on this machine that is nvm's `bin`: `node`,
+        `npm`, `npx`, `corepack`, `pnpm`, `pnpx` and **`gemini`, another agent's CLI**.
+
+        Done 2026-12-31. `bwrap` binds a file as readily as a directory, so `$CLAUDE_BINDS` is now
+        the launcher and its target **as files**, `PATH` no longer names the launcher's directory,
+        and `claude` is invoked by its absolute path — which is what makes the file bind sufficient.
+
+        **Measured against the real install, with a file planted beside each**: with the two
+        directories bound both planted files read back; with the two files bound both are ENOENT and
+        `claude --version` still answers `2.1.358`. A third case settles why the launcher is bound at
+        all rather than only its target — with just the target, the launcher path is `not found`.
+
+        **Two things the first draft got wrong, both caught by running it.** It refused a script
+        target with no `package.json` above it, and the harness's own stub `claude` is `#!/bin/sh`
+        with none — so the refusal fired on the test suite before it could ever reach a user.
+        Binding only the file is the narrower answer, and an install that then cannot start says so
+        as a launch failure naming itself. And the refusal loop was fed by `printf … | while`, which
+        is a subshell: `no_verdict` exits **0** on a first offence, so a refusal there would have
+        ended the subshell, left `$?` zero, and carried the hook on into `bwrap` having decided not
+        to run. A heredoc redirection forks nothing.
+
+        **F14's and F23's refusal inverted rather than being retired.** A file bind cannot be above
+        anything, so `claude` in `$HOME` or beside the repository is now safe by construction: both
+        layouts **run**, and the assertion is that the planted credential and the planted `.env` are
+        still unreadable. The refusal stays in the hook for the one bind that can still name a
+        directory — an npm script target's package root.
+
+        **Three mutations were missed, and all three for one reason: nothing could reach that
+        refusal any more.** Deleting it, emptying its body, and feeding its loop from a pipe instead
+        of a heredoc all left the suite green, because every layout the suite builds binds files. A
+        guard nobody can trigger is a guard nobody has tested (H-8), and the pipe case is the one
+        that matters most — `no_verdict` exits 0 on a first offence, so a refusal inside a subshell
+        leaves `$?` zero and the hook runs on having decided not to.
+
+        The answer is a test that builds the layout, which took a new parameter on the confined-review
+        helper: the launcher is a **symlink into a package**, so `$CLAUDE_BINDS` names the package
+        root. The layout is contrived and has to be — the walk stops at the directory just under
+        `node_modules`, so the root is above `$HOME` only when `$HOME` is itself inside the package
+        — and that is the shape of the hole rather than a plausible install. All three now fail.
+
+        **A fourth mutation stays missed and is recorded rather than given a test**: putting the
+        launcher's directory back on `PATH`. It changes nothing, because the directory is not bound —
+        the entry names a path that does not exist inside, and `claude` is found at its own bound
+        path either way. The control is the bind set, not `PATH`, so a test asserting the `PATH`
+        string would be asserting a spelling. **What would make that wrong**: binding a directory
+        again for some future layout, at which point its `PATH` entry would start resolving — which
+        is what the refusal and the three mutations above now cover.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".
+
+49. - [ ] **Owner ruling 1 of 2026-12-31: the channel through the API itself, and the proxy that
+        has to open the TLS to close it.** This is the box item 33 was holding and the review
+        corrected the description of: the residual route is not "a reviewer told to put the diff in
+        a message" — that stays in the owner's own account and no attacker can read it. It is
+        anything that makes **Anthropic's servers** fetch a destination the request names: the
+        server tools (`web_fetch`, `web_search`, `code_execution`), `mcp_servers`, a content block
+        with `source.type: "url"`, and the Files and Batches endpoints. A script the reviewer runs
+        can send its own request with the reviewer's key, `web_fetch` and
+        `https://attacker/?d=<data>`, and the present proxy splices the TLS byte for byte and sees
+        none of it.
+
+        **Open: this is the next commit on this branch**, after rulings 3 and 2. The ruling
+        specifies a per-review temporary CA outside the sandbox (only the certificate goes in, never
+        the key), ALPN offering `http/1.1` alone, the request read and checked against an
+        allowlist of method, path, top-level body keys, tool `type`, content-block type and
+        `source.type`, with `mcp_servers` and `container` refused unconditionally, `chunked`
+        refused, a body-size ceiling, one request per upstream connection, refusals logged with
+        the **reason and never the body**, and no fallback to splicing: a CA that cannot be made,
+        a client that ignores the certificate, or a parse that fails is a no-verdict with the
+        reason.
+
+        It may be split into the CA and ALPN first, then the allowlist, which the ruling permits.
+
+        **Ruling 3 has a clause that lands here rather than in item 47**: the idle deadline applies
+        "both in the tunnel and in reading the request after the TLS is opened". There is no such
+        read yet — the proxy splices — so item 47 put the deadline on the tunnel sockets, which is
+        all there is to put it on, and the second half is carried here with the code that creates
+        the thing it bounds. A deadline written against a read that does not exist would be a line
+        nothing executes.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".

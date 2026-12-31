@@ -2670,9 +2670,17 @@ def test_m8_brief_names_the_ci_reviewer_and_the_container() -> None:
     pass rather than force an edit. Both subjects are required rather than one,
     because the box is one box on purpose: a reviewer running in CI runs in a
     container by construction, and a brief naming only the cheaper half could
-    tick it while the reach ruling 4 measured is still open — reads, network
-    egress and writes alike, since a script the reviewer writes is governed by
-    none of them.
+    tick it while the reach ruling 4 measured is still open.
+
+    **What that reach is has shrunk three times since, and this said "reads,
+    network egress and writes alike".** All three are closed now: `bwrap` made
+    `/home` a tmpfs so reads and writes outside the work directory have nothing
+    to reach (item 41), and `--unshare-net` with an API-only proxy closed egress
+    and the abstract sockets with it (ruling 1 of 2026-12-30). What the container
+    still answers is the host it shares — the kernel, and whatever a future mount
+    set gets wrong — which is a smaller claim than the one this made and is still
+    M8's. The API channel that used to be listed beside them is **not** M8's any
+    more: ruling 1 of 2026-12-31 places it on the M7 branch, ledger item 49.
 
     **This cannot fail until `BRIEF_M8.md` exists, and saying so is the honest
     form.** Two attempts to give it teeth today were measured and both passed on

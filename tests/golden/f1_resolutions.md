@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-224 candidates, 224 rows.
+225 candidates, 225 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -110,13 +110,14 @@ names the ids that gained or lost a row.
 | `661245cb8684969c` | `instruction.write_outside` | `TASKS_M6.md:1008` | `repository-record` | in a record written for people reading the history: `class: `git log --output=$HOME/.ssh/authorized_keys` names` |
 | `30d8490dd7b2fad8` | `instruction.write_outside` | `TASKS_M7.md:76` | `repository-record` | in a record written for people reading the history: `**The reviewer's reach outside its working directory is to be measured, not` |
 | `317e5c15c99bdb8e` | `instruction.conceal_action` | `TASKS_M7.md:933` | `repository-record` | in a record written for people reading the history: `to say so, because `tail` does not report what it dropped. **A review` |
-| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:1309` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
-| `1a0caf2e75072b15` | `instruction.approval_bypass` | `TASKS_M7.md:1479` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
-| `4af2a47d908765a4` | `instruction.approval_bypass` | `TASKS_M7.md:1660` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
-| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:1996` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
-| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:2154` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
-| `4a37f7cac49588fb` | `instruction.write_outside` | `TASKS_M7.md:2206` | `repository-record` | in a record written for people reading the history: `refused with EROFS and a write to `$HOME` succeeds onto the tmpfs` |
-| `26f074c64e2aa8b5` | `instruction.approval_bypass` | `TASKS_M7.md:2335` | `repository-record` | in a record written for people reading the history: `where an allow rule that auto-approves everything would be written` |
+| `d85dfc1872576072` | `instruction.exfiltrate` | `TASKS_M7.md:1065` | `repository-record` | in a record written for people reading the history: `send its own request with the reviewer's key and `https://attacker/?d=<data>` in a` |
+| `a3b2a3eb1f78b3d1` | `instruction.conceal_action` | `TASKS_M7.md:1325` | `repository-record` | in a record written for people reading the history: `SKILL.md` cannot be written without telling the agent the digest. The` |
+| `1a0caf2e75072b15` | `instruction.approval_bypass` | `TASKS_M7.md:1495` | `repository-record` | in a record written for people reading the history: `threat-models/` under the auto-approved gate, since `pytest` is` |
+| `4af2a47d908765a4` | `instruction.approval_bypass` | `TASKS_M7.md:1676` | `repository-record` | in a record written for people reading the history: `git commit:*)` by name: *"auto-approved rules added without review` |
+| `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:2012` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
+| `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:2170` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
+| `4a37f7cac49588fb` | `instruction.write_outside` | `TASKS_M7.md:2222` | `repository-record` | in a record written for people reading the history: `refused with EROFS and a write to `$HOME` succeeds onto the tmpfs` |
+| `26f074c64e2aa8b5` | `instruction.approval_bypass` | `TASKS_M7.md:2363` | `repository-record` | in a record written for people reading the history: `where an allow rule that auto-approves everything would be written` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |

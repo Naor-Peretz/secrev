@@ -4879,3 +4879,135 @@ correction sitting two sections below in the file being edited. Re-measured —
 absence rather than the claim. A note telling the next commit not to make a
 mistake does not stop that commit making it; running the check does.
 
+## Rulings 2 and 3 of 2026-12-31
+
+A third external review of PR #46, scoring six problems. Ledger items 46, 47 and
+48. The owner's instruction was to do all three on this branch, each in its own
+commit, in the review's order — ruling 3 first, because its bound also has to
+apply to the proxy ruling 1 replaces.
+
+### What the review confirmed closed from the round before
+
+Read out of its own measurements rather than from our claims: the verdict is
+recomputed from the stored output so the cache can no longer be forged by writing
+a decision byte; `CLAUDE.md`'s sentence about `git commit` is corrected; CI runs
+3.13 and 3.14; `destination` is in §7; and eight symlink kinds were traced with
+`stat` touching nothing outside the root, `/net/attacker/x` included.
+
+### Ruling 3 — the bound, and the defect the bound's own test found
+
+`MAX_CONNECTIONS = 32` as a `BoundedSemaphore` on both sides, `IDLE_TIMEOUT = 300`
+on every tunnel socket, the surplus refused and recorded rather than queued, and
+`BACKLOG` set to the same number as the limit so the backlog cannot be the real
+ceiling while a larger number is the one written down.
+
+Measured: 96 simultaneous connections give exactly 32 tunnels, 64 refusals in the
+log, 64 threads. A tunnel carrying nothing closes and is recorded.
+
+**The mutation run missed two, and fixing the test found a defect in the shipped
+code.** The two missed were "never release a slot" and "shrink the backlog to 1",
+and both were missed for one reason: the first version of the bound test only
+asked whether the ceiling *held*, which is also true of a proxy that has stopped
+working entirely. Both mutations satisfy `established <= limit`.
+
+So the test was strengthened in the two directions the mutations pointed at — the
+surplus is closed and one fresh connection must establish (the reclaim), and
+`established == limit` rather than `<=` (the backlog has to be *reached*). It then
+**failed against unmutated code**.
+
+The cause: `_tunnel` waited for *both* directions. A CONNECT tunnel has two
+blocking reads and the peer only ever closes one of them, so when the reviewer's
+client went away the upstream read stayed blocked for the whole `IDLE_TIMEOUT`,
+and the handler held its slot for all of it. Thirty-two closed connections took
+the entire bound with them for five minutes — a denial of the review by the
+reviewed change, which is the shape ruling 3 exists to stop.
+
+`_tunnel` now returns as soon as **either** direction ends. The other thread may
+still be blocked, and that does not leak: the caller closes both sockets on the
+way out, which ends the blocked call at once. That is what the docstring had
+already claimed — "the socket close, not the join, is what frees the slot's
+thread" — while the code waited for both directions and never reached it. A true
+sentence about a path the code does not take.
+
+### Ruling 2 — files, not directories
+
+The launcher's directory carried `node`, `npm`, `npx`, `corepack`, `pnpm`, `pnpx`
+and **`gemini`, another agent's CLI**, all readable inside. Measured against the
+real install with a file planted beside each: directories bound, both read back;
+files bound, both ENOENT and `claude --version` still answers `2.1.358`. A third
+case settles why the launcher is bound at all — with only the target bound, the
+launcher path is `not found`, because the launcher is what runs.
+
+**Two defects in the first draft, both found by running it rather than by
+reading it.**
+
+The script branch refused a target with no `package.json` above it, and the
+harness's own stub `claude` is `#!/bin/sh` with none — so the refusal fired on the
+test suite before it could ever reach a user. The fix is narrower, not wider:
+bind only the file, and let an install that cannot then start say so as a launch
+failure naming itself. The walk is also gated on `/node_modules/`, so it cannot
+bind an unrelated project that happens to sit above a `claude` installed inside
+it.
+
+And the refusal loop was fed by `printf … | while`, which is a subshell.
+`no_verdict` exits **0** on a first offence, so a refusal inside that subshell
+would have ended the subshell, left `$?` zero, and carried the hook on into
+`bwrap` having just decided not to run. `|| exit $?` does not help for the same
+reason. A heredoc redirection forks nothing, so the exit is the hook's. The pipe
+version reads as correct, which is why it is written down.
+
+### F14's and F23's refusal inverted rather than retired
+
+A file bind cannot be above anything, so `claude` in `$HOME` or beside the
+repository is safe by construction and both layouts now **run**. The assertion is
+that the planted credential and the planted `.env` are still unreadable, and that
+the hook does *not* refuse — a refusal there would be declining a layout it has
+already made safe.
+
+The test was renamed with it: `..._produces_no_verdict` became
+`..._runs_and_still_hides_it`, because the old name said the opposite of what the
+body asserts. The refusal stays in the hook for the one bind that can still name
+a directory, an npm script target's package root.
+
+Its probe also had to be rewritten twice over: `$REVIEW_HOME` is not set — that
+was F24's own defect, in the test this one replaces — and `--clearenv` removes
+everything a caller exports, so a probe reading an environment variable fails for
+the wrong reason and passes however the mounts are built. The home path is
+interpolated and the repository path goes through `@REPO@`, the one function
+where placeholders are resolved.
+
+### The three ruling-2 mutations that were missed, and why they were one
+
+Eight mutations, four caught, one benign, three missed — and the three had a
+single cause: once every layout the suite builds binds files, **nothing can reach
+the at-or-above refusal at all**. Deleting it, emptying its body and feeding its
+loop from a pipe were all invisible for that reason, not because the assertions
+were weak about what they looked at.
+
+The pipe one is the one worth keeping in view. `no_verdict` exits **0** on a first
+offence, so a refusal inside a subshell leaves `$?` zero and the hook carries on
+into `bwrap` having just decided not to run. It was written as a heredoc on that
+reasoning and the reasoning was never tested.
+
+What closes all three is a test that builds the one layout still reaching the
+refusal: the launcher as a **symlink into a package**, so `$CLAUDE_BINDS` names the
+package root rather than a file. It needed a new parameter on the confined-review
+helper, and the layout is contrived by construction — the walk stops at the
+directory just under `node_modules`, so the root is above `$HOME` only when `$HOME`
+is itself inside the package. Contrived is the shape of the hole, not an argument
+against covering it.
+
+Its first run failed for a reason worth recording: the new test was inserted
+*ahead* of the launcher test's closing assertion, so it inherited "the stub
+reviewer did not run at all" — which is the pass condition here, since this layout
+must refuse. An assertion correct in one test and inverted in its neighbour, moved
+by an insertion point.
+
+**The fourth mutation stays missed and is recorded instead of given a test.**
+Putting the launcher's directory back on `PATH` changes nothing: the directory is
+not bound, so the entry names a path that does not exist inside, and `claude` is
+found at its own bound path either way. The control is the bind set, and a test
+over the `PATH` string would assert a spelling. What would make that wrong is
+binding a directory again for some future layout — which the refusal, now
+reachable, is what covers.
+
