@@ -34,6 +34,7 @@ import shlex
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -2680,7 +2681,8 @@ def test_m8_brief_names_the_ci_reviewer_and_the_container() -> None:
     still answers is the host it shares — the kernel, and whatever a future mount
     set gets wrong — which is a smaller claim than the one this made and is still
     M8's. The API channel that used to be listed beside them is **not** M8's any
-    more: ruling 1 of 2026-12-31 places it on the M7 branch, ledger item 49.
+    more: ruling 1 of 2026-12-31 placed it on the M7 branch as ledger item 49, and
+    item 49 is now closed — the proxy opens each session and checks every request.
 
     **This cannot fail until `BRIEF_M8.md` exists, and saying so is the honest
     form.** Two attempts to give it teeth today were measured and both passed on
@@ -4118,7 +4120,13 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
         except subprocess.TimeoutExpired:  # pragma: no cover - would be a hang
             proc.kill()
             rc = proc.wait()
-        deadline = time.monotonic() + 5.0
+        # 20 s, matching the `wait` above rather than a shorter guess. Measured at
+        # 5 s this went red once under a concurrent mutation suite and passed alone
+        # — load, not a defect, but a guard assertion that fails at random on a
+        # loaded CI runner teaches people to re-run it, which is worse than the
+        # thing it checks. Widening the window weakens nothing: the assertion still
+        # fails if the handler never kills the process.
+        deadline = time.monotonic() + 20.0
         alive = True
         while time.monotonic() < deadline:
             try:
@@ -4271,7 +4279,10 @@ def test_the_hook_installs_these_traps_and_no_others() -> None:
     )
 
     tmps = '"$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"'
-    cleanup = f'rm -rf "$WORK" "$PRIV" {tmps}'
+    # `$CA` since ruling 1 (2026-12-31): the per-review certificate authority, whose
+    # **private key** must not outlive the review. This test is what noticed it
+    # being added, which is what an ordered inventory is for.
+    cleanup = f'rm -rf "$WORK" "$PRIV" "$CA" {tmps}'
     boot = '"$GIT_SAFE" "$SYSPY_LIB" "$VERDICT_PY" "$CACHED_CARRIED" "$FINDINGS_SRC"'
     # In order, because an `EXIT` trap replaces the one before it. The first three
     # run at points where a different set of temporary files exists; the fourth
@@ -6718,6 +6729,7 @@ def _confined_review(
     spaced_worktree: bool = False,
     bare_worktree: bool = False,
     claude_symlink_to: str | None = None,
+    break_openssl: bool = False,
 ) -> tuple[str, str]:
     """Run one review with a stub that reports on its own confinement.
 
@@ -6819,6 +6831,16 @@ def _confined_review(
         )
         clear = "rm -f review/exec-probe\n" if clear_probe else ""
         _write_stub_claude(stub, probe, clear, claude_symlink_to)
+        if break_openssl:
+            # `$stub` is first on the hook's PATH, so this shadows the real
+            # `openssl` and the CA build fails. Hiding it from `command -v` instead
+            # would mean a PATH with no `/usr/bin`, which takes `git`, `tar` and
+            # `python3` with it — so the reachable half of the refusal is the one
+            # measured, and the other is recorded as unreachable here.
+            (stub / "openssl").write_text(
+                '#!/bin/sh\necho "openssl: broken on purpose" >&2\nexit 1\n', encoding="utf-8"
+            )
+            (stub / "openssl").chmod(0o755)
 
         # `--separate-git-dir` puts the git directory outside the checkout, which
         # is F33's second layout: `git worktree list` then names the git directory
@@ -7411,6 +7433,589 @@ def test_the_ca_bundle_reaches_the_sandbox() -> None:
         "paid for and lost. Under the allowlist the bundle is present only because "
         "`--ro-bind-try /etc/ssl/certs` puts it there, and that line is gone or wrong. "
         f"Transcript: {seen!r}"
+    )
+
+
+PROXY_PY = HOOKS / "pr_review_proxy.py"
+
+
+def _requires_openssl() -> None:
+    """`openssl` builds the per-review CA, and its absence is not a pass.
+
+    The same split as `_requires_bwrap`, for the same reason. On Linux the reviewer
+    is required to run confined and the hook answers a missing `openssl` with a
+    no-verdict — so a Linux machine without it has a broken reviewer and these
+    assertions have to say so rather than quietly succeed. Elsewhere the reviewer
+    does not run at all, so there is nothing here to assert.
+    """
+    if shutil.which("openssl"):
+        return
+    if sys.platform == "linux":
+        raise AssertionError(
+            "openssl is absent on Linux, where the proxy needs a per-review CA to open "
+            "the TLS it checks (owner ruling 1, 2026-12-31). Install it rather than "
+            "letting these assertions pass without it."
+        )
+    raise Unavailable(
+        f"the per-review CA is built with openssl on the reviewer's own platform; "
+        f"this is {sys.platform}, so there is nothing here to assert"
+    )
+
+
+def _through_the_proxy(request: bytes) -> tuple[str, bool, str]:
+    """Send one request through a real `serve` with a real leaf.
+
+    Returns `(status line, whether the upstream saw it, the refusal log)`. The
+    upstream is a stub, so nothing leaves the machine and no budget is spent: the
+    question is which requests the proxy **forwards**, which is independent of what
+    the API would answer.
+
+    **The stub reads the body and compares it**, which is not incidental. Its first
+    version read only to the blank line, and that is exactly what let a duplicated
+    body prefix through — `_rewrite` returned the head *and* the bytes that arrived
+    with it while the caller appended the full body again. The harness said
+    "forwarded" and the real API said `400 The request body is not valid JSON`. A
+    probe that cannot see the thing it is asked about reports success either way.
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_t", PROXY_PY)
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    with tempfile.TemporaryDirectory() as d:
+        ca = Path(d)
+        _make_throwaway_ca(ca)
+        seen_line: list[str] = []
+        seen_body: list[bytes] = []
+
+        up_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        up_ctx.load_cert_chain(str(ca / "leaf.crt"), str(ca / "leaf.key"))
+        upstream = socket.socket()
+        upstream.bind(("127.0.0.1", 0))
+        upstream.listen(8)
+        up_port = upstream.getsockname()[1]
+
+        def serve_upstream() -> None:
+            while True:
+                try:
+                    raw, _ = upstream.accept()
+                except OSError:
+                    return
+                threading.Thread(
+                    target=_stub_upstream, args=(raw, up_ctx, seen_line, seen_body), daemon=True
+                ).start()
+
+        threading.Thread(target=serve_upstream, daemon=True).start()
+
+        # The proxy verifies the upstream certificate against the allowed host's
+        # name, which is the point of `ssl.create_default_context`. So the
+        # *connection* is redirected and the verification left alone: the stub's
+        # leaf is already for `api.anthropic.com` and `SSL_CERT_FILE` makes the
+        # throwaway CA trusted, so the hostname check is real and passes.
+        real_connect = proxy.socket.create_connection
+        os.environ["SSL_CERT_FILE"] = str(ca / "ca.crt")
+        proxy.socket.create_connection = lambda _a, *a, **k: real_connect(
+            ("127.0.0.1", up_port), *a, **k
+        )
+        sock = ca / "p.sock"
+        log = ca / "refused.log"
+        try:
+            ctx = proxy._server_context(ca / "leaf.crt", ca / "leaf.key")
+            threading.Thread(
+                target=proxy.serve,
+                args=(sock, "api.anthropic.com:443", log, ca / "ready", ctx),
+                daemon=True,
+            ).start()
+            deadline = time.monotonic() + 10
+            while not (ca / "ready").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            status = _request_through(sock, ca / "ca.crt", request)
+            deadline = time.monotonic() + 5
+            while not seen_line and time.monotonic() < deadline:
+                time.sleep(0.05)
+        finally:
+            proxy.socket.create_connection = real_connect
+            os.environ.pop("SSL_CERT_FILE", None)
+            with contextlib.suppress(OSError):
+                upstream.close()
+        intact = bool(seen_line) and seen_body[-1] == request.partition(b"\r\n\r\n")[2]
+        return status, intact, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+
+def _make_throwaway_ca(d: Path) -> None:
+    """A CA and a leaf for `api.anthropic.com`, the way the hook builds them."""
+    run = functools.partial(subprocess.run, check=True, capture_output=True)
+    run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-days", "1",
+            "-keyout", str(d / "ca.key"), "-out", str(d / "ca.crt"), "-subj", "/CN=t",
+            "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext", "keyUsage=critical,keyCertSign",
+        ]
+    )  # fmt: skip
+    run(
+        [
+            "openssl", "req", "-newkey", "rsa:2048", "-noenc",
+            "-keyout", str(d / "leaf.key"), "-out", str(d / "leaf.csr"),
+            "-subj", "/CN=api.anthropic.com",
+        ]
+    )  # fmt: skip
+    (d / "ext").write_text(
+        "subjectAltName=DNS:api.anthropic.com\nextendedKeyUsage=serverAuth\n"
+        "basicConstraints=critical,CA:FALSE\n",
+        encoding="utf-8",
+    )
+    run(
+        [
+            "openssl", "x509", "-req", "-in", str(d / "leaf.csr"), "-CA", str(d / "ca.crt"),
+            "-CAkey", str(d / "ca.key"), "-CAcreateserial", "-days", "1",
+            "-out", str(d / "leaf.crt"), "-extfile", str(d / "ext"),
+        ]
+    )  # fmt: skip
+
+
+def _stub_upstream(
+    raw: socket.socket, ctx: ssl.SSLContext, lines: list[str], bodies: list[bytes]
+) -> None:
+    """Stands in for the API: records the request line **and the whole body**."""
+    try:
+        with ctx.wrap_socket(raw, server_side=True) as tls:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            top, _, body = head.partition(b"\r\n\r\n")
+            want = 0
+            for line in top.split(b"\r\n")[1:]:
+                if line.lower().startswith(b"content-length:"):
+                    want = int(line.split(b":", 1)[1])
+            while len(body) < want:
+                chunk = tls.recv(65536)
+                if not chunk:
+                    break
+                body += chunk
+            lines.append(top.split(b"\r\n", 1)[0].decode("latin-1"))
+            bodies.append(body)
+            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+    except (OSError, ssl.SSLError):
+        pass
+
+
+def _request_through(sock: Path, cafile: Path, request: bytes) -> str:
+    """CONNECT, handshake, send one request, return its status line.
+
+    Named apart from `_ask_proxy` above, which asks the splicing path about a
+    CONNECT target. Calling both `_ask_proxy` silently shadowed that one and its
+    test failed with a `TypeError` about argument counts — a collision Python
+    reports at the call site and not at the definition.
+    """
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(20.0)
+    try:
+        client.connect(str(sock))
+        client.sendall(b"CONNECT api.anthropic.com:443 HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n")
+        first = client.recv(4096)
+        if not first.startswith(b"HTTP/1.1 200"):
+            return first.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        ctx = ssl.create_default_context(cafile=str(cafile))
+        # `h2` first, so the downgrade is the proxy's doing and not the client's.
+        ctx.set_alpn_protocols(["h2", "http/1.1"])
+        with ctx.wrap_socket(client, server_hostname="api.anthropic.com") as tls:
+            alpn = tls.selected_alpn_protocol() or "(none)"
+            tls.sendall(request)
+            got = b""
+            while b"\r\n" not in got:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                got += chunk
+            line = got.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+            return f"{line} [alpn={alpn}]"
+    except (OSError, ssl.SSLError) as exc:
+        return f"(transport) {type(exc).__name__}"
+    finally:
+        with contextlib.suppress(OSError):
+            client.close()
+
+
+def _messages_request(
+    body: object, *, path: str = "/v1/messages?beta=true", beta: str = ""
+) -> bytes:
+    raw = json.dumps(body).encode() if body is not None else b""
+    lines = [
+        f"POST {path} HTTP/1.1" if raw else f"GET {path} HTTP/1.1",
+        "Host: api.anthropic.com",
+        f"anthropic-beta: {beta or 'claude-code-20250219'}",
+    ]
+    if raw:
+        lines.append(f"Content-Length: {len(raw)}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + raw
+
+
+_MEASURED_BODY: dict[str, object] = {
+    "model": "claude-x",
+    "max_tokens": 16,
+    "stream": True,
+    "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+    "tools": [{"name": "Read", "input_schema": {"type": "object"}}],
+}
+
+
+def test_the_proxy_forwards_a_measured_request_byte_for_byte() -> None:
+    """Ruling 1, 2026-12-31: the allowlist has to let the review through.
+
+    The half of an allowlist that is never written down, and the half that broke:
+    the body is compared byte for byte at the upstream, because forwarding a
+    *corrupted* request is a refusal with extra steps. `_rewrite` returned the head
+    plus the body bytes that arrived with it while the caller appended the body
+    again, and the API answered `400 The request body is not valid JSON: expected
+    ',' or '}' at line 1 column 14975` — the duplicated prefix exactly.
+
+    ALPN is asserted here rather than in its own test: the client offers `h2` first,
+    so a proxy that did not pin `http/1.1` would negotiate HTTP/2 and leave this
+    file's request parser looking at frames.
+    """
+    _requires_openssl()
+    status, intact, log = _through_the_proxy(_messages_request(_MEASURED_BODY))
+    assert "200" in status, (
+        "a request of exactly the measured shape was not forwarded, so the allowlist "
+        f"refuses the review it exists to permit. Answer: {status!r}, log: {log!r}"
+    )
+    assert "alpn=http/1.1" in status, (
+        "ALPN did not come back as http/1.1, so the client may negotiate HTTP/2 and "
+        f"the request parser here is looking at the wrong framing. Answer: {status!r}"
+    )
+    assert intact, (
+        "the body the upstream received is not the body that was sent. A proxy that "
+        "rewrites the head must append the body exactly once — the first version "
+        "returned the bytes that arrived with the head and the caller added them "
+        "again, which the API reported as malformed JSON."
+    )
+    assert not log.strip(), f"a measured request was recorded as refused: {log!r}"
+
+
+def test_the_proxy_refuses_every_route_off_the_api_channel() -> None:
+    """The channel ruling 1 names, case by case, each one executed.
+
+    Every row makes Anthropic's servers fetch a destination the request chose, and
+    every one is refused with a reason that names what disqualified it **and never
+    the body** — the body carries the code under review.
+
+    The two that are not about a destination are here for the same reason: a
+    `chunked` body is one this proxy does not parse, and unparseable JSON is one it
+    cannot have checked, so both are refusals under H-1 rather than exceptions.
+    """
+    _requires_openssl()
+    url_source = {"type": "image", "source": {"type": "url", "url": "https://x/"}}
+    # The status is per case rather than a flat 403, because "refused" is not one
+    # code: an over-size body is `413`, and answering `413 body too large` to a
+    # *negative* length would be a status that misdescribes its own refusal. A test
+    # accepting any 4xx would have let that through.
+    cases: list[tuple[str, bytes, str, int]] = [
+        (
+            "a server tool",
+            _messages_request(
+                {**_MEASURED_BODY, "tools": [{"type": "web_fetch_20250910", "name": "web_fetch"}]}
+            ),
+            "server tool type",
+            403,
+        ),
+        (
+            # The **reason**, not the word: "body has unmeasured top-level keys:
+            # mcp_servers" contains it too, so expecting the bare name let the
+            # mutation that empties `REFUSED_BODY_KEYS` pass — the request was
+            # still refused, by the other rule, and the assertion could not tell.
+            # The unconditional property has its own assertion below.
+            "mcp_servers",
+            _messages_request({**_MEASURED_BODY, "mcp_servers": [{"url": "https://x/"}]}),
+            "body carries mcp_servers",
+            403,
+        ),
+        (
+            "container",
+            _messages_request({**_MEASURED_BODY, "container": "c"}),
+            "body carries container",
+            403,
+        ),
+        (
+            "a url source",
+            _messages_request(
+                {**_MEASURED_BODY, "messages": [{"role": "user", "content": [url_source]}]}
+            ),
+            "source.type",
+            403,
+        ),
+        (
+            "a url source inside a tool_result",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "tool_result", "tool_use_id": "t", "content": [url_source]}
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "tool_result",
+            403,
+        ),
+        ("the files endpoint", _messages_request(_MEASURED_BODY, path="/v1/files"), "route", 403),
+        (
+            "the batches endpoint",
+            _messages_request(_MEASURED_BODY, path="/v1/messages/batches"),
+            "route",
+            403,
+        ),
+        (
+            "an unmeasured top-level key",
+            _messages_request({**_MEASURED_BODY, "surprise": 1}),
+            "unmeasured top-level keys",
+            403,
+        ),
+        (
+            "an unmeasured beta",
+            _messages_request(_MEASURED_BODY, beta="invented-2027-01-01"),
+            "unmeasured anthropic-beta",
+            403,
+        ),
+        (
+            "a chunked body",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            "Transfer-Encoding",
+            403,
+        ),
+        (
+            "a body that is not JSON",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 3\r\n\r\n{{{",
+            "not JSON",
+            403,
+        ),
+        (
+            # The ceiling is refused on the **declared** length, before a byte of
+            # the body is read, so this case costs nothing to run — which is also
+            # the only reason it is checkable at all. A test that actually sent
+            # 8 MiB through the suite would be slow enough that someone deletes it.
+            "a body over the ceiling",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 99999999\r\n\r\n{}",
+            "over",
+            413,
+        ),
+        (
+            # A negative length is the same branch and the reason it tests `want <
+            # 0` rather than only the ceiling: `int(b"-1")` parses, and a negative
+            # `want` would make the read loop finish instantly with no body at all.
+            "a negative content length",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: -1\r\n\r\n{}",
+            "body of -1 bytes",
+            403,
+        ),
+        (
+            # **The allowed value second**, which is the order that was exploitable.
+            # The parser *used to* keep the last value — present tense here would
+            # describe a mechanism that is gone — so the check saw the allowed one
+            # while `_rewrite` forwarded both lines. It refuses the pair now. The
+            # reverse order was already refused and proves nothing about this.
+            "a smuggled beta behind an allowed one",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"anthropic-beta: invented-2027-01-01\r\n"
+            b"anthropic-beta: claude-code-20250219\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "appears more than once",
+            403,
+        ),
+        (
+            # Two `Content-Length` lines are a request-smuggling condition at the
+            # upstream whichever one this process believed, so the pair is refused
+            # rather than reconciled.
+            "two content lengths",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Content-Length: 99999999\r\nContent-Length: 2\r\n\r\n{}",
+            "appears more than once",
+            403,
+        ),
+    ]
+    for name, request, expected, code in cases:
+        status, intact, log = _through_the_proxy(request)
+        assert str(code) in status, (
+            f"{name} was not refused with a {code} — either it reached the API, which "
+            f"is the channel this allowlist exists to close, or it was refused under a "
+            f"status that misdescribes why. Answer: {status!r}, log: {log!r}"
+        )
+        assert not intact, f"{name} reached the upstream despite the 403"
+        assert expected in log, (
+            f"{name} was refused without saying why: the log is the owner's check "
+            f"after a real review, and a refusal that names nothing is H-9 inside "
+            f"it. Expected {expected!r} in {log!r}"
+        )
+        assert "claude-x" not in log and "input_schema" not in log, (
+            f"the refusal log for {name} carries request content. The body is the "
+            f"code under review and a log is not where it belongs. Log: {log!r}"
+        )
+
+
+def test_the_hook_starts_the_proxy_with_a_leaf_to_open_the_tls_with() -> None:
+    """Without `--leaf-cert` the proxy splices, and nothing else would notice.
+
+    Every other assertion about the allowlist calls `serve` directly with a context
+    it builds itself, so the hook could stop passing the leaf and all of them would
+    stay green — the proxy would forward everything unchecked and the CA assertion
+    beside this one would still pass, since the certificate is still built and
+    still bound. That is the shape this suite exists to catch: a rule removed with
+    nothing going red.
+
+    Keyed on the **invocation**, not on the file. A `"--leaf-cert" in text` test
+    would also match the paragraph above it and the docstring in the proxy, which
+    is the substring weakness this repository has been bitten by twice: the span is
+    the `serve` command's own continued lines, and the flags have to be in there.
+    """
+    text = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("serve \\")]
+    assert len(starts) == 1, (
+        f"expected exactly one `… serve \\` line starting the proxy, found {len(starts)}. "
+        "If the invocation was reshaped, this assertion needs to follow it rather "
+        "than be deleted."
+    )
+    span: list[str] = []
+    for line in lines[starts[0] :]:
+        span.append(line)
+        if not line.rstrip().endswith("\\"):
+            break
+    command = "\n".join(span)
+    for flag in ("--leaf-cert", "--leaf-key"):
+        assert flag in command, (
+            f"the hook starts the egress proxy without {flag}, so it splices the TLS "
+            "instead of opening it and every request goes to the API unchecked — the "
+            "channel ruling 1 of 2026-12-31 exists to close. The allowlist's own "
+            f"assertions cannot see this: they call `serve` directly. Command:\n{command}"
+        )
+
+
+def test_mcp_servers_and_container_are_refused_even_if_they_become_measured() -> None:
+    """The ruling's word is "always", and the end-to-end test could not see it.
+
+    `mcp_servers` and `container` are refused twice over: by name, and by not being
+    in the measured top-level set. The second alone would be enough *today* — which
+    is why the mutation that empties `REFUSED_BODY_KEYS` was missed, since the
+    request was still refused, by the other rule, with a different reason.
+
+    What the ruling asks for is that they stay refused when the measured set grows:
+    "refused always, even if they appeared". So this adds them to the allowed set
+    and checks the refusal holds. That is the future release the ruling is about,
+    simulated at the one seam where it can be — a mutation cannot express "and also
+    measure them next year".
+    """
+    spec = importlib.util.spec_from_file_location("pr_review_proxy_u", PROXY_PY)
+    assert spec and spec.loader, "the egress proxy could not be loaded"
+    proxy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proxy)
+    proxy.ALLOWED_BODY_KEYS = proxy.ALLOWED_BODY_KEYS | proxy.REFUSED_BODY_KEYS
+    for key in sorted(proxy.REFUSED_BODY_KEYS):
+        body = json.dumps({**_MEASURED_BODY, key: "x"}).encode()
+        reason = proxy._body_refusal(body)
+        assert reason is not None and key in reason, (
+            f"{key} was accepted once it was also in the measured set, so it is "
+            "refused only for being unrecognised — and a client release that starts "
+            "sending it would open the channel. The ruling says these two are "
+            f"refused always. Reason: {reason!r}"
+        )
+        assert "unmeasured" not in reason, (
+            f"{key} was refused for being unrecognised rather than by name, which is "
+            f"the rule that stops holding the moment it is measured. Reason: {reason!r}"
+        )
+
+
+def test_a_ca_that_cannot_be_built_is_a_no_verdict_and_not_a_blind_proxy() -> None:
+    """Ruling 1's "no fallback", executed rather than read off the code.
+
+    The whole mechanism rests on the proxy being able to open the TLS, and that
+    rests on a certificate `openssl` builds. If that fails, the two options are a
+    review whose requests are not checked and no review at all — and the ruling
+    picks the second: "any failure is a refusal", with no path back to splicing the
+    tunnel unopened.
+
+    A stub `openssl` that exits 1, shadowing the real one on the hook's own PATH.
+    **The `command -v` branch beside it is not reachable here** and is recorded
+    rather than asserted: hiding a binary from `command -v` needs a PATH without
+    `/usr/bin`, which takes `git`, `tar` and `python3` with it. What covers that
+    branch's premise is `_requires_openssl`, which makes a Linux machine without
+    `openssl` a failure of this suite rather than a quiet pass.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review("echo RAN", break_openssl=True)
+    assert "commit NOT reviewed" in said, (
+        "a CA that could not be built did not stop the review, so the proxy either "
+        "spliced the tunnel unopened or started with no certificate at all — both "
+        f"are a review whose requests are unchecked. Output: {said!r}"
+    )
+    assert "per-review CA" in said, (
+        "the refusal does not say the CA was what failed, so whoever reads it goes "
+        f"looking for the wrong thing (H-9). Output: {said!r}"
+    )
+    assert "RAN" not in seen, (
+        f"the reviewer ran despite the CA failing to build. Transcript: {seen!r}"
+    )
+
+
+def test_the_ca_certificate_crosses_in_and_its_private_key_does_not() -> None:
+    """Ruling 1, 2026-12-31: the proxy opens the TLS, so a certificate for
+    `api.anthropic.com` has to be inside and the key that signs it must not be.
+
+    Both halves in one assertion, because either alone is satisfied by the wrong
+    thing. The certificate absent means every model call fails at TLS — a review
+    paid for and lost, which is this file's `ca-roots` lesson one directory over.
+    The key present means the reviewer can sign for that host itself, and the
+    allowlist it is about to face is then advice.
+
+    They sit in **separate directories** and that is the whole mechanism: `$PRIV` is
+    bound into the sandbox whole, so a CA in a corner of it would have both files
+    inside. `$CA/ca.crt` is bound as a single file, which is ruling 2's answer from
+    the day before — a file bind cannot bring a sibling with it.
+
+    `NODE_EXTRA_CA_CERTS` is asserted to *name* the certificate rather than to be
+    honoured: whether this build reads it was measured with a real `claude -p`
+    against a throwaway CA (it does, and the handshake completed), and a stub
+    reviewer opens no TLS, so asserting the behaviour here would assert nothing.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'for f in $(env | sed -n "s/^NODE_EXTRA_CA_CERTS=//p"); do\n'
+        '  [ -r "$f" ] && echo "CERT-READABLE" || echo "CERT-MISSING"\n'
+        '  k=$(dirname "$f")/ca.key\n'
+        '  [ -e "$k" ] && echo "KEY-PRESENT" || echo "KEY-ABSENT"\n'
+        '  l=$(dirname "$f")/leaf.key\n'
+        '  [ -e "$l" ] && echo "LEAF-KEY-PRESENT" || echo "LEAF-KEY-ABSENT"\n'
+        "done\n"
+        'env | sed -n "s/^NODE_EXTRA_CA_CERTS=.*/CA-VAR-SET/p"\n'
+    )
+    assert "CA-VAR-SET" in seen, (
+        "NODE_EXTRA_CA_CERTS is not set inside the sandbox, so the reviewer will "
+        "reject the proxy's certificate and every model call fails at TLS — a review "
+        f"that starts and does not finish. Transcript: {seen!r} / {said!r}"
+    )
+    assert "CERT-READABLE" in seen, (
+        "the CA certificate it names is not readable inside, which is the same "
+        f"failure with a path instead of a missing variable. Transcript: {seen!r}"
+    )
+    assert "KEY-ABSENT" in seen and "KEY-PRESENT" not in seen, (
+        "the CA **private key** is inside the sandbox, so the reviewer can sign for "
+        "api.anthropic.com itself and the request allowlist it is about to face is "
+        "advice rather than a control. The key belongs in $CA, which is not bound; "
+        f"only $CA/ca.crt is, as a file. Transcript: {seen!r}"
+    )
+    assert "LEAF-KEY-ABSENT" in seen and "LEAF-KEY-PRESENT" not in seen, (
+        "the leaf's private key is inside the sandbox. It is the key for the "
+        "certificate the client is told to trust, so it is the same defect as the CA "
+        f"key with one fewer step. Transcript: {seen!r}"
     )
 
 

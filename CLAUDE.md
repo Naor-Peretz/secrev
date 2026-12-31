@@ -811,15 +811,29 @@ so thirty-two closed connections held the whole bound for five minutes. And `--r
 **by construction** — a file bind cannot be above anything — so both of those layouts now run and
 the assertion is that the planted credential is still unreachable.
 
-What stays open is one thing: exfiltration **through the API itself**, the route the review needs.
-**The channel was described wrongly until ruling 1 of 2026-12-31**, as "a reviewer putting the diff
-in a message" — which is no route at all, since the message lands in the owner's own account. It is
-anything that makes **Anthropic's servers** fetch a destination the request names: `web_fetch` and
-the other server tools, `mcp_servers`, a content block with `source.type: "url"`, Files and Batches.
-Naming it wrongly is what sent it to M8, because a channel only the owner can read needs no
-mechanism; it is now item 49 and the next commit on this branch, closed by a proxy that opens the
-TLS and checks every request against an allowlist. The before-and-after comparison below is by name,
-not content.
+**The API channel is closed too, and the proxy now opens the TLS** (owner ruling 1, 2026-12-31).
+Allowing one host was never enough, because the route runs *through* that host: a request can tell
+Anthropic's servers to fetch a destination it names — `web_fetch` and the other server tools,
+`mcp_servers`, a content block with `source.type: "url"`, Files and Batches. **The channel was
+described wrongly for four commits**, as "a reviewer putting the diff in a message", which is no
+route at all since the message lands in the owner's own account, and naming it that way is what
+deferred it to M8. Each session now builds a CA that lives for one review, in a directory of its own
+because `$PRIV` is bound in whole and the private key must not be; only `ca.crt` crosses, as a file.
+**Every value in the allowlist was measured, not read off the API documentation** — one `claude -p`
+through a throwaway leaf, recording the request's shape and never its content — which is also what
+found that the client sends 268 KB of event batches unless the non-essential-traffic variables are
+set, under a proxy whose purpose was to close egress. The live run then found a defect the
+fourteen-row harness could not: `_rewrite` returned the head *plus* the body bytes that arrived with
+it while the caller appended the body again, and the API said `400 … not valid JSON … column 14975`.
+The harness's stub upstream read only as far as the blank line — a probe that cannot see the thing
+it is asked about reports success either way, for the third time in this branch. Reading that
+comment against its code is also what found a **duplicated header** walking past the allowlist:
+keeping the last value stops a second `anthropic-beta` hiding behind the first and does nothing
+about the first hiding behind the second, since every line of the head is forwarded — a repeated
+name is refused by name now, and no mutation could have found it, because every mutation removes a
+rule and this was a rule covering the wrong half. What stays unmeasured is a review that
+*completes*: the key is capped until 2027-01-01, so what is shown is a request forwarded intact and
+parsed. The before-and-after comparison below is by name, not content.
 
 **Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
 start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`

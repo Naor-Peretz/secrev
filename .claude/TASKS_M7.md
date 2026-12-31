@@ -785,8 +785,11 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         M8's with item 33" until then. The network is `--unshare-net`, and the one route out is a
         stdlib proxy on the host that answers `CONNECT api.anthropic.com:443` and nothing else — 403
         to every other destination and method, each recorded with the destination it asked for. It
-        never opens the TLS, so the key and the review travel end-to-end to Anthropic and the proxy
-        cannot read either. It is reached through a Unix socket in `$PRIV`, which the existing
+        never opened the TLS, so the key and the review travelled end-to-end to Anthropic and the
+        proxy could read neither — **true as written and superseded by ruling 1 of 2026-12-31**,
+        which is item 49: one host is not enough when the route runs through that host, so the proxy
+        now terminates each session and checks the request. It is reached through a Unix socket in
+        `$PRIV`, which the existing
         `--ro-bind` already carries inside, because a read-only bind does not stop `connect()` —
         round 4's F13 escape and this commit's mechanism are **the same fact in two directions**.
         Six traffic-disabling environment variables, read out of the installed binary rather than
@@ -811,8 +814,8 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         reassigning an owner ruling**, and item 33 four hundred lines below records the ruling it
         contradicted: "both are ruled to be closed in M7 rather than M8". As written it would have let
         M7 close with ruling 2 undone — which is the standing instruction's own boundary, since a
-        gate's scope is not an implementation choice. Only exfiltration **through the API itself** is
-        M8's, with item 33.
+        gate's scope is not an implementation choice. Only exfiltration **through the API itself** was
+        M8's, with item 33 — and ruling 1 of 2026-12-31 moved that to M7 as well, as item 49.
 
         **Three things were got wrong first, each caught by running it.** The harness stub wrote its
         marker into `/tmp`, which the tmpfs swallows, so the assertions reported that the stub had
@@ -1054,8 +1057,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         in item 41: `--unshare-net`, a proxy admitting `CONNECT api.anthropic.com:443` and nothing
         else, a forwarder inside over a Unix socket, and no fallback.
 
-        **What this item still carries is exfiltration through the API itself**, which the proxy
-        cannot touch because it is the route the review needs. **The description above was wrong
+        **What this item carried until 2026-12-31 was exfiltration through the API itself**, said to
+        be beyond a proxy's reach because it is the route the review needs — which held only while
+        the proxy spliced. Item 49 closed it: the proxy opens each session and checks every request.
+        **The description above was wrong
         about the channel and the review corrected it** (ruling 1 of 2026-12-31): "the staged export
         in a message" is not an exfiltration route at all — such a message lands in the owner's own
         Anthropic account and no attacker can read it. The route is anything that makes
@@ -1067,8 +1072,9 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
         Naming the wrong channel is not a cosmetic error: it set M8's plan, because a message
         nobody but the owner can read needs no mechanism, while a server-side fetch needs the proxy
-        to open the TLS and check every request. **It is no longer deferred to M8** — ruling 1
-        places it on this branch, tracked as item 49. **The filesystem half is not here** — see
+        to open the TLS and check every request. **It was no longer deferred to M8** — ruling 1
+        placed it on this branch as item 49, **which is now closed**. **The filesystem half is not
+        here** — see
         below: ruling 2 of 2026-12-30 places it in M7, item 44.
 
         **A third gap belonged here and had no box anywhere** (round 6, F25), and **item 44 closed
@@ -2297,11 +2303,17 @@ stronger fact's words is the thing this project keeps finding in other people's 
         API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.` The hook read that
         exactly right in two independent ways — no finding in the grammar, **and** `review/exec-probe`
         still present, so "clean" would have meant "nothing was run" — and then refused the commit as
-        the second unreviewed in a row. Five commits are now owed a review; one `pr-reviewer` run
-        after the reset covers all five, because the diff starts at the last commit a review passed.
+        the second unreviewed in a row. **Ruling 1's own commit makes it six**, offered to the
+        reviewer the same way and refused the same way, with 13.0 hours left on the cap at the time
+        of the attempt. One `pr-reviewer` run after the reset covers all six, because the diff starts
+        at the last commit a review passed.
         What would make this wrong is a run that never happens: the owed review is an obligation on
         the next session, not a waiver, and nothing here enforces it, which is the same gap the CI
-        reviewer closes (item 33).
+        reviewer closes (item 33). **There is a sharper form of that gap here than in the earlier
+        five**: this commit is the one that writes the allowlist the reviewer's own traffic now goes
+        through, so the mechanism judging it is the mechanism it changes. That is the reason
+        `pr_review.sh`, the verdict module and the prompt are read from `HEAD`, and the reason it is
+        not enough on its own — `HEAD` moves the moment this lands.
 
         The first probe of this was wrong in a way worth keeping: it granted `--share-net` without
         `/etc/resolv.conf` and failed with `EAI_AGAIN`, which reads as the mounts breaking the API
@@ -2316,8 +2328,9 @@ stronger fact's words is the thing this project keeps finding in other people's 
         fix is open question 8's polarity, which `.claude/TASKS_M0.md` records as a decision for a
         human, so the milestone here is a placement and the decision is still open. The first version
         attached this to "item 33's reviewer-confinement half, because closing it is the same polarity
-        decision", and item 33 splits the other way — M8 owns exfiltration through the API, which is
-        not a polarity question, and the filesystem half, the allowlist written as a denylist, is
+        decision", and item 33 splits the other way — M8 then owned exfiltration through the API,
+        which is not a polarity question (and which ruling 1 of 2026-12-31 moved to M7, item 49), and
+        the filesystem half, the allowlist written as a denylist, is
         **M7's** and is item 44. So the half this resembles is the one that is not M8's, and nothing
         else makes M8 reach this item: the PRD gives M8 the three overlays, ruling 6 names the CI
         reviewer and the container, and `BRIEF_M8.md` does not exist yet. Item 33 records the same
@@ -2488,7 +2501,7 @@ stronger fact's words is the thing this project keeps finding in other people's 
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".
 
-49. - [ ] **Owner ruling 1 of 2026-12-31: the channel through the API itself, and the proxy that
+49. - [x] **Owner ruling 1 of 2026-12-31: the channel through the API itself, and the proxy that
         has to open the TLS to close it.** This is the box item 33 was holding and the review
         corrected the description of: the residual route is not "a reviewer told to put the diff in
         a message" — that stays in the owner's own account and no attacker can read it. It is
@@ -2496,26 +2509,118 @@ stronger fact's words is the thing this project keeps finding in other people's 
         server tools (`web_fetch`, `web_search`, `code_execution`), `mcp_servers`, a content block
         with `source.type: "url"`, and the Files and Batches endpoints. A script the reviewer runs
         can send its own request with the reviewer's key, `web_fetch` and
-        `https://attacker/?d=<data>`, and the present proxy splices the TLS byte for byte and sees
-        none of it.
+        `https://attacker/?d=<data>`, and the proxy as it then stood spliced the TLS byte for byte
+        and saw none of it.
 
-        **Open: this is the next commit on this branch**, after rulings 3 and 2. The ruling
-        specifies a per-review temporary CA outside the sandbox (only the certificate goes in, never
-        the key), ALPN offering `http/1.1` alone, the request read and checked against an
-        allowlist of method, path, top-level body keys, tool `type`, content-block type and
-        `source.type`, with `mcp_servers` and `container` refused unconditionally, `chunked`
-        refused, a body-size ceiling, one request per upstream connection, refusals logged with
-        the **reason and never the body**, and no fallback to splicing: a CA that cannot be made,
-        a client that ignores the certificate, or a parse that fails is a no-verdict with the
-        reason.
+        **Done, in one commit, and the ruling's permitted split was declined deliberately.** It
+        allows "the CA and ALPN first, then the allowlist" — permitted, not required. Taking it
+        would leave an intermediate commit where the proxy terminates the TLS and forwards
+        everything unchecked, which is a *worse* state than splicing in one direction and no better
+        in the other: the hook can read the traffic and nothing is gained by it. A bisect landing
+        there would land on a state nobody wants to have shipped. **Ruling 4 of 2026-12-30 asks that
+        a declined split be recorded with its reason** rather than passed over, which is this
+        paragraph; what would make it wrong is a reader wanting the CA's measurements separable from
+        the allowlist's, and those are separable here and in the log instead of in the history.
 
-        It may be split into the CA and ALPN first, then the allowlist, which the ruling permits.
+        **Everything in the allowlist was read out of a measured run, and that is the part worth
+        keeping.** One `claude -p` through a proxy holding a throwaway leaf, with the request's
+        *shape* recorded and its content never — method and path, header names, top-level keys, each
+        tool's `type`, each block's `type` and `source.type`. The API documentation would have given
+        the set of things the API *accepts*, which is the opposite of what an allowlist wants. Three
+        routes, eleven top-level keys, twelve tools **all with no `type` at all**, `text` blocks and
+        no `source` anywhere.
 
-        **Ruling 3 has a clause that lands here rather than in item 47**: the idle deadline applies
-        "both in the tunnel and in reading the request after the TLS is opened". There is no such
-        read yet — the proxy splices — so item 47 put the deadline on the tunnel sockets, which is
-        all there is to put it on, and the second half is carried here with the code that creates
-        the thing it bounds. A deadline written against a read that does not exist would be a line
-        nothing executes.
+        **The measurement found two things nobody was looking for.** `NODE_EXTRA_CA_CERTS` *is*
+        honoured by this build — which could easily have gone the other way, since the launcher is an
+        ELF binary with node compiled into it and a string in a binary is not a behaviour. And
+        without the non-essential-traffic variables the client sends
+        `GET /api/claude_code/organizations/metrics_enabled` and two
+        `POST /api/event_logging/v2/batch`, **the second carrying 268 KB**. Those variables were
+        already set, from an earlier round, and the comment beside them claimed the check on them was
+        "what the proxy refused during a real review" — which could never have shown anything, since
+        every one of those destinations *is* `api.anthropic.com` and the proxy allows that host. A
+        268 KB body the hook cannot read is an egress channel whatever it is called, and it was open
+        under a proxy whose whole purpose was to close egress. Correct list, unverifiable claim.
 
-        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31".
+        **A defect in shipped code, found by the live run and not by the harness.** `_rewrite`
+        returned the request head *plus* the body bytes that arrived with it, while the caller
+        appended the full body again, so the first bytes went twice. The API answered `400 The
+        request body is not valid JSON: expected ',' or '}' at line 1 column 14975` — the duplicated
+        prefix exactly. Fourteen harness rows had just reported every outcome correct, because the
+        stub upstream read only as far as the blank line: a probe that cannot see the thing it is
+        asked about reports success either way, which is this repository's own `/etc`-write lesson in
+        a third place. The stub now reads the body and compares it byte for byte, and that comparison
+        is what the fix is asserted by.
+
+        **What is not measured, stated rather than implied**: a review that *completes*. The
+        reviewer's key is over its cap until 2027-01-01 00:00 UTC, so what the live run shows is that
+        a real client's requests are forwarded intact and parsed by the API — the error that comes
+        back is the cap, on the request's merits. The command that would settle it is one
+        `git commit` after the reset.
+
+        **The `command -v openssl` branch is also unreached**, and recorded rather than given a test
+        that would pass for the wrong reason: hiding a binary from `command -v` needs a PATH without
+        `/usr/bin`, which takes `git`, `tar` and `python3` with it. What is measured is the branch
+        beside it — a stub `openssl` that exits 1 — and `_requires_openssl` makes a Linux machine
+        without `openssl` a failure of the guard suite rather than a quiet pass, which covers the
+        first branch's premise.
+
+        **One mutation measured something else, and its runtime is what said so.** The one removing
+        `--leaf-cert` deleted the flags line including its trailing backslash, leaving a blank line
+        inside the continuation — so the command ended at `--allow` and `--log`/`--ready` never
+        reached the proxy. It measured "the proxy starts with no ready file". Every other mutation
+        took about three and a half minutes; that one passed fourteen, because each confined review
+        was waiting out the ready timeout, and **the clock is the only thing that reported it**.
+        Re-measured with the backslash kept.
+
+        **The hook could have stopped passing the leaf and nothing would have gone red.** Every
+        assertion about the allowlist calls `serve` directly with a context it builds itself, so
+        deleting `--leaf-cert` from the hook leaves all of them green while the proxy splices and
+        every request reaches the API unchecked — and the CA assertion beside them still passes,
+        since the certificate is still built and still bound. Noticed by deriving the mutation from
+        the fix rather than from the tests, which is the rule that keeps finding these. The new
+        assertion is keyed on the **invocation's own continued lines**, not on the file text, because
+        `"--leaf-cert" in text` would also match the paragraph above it and the proxy's docstring —
+        the substring weakness this repository has been bitten by twice.
+
+        **A duplicated header walked past the allowlist, and the comment claiming otherwise is what
+        gave it away.** `_parse_head` kept the **last** value of a repeated name, and its docstring
+        said that was "what matters for refusing: a second `transfer-encoding` or `anthropic-beta`
+        must not be able to hide behind the first" — half a rule, and the wrong half. `_rewrite`
+        forwards *every* line of the head, so the direction it covers is the one that was never the
+        problem, while `anthropic-beta: invented` followed by `anthropic-beta: claude-code-20250219`
+        checked the allowed value and forwarded both. Two `Content-Length` lines are the same shape
+        and worse: that pair is a request-smuggling condition at the upstream whichever one this
+        process believed. A repeated name is now refused by name rather than reconciled, which is the
+        polarity the rest of the allowlist uses, and **both orderings are asserted** — the reverse
+        was already refused and proves nothing about the one that worked. Found reading the code for
+        something else, not by a mutation, and the mutations could not have found it: every one of
+        them removes a rule, and this was a rule that was there and covered the wrong half.
+
+        **Adding the body ceiling's assertion found a status that misdescribed its own refusal.**
+        `want < 0 or want > MAX_BODY` answered `413 body too large` to both, and "too large" is false
+        of `-1`. Two branches now, because they are two defects meeting at one comparison — a
+        negative `want` makes the read loop finish instantly with no body at all, which is not a size
+        problem — and the test carries a status per case rather than a flat `403`, since **a test
+        accepting any 4xx would have let it through**.
+
+        **The cost of the beta allowlist is stated, not hidden.** A client release shipping a new
+        `anthropic-beta` value makes the next review a no-verdict, with the unknown value named in the
+        log so the fix is one line. That is the ruling's own wording — "a new value is refused and
+        recorded, so it is added deliberately" — and a beta can switch on a server-side feature, so
+        it is the right polarity. It is still a maintenance edge, and it belongs here rather than in a
+        comment nobody reads until it fires.
+
+        **Ruling 3's second clause landed here, as this item said it would**: the idle deadline
+        applies "both in the tunnel and in reading the request after the TLS is opened", and until
+        this commit there was no such read. `_read_inner_head` is deadlined, so it is now both.
+
+        **What would make the whole thing wrong.** The allowlist is a snapshot of one client
+        version's request shape. A release that adds a top-level key, a beta, or a block type turns
+        the next review into a no-verdict naming what it did not recognise — which is the safe
+        direction and is exactly what a reader should expect to see. The failure to watch for is the
+        opposite one: a key added here because a review went quiet, rather than because the shape was
+        measured again.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31" and
+        "Ruling 1 of 2026-12-31: the API channel".

@@ -726,8 +726,8 @@ fi
 ROUNDS="$STATE/rounds-$PARENT"
 ROUND=$(( $(cat "$ROUNDS" 2>/dev/null || echo 0) + 1 ))
 
-WORK=$(mktemp -d); PRIV=$(mktemp -d)
-trap 'rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
+WORK=$(mktemp -d); PRIV=$(mktemp -d); CA=$(mktemp -d)
+trap 'rm -rf "$WORK" "$PRIV" "$CA" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
 # **An `EXIT` trap alone does not run when a signal kills the shell** (F3, and
 # F2 with it). `/bin/sh` here is dash, which runs `EXIT` on a normal exit and not
 # on `INT`, `TERM` or `HUP` — measured, with `$PRIV` left on disk for every one.
@@ -735,6 +735,13 @@ trap 'rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CAR
 # argument, at 0600 inside a 0700 directory, and the comment beside it has said
 # since the key moved there that the file "is removed on exit". That was true of
 # an exit and false of a signal, and Ctrl-C during a slow commit is ordinary use.
+#
+# **`$CA` is a third directory and not a corner of `$PRIV`** (owner ruling 1,
+# 2026-12-31). `$PRIV` is bound into the sandbox whole, so anything in it is
+# readable there; the CA's **private key** must not be, since it signs the
+# certificate the reviewer is told to trust. Only `$CA/ca.crt` is bound, as a file
+# — ruling 2's idiom, one day later, and a file bind cannot carry a directory's
+# other contents with it.
 #
 # Set here rather than beside the proxy, where it was first written: the
 # directories exist from this line, so anywhere later leaves a window. Each
@@ -852,11 +859,20 @@ echo "$ROUND" >"$WORK/review/round"
 # unshare and then hand back exactly one destination.
 #
 # The proxy runs on the **host** side, outside the sandbox, and speaks only
-# `CONNECT api.anthropic.com:443`. It never opens the TLS: the bytes after the
-# CONNECT are spliced, so the key and the review travel end-to-end encrypted to
-# Anthropic and this process cannot read either. Everything else gets 403 and is
-# **recorded with the destination it asked for**, which is the only artefact that
-# says what the reviewer tried to reach.
+# `CONNECT api.anthropic.com:443`. Everything else gets 403 and is **recorded with
+# the destination it asked for**, which is the only artefact that says what the
+# reviewer tried to reach.
+#
+# **It opens the TLS** since ruling 1 of 2026-12-31, and these three lines said the
+# opposite until then: "it never opens the TLS … this process cannot read either",
+# written as a privacy property and true of the code. One host is not enough,
+# because the route runs *through* that host — a request can ask Anthropic's
+# servers to fetch a destination it names. So each session is terminated here with a
+# certificate built for this review, the request is checked against an allowlist,
+# and a new fully verified connection carries it upstream. The key and the review
+# are now readable by *this process*, which is the owner's own machine and the
+# trade the ruling made deliberately; they are still unreadable to the network and
+# to the sandbox.
 #
 # It is reached through a **Unix socket in `$PRIV`**, which is already
 # `--ro-bind`-ed into the sandbox — and a read-only bind does not stop
@@ -921,6 +937,59 @@ case "$SYSPY" in
 esac
 [ -x "$SANDBOX_PY" ] || no_verdict "no interpreter the sandbox can see ($SANDBOX_PY) — refusing to review."
 
+# **A certificate authority for this review and no other** (owner ruling 1,
+# 2026-12-31). The proxy has to read each request to check it, which means
+# terminating the TLS, which means presenting a certificate for
+# `api.anthropic.com` that the reviewer's client will accept. Nothing is installed
+# anywhere: the CA exists for the length of one review, in `$CA`, and goes with the
+# trap.
+#
+# Measured rather than assumed, which this ruling asked for twice over:
+#
+#   * `NODE_EXTRA_CA_CERTS` **is honoured** by this build. The launcher is an ELF
+#     binary with node bundled into it, not a script, so the variable could easily
+#     have been inert — it appears 52 times in the binary, and a string in a binary
+#     is not a behaviour. A probe pointed one `claude -p` at a proxy holding a leaf
+#     signed by a throwaway CA: the handshake completed and the request was
+#     readable. `SSL_CERT_FILE` is the ruling's fallback and was not needed.
+#   * **ALPN downgrades.** The client offers `h2` and `http/1.1`; the proxy offers
+#     only `http/1.1` and the client accepted it, so there is no HTTP/2 framing to
+#     parse.
+#   * **No early bytes and no connection reuse.** Five requests over five separate
+#     CONNECTs, every one with nothing after the head. The client waits for the
+#     200, so refusing a head that carries early bytes costs nothing here — and it
+#     has to be refused, because those bytes are the start of a handshake and
+#     cannot be replayed into one.
+#
+# RSA rather than an EC key: `openssl req -newkey ec` needs `-pkeyopt`, and one
+# flag that an older `openssl` spells differently is a review that does not run.
+# A day of validity, because the files outlive the review by nothing.
+umask 077
+if ! command -v openssl >/dev/null 2>&1; then
+    no_verdict "openssl is not installed, so the proxy cannot open the TLS it has to check (H-1)."
+fi
+if ! openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
+        -keyout "$CA/ca.key" -out "$CA/ca.crt" \
+        -subj "/CN=secrev pr-reviewer transient CA" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign" >"$PRIV/openssl.err" 2>&1 \
+   || ! openssl req -newkey rsa:2048 -noenc \
+        -keyout "$CA/leaf.key" -out "$CA/leaf.csr" \
+        -subj "/CN=api.anthropic.com" >>"$PRIV/openssl.err" 2>&1 \
+   || ! printf '%s\n%s\n%s\n' \
+        "subjectAltName=DNS:api.anthropic.com" \
+        "extendedKeyUsage=serverAuth" \
+        "basicConstraints=critical,CA:FALSE" >"$CA/leaf.ext" \
+   || ! openssl x509 -req -in "$CA/leaf.csr" -CA "$CA/ca.crt" -CAkey "$CA/ca.key" \
+        -CAcreateserial -days 1 -out "$CA/leaf.crt" -extfile "$CA/leaf.ext" \
+        >>"$PRIV/openssl.err" 2>&1; then
+    [ -s "$PRIV/openssl.err" ] && head -5 "$PRIV/openssl.err" >&2
+    no_verdict "the per-review CA could not be built, so no request can be checked (H-1)."
+fi
+# The one file that crosses in. The key beside it does not, and an assertion holds
+# that it is unreachable from inside.
+chmod 644 "$CA/ca.crt"
+
 PROXY_SOCK="$PRIV/proxy.sock"
 PROXY_READY="$PRIV/proxy.ready"
 PROXY_LOG="$STATE/proxy-refusals.log"
@@ -931,9 +1000,10 @@ PROXY_PORT=8118
 
 "$SYSPY" -I "$PROXY_PY" serve \
     --socket "$PROXY_SOCK" --allow api.anthropic.com:443 \
+    --leaf-cert "$CA/leaf.crt" --leaf-key "$CA/leaf.key" \
     --log "$PROXY_LOG" --ready "$PROXY_READY" >"$PRIV/proxy.err" 2>&1 &
 PROXY_PID=$!
-trap 'kill "$PROXY_PID" 2>/dev/null; rm -rf "$WORK" "$PRIV" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
+trap 'kill "$PROXY_PID" 2>/dev/null; rm -rf "$WORK" "$PRIV" "$CA" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
 # The signal handlers that make this trap run are set where `$WORK` and `$PRIV`
 # are created, well above: they were first written here, which left every line
 # between the two unprotected. A non-interactive shell starts `&` children with
@@ -1044,6 +1114,40 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 #   write $HOME                                  ALLOWED, onto the tmpfs
 #   /srv, /opt, /mnt                             STILL PRESENT — ruling 2
 #
+# **The requests themselves, measured on 2026-12-31 under ruling 1**, with the
+# proxy opening each session. Allowing one host was never enough: the route runs
+# *through* that host, because a request can tell Anthropic's servers to fetch a
+# destination it names. Every row ran against the real `serve` with a real leaf and
+# a stub upstream, so nothing left the machine:
+#
+#   a request of the measured shape           200, body byte-identical upstream
+#   GET /api/claude_code/settings             200
+#   GET /api/claude_code/policy_limits        200
+#   a `web_fetch` server tool                 403, "server tool type"
+#   `mcp_servers`                             403, "body carries mcp_servers"
+#   `container`                               403, "body carries container"
+#   an image with `source.type: "url"`        403, naming the block and the source
+#   the same, inside a `tool_result`          403, naming the nested path
+#   POST /v1/files                            403, "route"
+#   POST /v1/messages/batches                 403, "route"
+#   `Transfer-Encoding: chunked`              403, "not checked here"
+#   an `anthropic-beta` never measured        403, naming the value
+#   an unmeasured top-level key               403, naming the key
+#   a body that is not JSON                   403, "not JSON this proxy can read"
+#   a client offering `h2` in ALPN            negotiated `http/1.1`
+#   the refusal log after all of it           reasons only, no request content
+#   the CA private key inside the sandbox     ENOENT; only `ca.crt` is bound
+#   `openssl` made to fail                    no verdict, never a blind proxy
+#
+# **And the real client again**, through the full proxy with the allowlist live: no
+# refusals logged, and the API answered on the request's merits. That last part is
+# the measurement that matters, because the first attempt answered `400 The request
+# body is not valid JSON` — the proxy was duplicating the body's first bytes, and
+# the harness could not see it, since its stub upstream read only as far as the
+# blank line. **The row that remains unmeasured is a review that completes**: the
+# reviewer's key is over its cap until 2027-01-01 00:00 UTC, so what is shown is
+# that the request is forwarded intact and parsed, not that a verdict comes back.
+#
 # **And the real client, not a probe**: `claude -p` under these exact flags,
 # network unshared, answered `pong`. The control is the same call with the proxy
 # stopped, which fails with `API Error: Connection dropped (ECONNRESET). Check
@@ -1105,14 +1209,15 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 # describing the rule, which is why the measurement table below is the claim and
 # this paragraph only points at it.
 #
-# What remains is exfiltration **through the API itself**, and this line said it
-# was "beyond this milestone" and described it as a reviewer putting the diff in
-# a message. Both were wrong (ruling 1, 2026-12-31). A message lands in the
-# owner's own account and no attacker reads it; the route is anything that makes
+# Exfiltration **through the API itself** is closed too, and this line said it was
+# "beyond this milestone" and described it as a reviewer putting the diff in a
+# message. Both were wrong (ruling 1, 2026-12-31). A message lands in the owner's
+# own account and no attacker reads it; the route is anything that makes
 # Anthropic's servers fetch a destination the request names — `web_fetch` and the
 # other server tools, `mcp_servers`, a content block with `source.type: "url"`,
-# Files and Batches. And it is not beyond this milestone: the ruling places it on
-# this branch, as ledger item 49.
+# Files and Batches. The proxy now opens each session and checks the request
+# against an allowlist built from a measured run; ledger item 49 carries it, and
+# the request table below is the claim.
 #
 # **The two halves take different instruments, and saying they took one was the
 # fourth such claim** (owner ruling 3, 2026-12-30). This comment read "both gaps
@@ -1466,6 +1571,10 @@ chmod 600 "$PRIV/bwrap.args"
 $CLAUDE_BINDS
 EOF
     printf '%s\0' --ro-bind "$PRIV" "$PRIV"
+    # **The CA certificate, as a file** (ruling 1). `$CA` holds the private key
+    # that signs for `api.anthropic.com`, and `$PRIV` is bound whole — so the CA
+    # lives in its own directory and only this one file of it crosses in.
+    printf '%s\0' --ro-bind "$CA/ca.crt" "$CA/ca.crt"
     printf '%s\0' --bind "$WORK" "$WORK" --chdir "$WORK"
     printf '%s\0' --clearenv
     # **The launcher's directory is not on PATH** (ruling 2). It is not bound, so
@@ -1481,14 +1590,32 @@ EOF
     # rather than something smaller.
     printf '%s\0' --setenv HTTPS_PROXY "http://127.0.0.1:$PROXY_PORT"
     printf '%s\0' --setenv HTTP_PROXY "http://127.0.0.1:$PROXY_PORT"
+    # Measured honoured on this build, not inferred from the name (ruling 1). The
+    # reviewer trusts this CA *in addition* to the system store, so a request to
+    # anywhere else still meets a certificate it has no reason to accept — and the
+    # proxy refuses every other destination before TLS is reached anyway.
+    printf '%s\0' --setenv NODE_EXTRA_CA_CERTS "$CA/ca.crt"
     # **Every other destination is switched off at the source, not allowlisted**
     # (owner ruling 1 §4). Adding telemetry or an update check to the proxy's
     # allowlist would widen the one thing this commit exists to narrow. The names
     # below were read out of the installed binary rather than recalled: a seventh
     # that memory supplied, `DISABLE_NON_ESSENTIAL_MODEL_CALLS`, **is not in this
     # build at all**, so writing it from memory would have set a variable nothing
-    # reads and left the traffic it names running. What the proxy refused during a
-    # real review is the check on this list, and it is in `proxy-refusals.log`.
+    # reads and left the traffic it names running.
+    #
+    # **Their effect is now measured and not just their spelling** (ruling 1,
+    # 2026-12-31). This list was correct and unverified: the comment said the check
+    # on it was what the proxy refused during a real review, which could never have
+    # shown anything, since every one of these destinations *is*
+    # `api.anthropic.com` and the proxy allows that host. Opening the TLS is what
+    # made them visible. Without these variables one `claude -p` sent
+    # `GET /api/claude_code/organizations/metrics_enabled` and two
+    # `POST /api/event_logging/v2/batch`, the second carrying **268 KB** of events.
+    # With them, both are gone and three paths remain: `GET
+    # /api/claude_code/settings`, `GET /api/claude_code/policy_limits` and
+    # `POST /v1/messages?beta=true`. A 268 KB body the hook cannot read is an
+    # egress channel whatever it is called, and it was open under a proxy whose
+    # whole purpose was to close egress.
     printf '%s\0' --setenv CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1
     printf '%s\0' --setenv DISABLE_TELEMETRY 1
     printf '%s\0' --setenv DISABLE_AUTOUPDATER 1

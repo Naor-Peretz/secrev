@@ -5011,3 +5011,178 @@ over the `PATH` string would assert a spelling. What would make that wrong is
 binding a directory again for some future layout — which the refusal, now
 reachable, is what covers.
 
+## Ruling 1 of 2026-12-31: the API channel
+
+### What the measurement found that nobody asked it
+
+The point of the probe was to answer two questions — does this build honour
+`NODE_EXTRA_CA_CERTS`, and what does its request look like. It answered both, and
+then answered a third nobody had posed.
+
+**`NODE_EXTRA_CA_CERTS` is honoured**, which was not safe to assume. The launcher
+is an ELF binary with node compiled into it rather than a script, so the variable
+could have been inert; it appears 52 times in the binary and a string in a binary
+is not a behaviour. The handshake completed and the request was readable, so the
+ruling's `SSL_CERT_FILE` fallback was never needed. **ALPN downgrades**: the client
+offers `h2` and `http/1.1`, the proxy offers only the second, and the client
+accepts. **No early bytes and no reuse**: five requests over five CONNECTs, every
+one with nothing after the head.
+
+And the third: **without the non-essential-traffic variables, one `claude -p` sends
+`GET /api/claude_code/organizations/metrics_enabled` and two
+`POST /api/event_logging/v2/batch`, the second carrying 268 KB.** Those variables
+were already set from an earlier round — the list was right, and the claim beside
+it was not. It said the check on the list was "what the proxy refused during a real
+review", which could never have shown anything: every one of those destinations
+*is* `api.anthropic.com`, which the proxy allows. Only opening the TLS made them
+visible. A 268 KB body the hook cannot read is an egress channel whatever it is
+called, and it was open under a proxy whose whole purpose was to close egress.
+
+### The defect the harness could not see
+
+Fourteen rows of the verification table reported every outcome correct — three
+routes forwarded, eleven refused, each with a reason naming what disqualified it
+and no request content in the log. Then the real client, through the same proxy,
+got `400 The request body is not valid JSON: expected ',' or '}' at line 1 column
+14975`.
+
+`_rewrite` returned the request head **plus the body bytes that arrived with it**,
+because `_read_inner_head` stops at the blank line while `recv` hands back whatever
+came in the same segment. The caller then appended the full body again. The first
+bytes went twice, and column 14975 is where.
+
+The harness missed it because its stub upstream read only as far as the blank line,
+so it saw a well-formed head and called the request forwarded. That is the same
+shape as round 6's `/etc`-write probe and the `ca-roots` probe before it: **a probe
+that cannot see the thing it is asked about reports success either way** — three
+times now, in three different mechanisms. The stub reads the body and compares it
+byte for byte, and the error turning into the cap message is what says the body
+round-trips: the API parsed it and answered on its merits.
+
+### Two things left unmeasured, and why neither got a test
+
+**A review that completes.** The reviewer's key is over its cap until 2027-01-01
+00:00 UTC. What the live run shows is that a real client's requests are forwarded
+intact and parsed — the 400 that comes back is the cap, not the shape. One
+`git commit` after the reset settles it, and that is written down rather than
+approximated with a passing assertion.
+
+**The `command -v openssl` branch.** Hiding a binary from `command -v` needs a PATH
+without `/usr/bin`, which takes `git`, `tar` and `python3` with it. What is
+measured is the branch beside it — a stub `openssl` that exits 1 — and
+`_requires_openssl` makes a Linux machine without `openssl` a failure of the guard
+suite rather than a quiet pass, which covers that branch's premise from the other
+side. A test built by crippling PATH would have asserted the fixture, not the hook.
+
+### The mutation that found an assertion looking at the wrong thing
+
+Emptying `REFUSED_BODY_KEYS` — the set that names `mcp_servers` and `container` —
+added **zero** failures, and the request was still refused. Both keys are refused
+twice over: by name, and by not being in the measured top-level set. The second
+alone is enough *today*, so the end-to-end assertion saw a 403 either way and its
+expectation was the bare word `mcp_servers`, which "body has unmeasured top-level
+keys: mcp_servers" also contains.
+
+Two changes, because the two halves are different defects. The expectation is now
+the **reason** — `body carries mcp_servers` — so a refusal by the other rule reads
+differently. And the property the ruling actually asks for, "refused always, even if
+they appeared", got its own assertion: the keys are added to the allowed set and the
+refusal has to hold. That is the future client release the ruling is about,
+simulated at the one seam where it can be — a mutation cannot express "and also
+measure them next year".
+
+### A mutation that measured something else, and how it announced itself
+
+The mutation removing `--leaf-cert` from the hook deleted the flags line
+**including its trailing backslash**. That leaves a blank line inside the
+continuation: the `\` on the line above joins with the empty line, the command
+ends at `--allow`, and `--log`/`--ready` never reach the proxy. So it measured
+"the proxy starts with no ready file", not "the proxy starts with no leaf", and
+its verdict either way would have been about a different change.
+
+What gave it away was the clock. Every other mutation took about 3½ minutes;
+this one passed fourteen and was still going, because each confined review was
+waiting out the ready-file timeout. A mutation suite's **runtime** turns out to
+be evidence about the mutation, and nothing in the harness was watching it.
+
+The corrected form keeps the backslash. The run was stopped rather than finished:
+its last mutation, "a CA that will not build is tolerated", had already been
+measured CAUGHT in the earlier CA suite, so waiting out a malformed case to reach
+a duplicate measurement would have bought nothing.
+
+### The mutation the tests could not have suggested
+
+Deleting `--leaf-cert` from the hook's proxy invocation leaves every allowlist
+assertion green. They all call `serve` directly with a context they build
+themselves, so the hook's own flags are invisible to them — and the CA assertion
+beside them still passes, since the certificate is still built and still bound.
+The proxy would splice, and every request would reach the API unchecked.
+
+It came from deriving the mutation list from the *fix* rather than from the
+tests, which is the rule this branch keeps being saved by. A list written by
+reading the assertions would have had one mutation per assertion and this gap
+sits precisely between two of them.
+
+The new assertion is keyed on the `serve` command's own continued lines rather
+than on the file's text: `"--leaf-cert" in text` would also match the paragraph
+above the invocation and the proxy's own docstring, which is the substring
+weakness this repository has been bitten by twice.
+
+### The comment that described half a rule, and named which half
+
+`_parse_head` kept the **last** value of a repeated header, and said so:
+
+> a repeated name keeps the last value, which is what matters for refusing: a
+> second `transfer-encoding` or `anthropic-beta` must not be able to hide behind
+> the first.
+
+Reading that sentence beside `_rewrite`, which forwards **every** line of the
+head, is what found it. The direction it covers is the one that was never the
+problem. The other:
+
+    anthropic-beta: invented-2027-01-01
+    anthropic-beta: claude-code-20250219
+
+checks the allowed value and forwards both lines. Two `Content-Length` headers
+are the same shape and worse — the pair is a request-smuggling condition at the
+upstream whichever one this process believed, so there is no "right" value to
+keep.
+
+A repeated name is refused by name now, which is the polarity the rest of the
+allowlist already uses: a request shape nobody measured is refused, and the
+measured client sends each header once.
+
+**No mutation could have found this.** Every mutation in the suite removes a
+rule and asks whether something goes red; this was a rule that was present and
+covered the wrong half. What found it was reading the comment against the code it
+described — which is the same instrument that found the telemetry claim and the
+`_rewrite` duplication in this branch, three times now. Both orderings are
+asserted, because the reverse was already refused and says nothing about the one
+that worked.
+
+### A status that misdescribed its own refusal
+
+Adding the body-ceiling row to the table — a ruling requirement with no assertion
+until then — showed `want < 0 or want > MAX_BODY` answering **`413 body too
+large`** to both. "Too large" is false of `-1`, so the refusal was right and its
+status was H-9 inside the answer.
+
+They are now two branches rather than one comparison, because they are two
+defects that happen to meet there: a negative `want` makes the read loop finish
+instantly with no body at all, which is not a size problem. And the test carries
+a status per case instead of a flat `403` — **a test accepting any 4xx would have
+let this through**, which is the shape of the whole finding.
+
+Both rows are checked on the *declared* length, before a byte of the body is
+read. That is what makes them cheap enough to keep: a test that actually pushed
+8 MiB through the suite would be slow enough that someone eventually deletes it.
+
+### A name collision Python reports at the wrong end
+
+The new helper was called `_ask_proxy`, and so is an older one that asks the
+splicing path about a CONNECT target. The second definition silently replaced the
+first and the *older* test failed, with `TypeError: _ask_proxy() takes 3 positional
+arguments but 4 were given` — a message about the call site, in a test that had not
+changed. Renamed to `_request_through`, with the reason in its docstring, because
+the next person to add a helper to a 9,000-line file will hit the same thing.
+
