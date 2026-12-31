@@ -763,9 +763,11 @@ Agents: `plan-reviewer`, `python-reviewer`, `pr-reviewer`, `gate-resolver`,
 `documentation-architect`, `web-research-specialist`. **`pr-reviewer` is the only one a hook
 blocks on**: `.claude/hooks/pr_review.sh` runs it over an export of the staged tree on every local
 commit. **It is confined by `bwrap`** (owner decision, 2026-12-29, six conditions), and the
-confinement is measured rather than described — the table is in `pr_review.sh`. `/home`, `/tmp`,
-`/run`, `/var/lib` and `/var/snap` are tmpfs, `/` is bound read-only, the work directory is the one
-writable path, the environment is an allowlist of thirteen names (the measured fourteenth is `PWD`,
+confinement is measured rather than described — the table is in `pr_review.sh`. **Nothing is present
+unless the mount block names it** (see the allowlist paragraph below; this sentence described the
+denylist that preceded it for one round, naming five tmpfs directories and a read-only root, which
+the paragraph eighteen lines down contradicted). `/home` and `/tmp` are tmpfs,
+the environment is an allowlist of thirteen names (the measured fourteenth is `PWD`,
 which the shell sets — "the allowlist exactly" was the row's wording and was never quite true), and
 the key is a separate one with its own spend cap
 passed through `bwrap --args` on a file descriptor rather than on a command line that
@@ -784,7 +786,8 @@ never touch, and this file said for one commit after the ruling that they were r
 **The mounts are an allowlist** (owner ruling 2, 2026-12-30, done 2026-12-31). `--ro-bind / /` plus
 five masked directories was a denylist, with `/srv`, `/opt` and `/mnt` measured present inside and
 a pathname socket under any of them reachable. Now only `/usr`, the four top-level links into it,
-the CA bundle, `/dev`, `/proc`, tmpfs over `/home` and `/tmp`, claude's two directories, `$PRIV`
+the CA bundle, `/dev`, `/proc`, tmpfs over `/home` and `/tmp`, claude's launcher and its target
+**as files**, this review's `ca.crt`, `$PRIV`
 read-only and `$WORK` writable; everything else answers **ENOENT**, which is the control the item
 asked for — present-and-read-only answers EROFS, so absent and unwritable are told apart by the
 kernel rather than by a claim. **Seven rounds each corrected which path to hide and none corrected
@@ -819,7 +822,7 @@ described wrongly for four commits**, as "a reviewer putting the diff in a messa
 route at all since the message lands in the owner's own account, and naming it that way is what
 deferred it to M8. Each session now builds a CA that lives for one review, in a directory of its own
 because `$PRIV` is bound in whole and the private key must not be; only `ca.crt` crosses, as a file.
-**Every value in the allowlist was measured, not read off the API documentation** — one `claude -p`
+**Most of the allowlist was measured, not read off the API documentation** — one `claude -p`
 through a throwaway leaf, recording the request's shape and never its content — which is also what
 found that the client sends 268 KB of event batches unless the non-essential-traffic variables are
 set, under a proxy whose purpose was to close egress. The live run then found a defect the
@@ -831,9 +834,29 @@ comment against its code is also what found a **duplicated header** walking past
 keeping the last value stops a second `anthropic-beta` hiding behind the first and does nothing
 about the first hiding behind the second, since every line of the head is forwarded — a repeated
 name is refused by name now, and no mutation could have found it, because every mutation removes a
-rule and this was a rule covering the wrong half. What stays unmeasured is a review that
-*completes*: the key is capped until 2027-01-01, so what is shown is a request forwarded intact and
-parsed. The before-and-after comparison below is by name, not content.
+rule and this was a rule covering the wrong half.
+
+**The owed review then found that fix had answered the instance and not the class**, which is the
+fifth time in this project a fix has been applied to the case that was demonstrated — and the first
+where the same commit's own message claimed the class. `json.loads` keeps the last value of a
+repeated JSON key while the original bytes are forwarded, so `"tools"` twice read as an empty tool
+list and went upstream carrying `web_fetch`; **no test composed through the request helper could
+have found it**, since that helper serialises a dict and a dict cannot hold one key twice. The same
+mistake was in the head, where splitting on `\r\n` alone left a bare `\n` inside a value for the
+upstream to read as a line ending, and in the body, where only `message["content"]` was walked. All
+three are answered by one rule each rather than a branch per spelling: duplicate keys refused at
+every depth, no control byte in any line of the head, an allowlist of a message's own keys. **And
+`x-api-key` was never compared**, so a request under another account's key — whose conversation the
+sender can read back — was forwarded, while four places argued the channel was safe *because* the
+message lands in the owner's account. It is pinned now, on stdin through a pipe rather than argv or
+a heredoc's temporary file. **A review that completes is measured now** — the cap was raised on
+2026-12-31 and three rounds ran through this proxy with no refusal in its log, which is the row that
+had been unmeasurable while the cap was in force, and this sentence said "stays unmeasured" for one
+round after it stopped being true. What is still unmeasured is the reviewer's own longer probes:
+round 1's permission layer refused a full run through `serve()` over TLS, so a CONFIRMED there meant
+the proxy's checks accept the request and not that the API would — by round 3 it was running the
+real `serve()` and that is how the `input_schema` hole was found. The before-and-after
+comparison below is by name, not content.
 
 **Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
 start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`

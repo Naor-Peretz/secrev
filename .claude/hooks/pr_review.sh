@@ -964,16 +964,22 @@ esac
 # RSA rather than an EC key: `openssl req -newkey ec` needs `-pkeyopt`, and one
 # flag that an older `openssl` spells differently is a review that does not run.
 # A day of validity, because the files outlive the review by nothing.
+#
+# `-nodes` rather than `-noenc` (round 1 of the owed review, F9): the sentence
+# above states the rule and the next line broke it. `-noenc` arrived in OpenSSL
+# 3.0, so on a 1.1.1 host *every* review would have been a no-verdict — the
+# machine here runs 3.5.5, which is why nothing showed it. 3.x still accepts
+# `-nodes`, measured on 3.5.5, so the older spelling is the one that works on both.
 umask 077
 if ! command -v openssl >/dev/null 2>&1; then
     no_verdict "openssl is not installed, so the proxy cannot open the TLS it has to check (H-1)."
 fi
-if ! openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
+if ! openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
         -keyout "$CA/ca.key" -out "$CA/ca.crt" \
         -subj "/CN=secrev pr-reviewer transient CA" \
         -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
         -addext "keyUsage=critical,keyCertSign" >"$PRIV/openssl.err" 2>&1 \
-   || ! openssl req -newkey rsa:2048 -noenc \
+   || ! openssl req -newkey rsa:2048 -nodes \
         -keyout "$CA/leaf.key" -out "$CA/leaf.csr" \
         -subj "/CN=api.anthropic.com" >>"$PRIV/openssl.err" 2>&1 \
    || ! printf '%s\n%s\n%s\n' \
@@ -998,9 +1004,19 @@ PROXY_LOG="$STATE/proxy-refusals.log"
 # would answer about the wrong namespace.
 PROXY_PORT=8118
 
-"$SYSPY" -I "$PROXY_PY" serve \
+# The key goes in on **stdin, through a pipe** (F2). The proxy has to compare
+# `x-api-key` against the reviewer's own key — a measured header name carrying
+# someone else's key was forwarded, and the whole "it lands in the owner's account"
+# argument rested on that not happening. A pipe rather than `--key-fd 3` with a
+# heredoc, because dash writes a heredoc to a temporary file: that would put the
+# key on disk to stop it going over the network. argv is out for the reason
+# `--setenv` was (F12): `/proc/<pid>/cmdline` is world-readable.
+#
+# `$!` after a background pipeline is the last command's pid, which is the proxy —
+# so the trap below still kills the right process.
+printf '%s' "$REVIEWER_KEY" | "$SYSPY" -I "$PROXY_PY" serve \
     --socket "$PROXY_SOCK" --allow api.anthropic.com:443 \
-    --leaf-cert "$CA/leaf.crt" --leaf-key "$CA/leaf.key" \
+    --leaf-cert "$CA/leaf.crt" --leaf-key "$CA/leaf.key" --key-fd 0 \
     --log "$PROXY_LOG" --ready "$PROXY_READY" >"$PRIV/proxy.err" 2>&1 &
 PROXY_PID=$!
 trap 'kill "$PROXY_PID" 2>/dev/null; rm -rf "$WORK" "$PRIV" "$CA" "$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"' EXIT
@@ -1135,18 +1151,69 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 #   an unmeasured top-level key               403, naming the key
 #   a body that is not JSON                   403, "not JSON this proxy can read"
 #   a client offering `h2` in ALPN            negotiated `http/1.1`
-#   the refusal log after all of it           reasons only, no request content
+#   the refusal log after all of it           reasons, key names, type names,
+#                                             beta values, host and query — each
+#                                             sanitised and capped; never a body
 #   the CA private key inside the sandbox     ENOENT; only `ca.crt` is bound
 #   `openssl` made to fail                    no verdict, never a blind proxy
+#
+# **Added by round 1 of the owed review**, where each of these was forwarded:
+#
+#   a server tool behind a second `tools` key 403, "repeats the key 'tools'"  (F1)
+#   a url source behind a second `source` key 403, naming the nested key      (F1)
+#   a server tool under a message's own key   403, naming the key             (F4)
+#   a beta behind a bare line feed            403, "control byte"             (F3)
+#   `Transfer-Encoding` behind a bare LF      403, "control byte"             (F3)
+#   a header smuggled into the request line   403, "control byte"             (F3)
+#   `Accept\t:` — whitespace before the colon 403, "is not a token"           (F3)
+#   a header name never measured              403, naming it                  (F2)
+#   a `Host` naming another destination       403, "not the one destination"  (F2)
+#   a request under another account's key     403, and the log holds no key   (F2)
+#   the reviewer's own key                    200, forwarded intact           (F2)
+#   a block `type` that cannot be hashed      403, not a crash                (F8)
+#
+# **Added by rounds 2 and 3**, where each of these was forwarded too:
+#
+#   a server tool in a text block             403, naming the position        (F4)
+#   the same in a `tool_result`               403                             (F4)
+#   the same in a `system` block              403                             (F4)
+#   the same in `output_config`               403                             (F4)
+#   `mcp_servers` in `context_management`     403                             (F4)
+#   `mcp_servers` inside a tool               403                             (F4)
+#   any of those under an `input_schema`      403; the exemption is a position(F4)
+#   an ordinary tool schema naming `source`   200, so a review can still run  (F8)
+#   a newline in a JSON key                   one log line, not two           (F12)
+#   a 200 KB key name                         the line is capped              (F12)
+#   a lone surrogate in a key                 refused *and* recorded          (F12)
+#
+# **Added by round 4**, where the first three were forwarded and the last two were
+# refused when they should not have been:
+#
+#   an object as a tool `type`                "a dict" in the log, not it     (F14)
+#   a short object as a tool `type`           the same, so the bound is shape (F14)
+#   a non-ASCII `x-api-key`                   403 naming the key, not a crash  (F8)
+#   a tool called with a `tools` argument     200, so a review can still run   (F8)
+#   a capability under a text block's input   403; the exemption is a position (F8)
 #
 # **And the real client again**, through the full proxy with the allowlist live: no
 # refusals logged, and the API answered on the request's merits. That last part is
 # the measurement that matters, because the first attempt answered `400 The request
 # body is not valid JSON` — the proxy was duplicating the body's first bytes, and
 # the harness could not see it, since its stub upstream read only as far as the
-# blank line. **The row that remains unmeasured is a review that completes**: the
-# reviewer's key is over its cap until 2027-01-01 00:00 UTC, so what is shown is
-# that the request is forwarded intact and parsed, not that a verdict comes back.
+# blank line. **A review that completes is now measured too**: the owner raised the
+# key's cap on 2026-12-31 and the eight commits owed a review got one through this
+# proxy — ten findings in the grammar, and not a single refusal in the log, which is
+# the row that matters most. An allowlist nothing real passes through is a closed
+# door described as a gate.
+#
+# What that review found is why the rows above grew: a duplicate JSON key, a bare
+# line feed in the head, an unchecked key inside a message and an unpinned
+# `x-api-key` were each forwarded. Round 1's reviewer could *not* run a full
+# `serve()` over TLS — its permission layer refused — so a CONFIRMED there meant the
+# proxy's checks accept a request and not that the API would. **From round 3 it was
+# running the real `serve()`**, which is how the `input_schema` hole and the log's
+# own writability were found; what a CONFIRMED still does not say is how the API
+# would treat the body, because nothing here sends one to it.
 #
 # **And the real client, not a probe**: `claude -p` under these exact flags,
 # network unshared, answered `pong`. The control is the same call with the proxy

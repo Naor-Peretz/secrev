@@ -2522,8 +2522,12 @@ stronger fact's words is the thing this project keeps finding in other people's 
         paragraph; what would make it wrong is a reader wanting the CA's measurements separable from
         the allowlist's, and those are separable here and in the log instead of in the history.
 
-        **Everything in the allowlist was read out of a measured run, and that is the part worth
-        keeping.** One `claude -p` through a proxy holding a throwaway leaf, with the request's
+        **Most of the allowlist was read out of a measured run, and that is the part worth
+        keeping.** ("Everything" was the wording for four rounds, and item 50's F7 is the reviewer
+        finding it contradicted by item 50 itself: the block types, source types, the one tool type
+        and a message's keys were *chosen*, because the run recorded `text` blocks, no `source` at
+        all and top-level keys only. Each is marked where it is declared.)
+        One `claude -p` through a proxy holding a throwaway leaf, with the request's
         *shape* recorded and its content never — method and path, header names, top-level keys, each
         tool's `type`, each block's `type` and `source.type`. The API documentation would have given
         the set of things the API *accepts*, which is the opposite of what an allowlist wants. Three
@@ -2552,11 +2556,15 @@ stronger fact's words is the thing this project keeps finding in other people's 
         a third place. The stub now reads the body and compares it byte for byte, and that comparison
         is what the fix is asserted by.
 
-        **What is not measured, stated rather than implied**: a review that *completes*. The
-        reviewer's key is over its cap until 2027-01-01 00:00 UTC, so what the live run shows is that
-        a real client's requests are forwarded intact and parsed by the API — the error that comes
-        back is the cap, on the request's merits. The command that would settle it is one
-        `git commit` after the reset.
+        **What was not measured when this item was written, and is now**: a review that *completes*.
+        The reviewer's key was over its cap until 2027-01-01 00:00 UTC, so the live run showed only
+        that a real client's requests are forwarded intact and parsed by the API — the error coming
+        back was the cap, on the request's merits — and the command named here as the one that would
+        settle it was "one `git commit` after the reset". **The owner raised the cap on 2026-12-31
+        and that commit happened**: two full reviews ran through this proxy with no refusal in its
+        log, which is item 50. This paragraph is left standing rather than deleted, because what it
+        recorded was true when written and the round that closed it is a record in its own right —
+        but round 2 of the owed review found it being read as current, so it says so here.
 
         **The `command -v openssl` branch is also unreached**, and recorded rather than given a test
         that would pass for the wrong reason: hiding a binary from `command -v` needs a PATH without
@@ -2638,3 +2646,281 @@ stronger fact's words is the thing this project keeps finding in other people's 
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Rulings 2 and 3 of 2026-12-31" and
         "Ruling 1 of 2026-12-31: the API channel".
+
+50. - [x] **The owed review ran, and six of its ten findings were blocking.** The eight commits made
+        while the reviewer's key was capped were reviewed in one run on 2026-12-31, once the owner
+        raised the cap — which is what this ledger said would happen, so the obligation is discharged
+        rather than waived. Every finding held up on inspection; none was answered by recording it
+        as open, and the one CONFIRMED security class among them (F1 to F4) is fixed in code.
+
+        **F1, F3 and F4 are three spellings of one mistake, and the first is the one to read.** The
+        commit under review had just taught `_parse_head` to refuse a duplicated *header*, and its
+        message claimed the class. `_body_refusal` called `json.loads`, which keeps the last value of
+        a repeated key while `_rewrite` forwards the original bytes — so
+        `{"tools": [{"type": "web_fetch_20250910"}], "tools": []}` read here as an empty tool list
+        and went upstream carrying the server tool. Two places in that file parse attacker-controlled
+        text and forward the original, and the fix had been applied to one. **No test written through
+        `_messages_request` could have found it**: that helper serialises a Python object, and a dict
+        cannot hold one key twice — which is why a table of fifteen refusal cases written the same
+        week did not cover it. `object_pairs_hook` refuses at every depth now, and a mutation checks
+        that "every depth" is not "the top level".
+
+        F3 is the same shape in the head: both `_parse_head` and `_rewrite` split on `\r\n` alone, so
+        a bare `\n` stayed inside a value and was forwarded, where a parser may read it as a line
+        ending — past the beta allowlist, past the `Transfer-Encoding` refusal, and in the request
+        line past the route check. Answered with **one rule about the bytes** rather than a branch per
+        construct: no control byte in any line of the head, and every header name an RFC 9110 token.
+        That is the polarity the `${ cmd; }` rule reached after six rounds of the other one, applied
+        first this time. F4 is the same shape in the body: only `message["content"]` was examined, so
+        a server tool under any other key of a message passed. An allowlist of a message's keys, not
+        a second walk — a walk is a denylist of the shapes somebody thought of.
+
+        **F2 is the one that cost a claim.** The docstring said headers were "checked against an
+        allowlist" while three things were checked, so every other header passed — the sentence
+        describing the gap was the sentence claiming it closed. And `x-api-key` is a measured header
+        name, so a request under *another account's* key was forwarded: the argument that a reviewer
+        putting the diff in a message is harmless rests on the message landing in the owner's account,
+        it is made in four places, and it was enforced in none. The key is **compared** rather than
+        required, since the reviewer already holds the owner's key — the exfiltration shape is a
+        different key, not a missing one. It reaches the proxy on **stdin through a pipe**: `--key-fd 3`
+        with a heredoc would put the key in a temporary file under dash, which is writing a credential
+        to disk in order to stop it leaving over the network, and argv was already out for F12's
+        reason. `Host` is pinned in the same change.
+
+        **F6 was blocking its own evidence.** `_UNBOUND_HOME` was a module-level `mkdtemp` into
+        `/var/tmp`, and ruling 2's allowlist is what takes `/var/tmp` away — so inside the sandbox
+        this branch builds, the suite died at import and **not one assertion ran**, while
+        `pr-reviewer.md` told the reviewer to run that exact command. So the reviewer could not check
+        the mutation results recorded under item 49, and said so. Built on first use now, with
+        `Unavailable` rather than an error where the directory is missing, because on a Linux host it
+        always exists and its absence means we are inside the sandbox — a different state from the
+        assertion failing. The new assertion measures the **import** inside `bwrap` rather than
+        reading the source for a fixed path: a text test would assert a spelling and the next fixture
+        to reach for one would walk past it.
+
+        **F5 is the quietest and the reason this item is not just a bug list.** `pr-reviewer.md`
+        still said exfiltration through the API was "open by construction … recorded, not a finding to
+        re-report" — made false by the commit under review, and it would have told the next reviewer
+        to skip exactly F1 to F4. Its sandbox paragraph was stale the same way, still describing
+        `--ro-bind / /` with five masked directories nine lines above the allowlist paragraph that
+        replaced it. A reviewer's prompt is the one document whose staleness removes checks from every
+        later review while every run still reports success. See item 51.
+
+        **The four notes, each a false claim or a one-line defect.** F7: the allowlist's header
+        comment said "every value here was read out of a measured run" and the measurement recorded
+        `text` blocks only, no `source` at all, and twelve tools with no `type` — so six block types,
+        both source types and `custom` were *chosen*. Each set now says which it is, because a measured
+        value is evidence and a chosen one is a judgment a later run may refute. F8: `x in frozenset`
+        raises on an unhashable `x`, so `{"type": []}` crashed the checker rather than being refused
+        by it — no 403 and no log line, while the docstring said every failure is a refusal; answered
+        with `isinstance` before membership *and* a catch-all that turns any checker exception into a
+        logged refusal, since the first answers the shapes that were measured and only the second
+        generalises. F8 also had a false refusal in it: `_url_sources` walked a tool's `input_schema`,
+        where `type` names a data type and a property may legitimately be called `source`, so an
+        ordinary tool declaration would have blocked a review. F9: the comment above the `openssl`
+        call says it avoids flags an older release spells differently, and the next line used
+        `-noenc`, which arrived in 3.0 — on a 1.1.1 host every review would have been a no-verdict,
+        and this machine runs 3.5.5, which is why nothing showed it; `-nodes` works on both, measured
+        here. F10: `CLAUDE.md` still listed "claude's two directories" as a mount, which ruling 2
+        replaced with two file binds.
+
+        **What the review could not do.** The reviewer reported that the permission layer refused its
+        longer scripts, including a full run through `serve()` over TLS — so CONFIRMED means "the
+        proxy's own checks accept this request" and how the API would treat each one is unmeasured.
+        That distinction is drawn in its own words and is the right one; it is also the second round
+        running in which the reviewer could execute less than the prompt promises. Item 33's container
+        is what fixes it.
+
+        **The mutation run found three defects of its own, all in this work.** Eleven of twelve
+        caught, each adding exactly one failure and the right one; the twelfth took three attempts.
+        The first **measured something else**, for the second time in this branch — it added a
+        raising line inside `_unbound_home()` instead of restoring the module-level build, so it
+        broke the eight tests that call the function and never reproduced F6. The second restored
+        the build correctly and *still* reported MISSED with zero added failures, because the
+        assertion covered `/var/tmp` with a tmpfs, which leaves the path **present and empty**, and
+        `mkdtemp` succeeds there — so the import worked with the defect in place. The assertion's own
+        comment stated that weakness and then claimed the test checked the thing that broke; both
+        halves were written at once, and the false one reads like a measurement. Covering `/var`
+        makes the path answer ENOENT, which is what ruling 2's allowlist produces: the
+        EROFS-versus-ENOENT distinction that ruling turned on, arriving one layer down inside a test
+        written to check that ruling's effect.
+
+        The control is what found the second, and it is worth more than the mutation it was there to
+        calibrate: **the new import assertion failed in the control copy**, because it was asserting a
+        property of the checkout's *location* rather than of the module. The sandbox it builds
+        tmpfs-es `/tmp`, the runner copies the repository into `/tmp`, and a file under a tmpfs-ed
+        path is invisible inside — so the import it measures could not be reached from anywhere but
+        `/home`. Measured both ways, then fixed by binding the file to a fixed path inside the tmpfs,
+        after which both locations answer identically. A test of "does this module import" that
+        answers "is this checkout under /tmp" is the substring weakness in a new costume, and it was
+        written in the same commit that fixed F6 by arguing a text test would assert a spelling.
+
+        **Round 2 found F4 half fixed, and the missing half is the one its own comment argued for.**
+        Round 1 allowlisted a *message's* keys with a comment saying the answer is "an allowlist of
+        the keys … not a second walk looking for tools: a walk is a denylist of the shapes somebody
+        thought of", and then left every other object unchecked. The reviewer forwarded a `web_fetch`
+        through the real `serve()` inside a text block, a `tool_result`, a `system` block and
+        `output_config`, and `mcp_servers` inside a tool and inside `context_management`. The
+        demonstrated location fixed in the commit whose comment said not to — the fifth time in this
+        project and the first where the comment and the gap were written together. The answer is
+        **positional**: the three keys whose meaning is "the server acts on your behalf" are refused
+        anywhere but the top level, at any depth, which is one rule over a location rather than a
+        list of locations. It is deliberately *not* the per-block key allowlist the reviewer asked
+        for — the measurement recorded top-level keys only, so that list would be invented, and an
+        invented one risks refusing an ordinary review. Marked as such where the guess lives, which
+        is F7's lesson applied in the round that learned it.
+
+        **The two commits became one, and that is this item's own finding.** Ruling 4 asks for a
+        commit per item, so the work was staged as two file-disjoint commits — code, then records.
+        The reviewer reviews the **staged tree**, where the code cites records that land in the next
+        commit: "item 50", "round 1 of the owed review", `CLAUDE.md`'s corrected mount list, and a
+        prompt that no longer says the API channel is open. Four dangling citations, and F5 and F11
+        are the reviewer finding all four. `tests/test_ledger_references.py` exists to catch that and
+        passed throughout, because it runs against the **working tree** rather than against what is
+        being committed — a test of cross-references that cannot see the commit boundary answers a
+        question nobody asked. A finer split is possible only if the code carries no citation to the
+        records, and in this project the comments are mostly citation. Ruling 4's own escape clause
+        covers it, used rather than merely noted for the first time.
+
+        **Round 3 found two more CONFIRMED security findings, and both were in round 2's fixes.**
+
+        F4, third pass: the positional rule refused all six locations and still had a hole, because
+        the `input_schema` exemption was granted **by name at any depth** and the sender picks key
+        names — `output_config.input_schema`, a text block's `input_schema`, and a URL source under
+        one, each forwarded through the real `serve()` and measured. The exemption exists for a real
+        reason (a schema is where `type` names a data type and a property may be called `source`, so
+        walking one refused an ordinary tool declaration — F8) and it belonged to a **position**, not
+        a name: a direct key of a member of the top-level `tools` list, which is the only place the
+        API reads one. Removed there, once, before either walk, and the walks now skip nothing at
+        all — an exemption cannot be redirected to a key the sender named if there is none to
+        redirect. The docstring said "at any depth" while that was false, the fourth claim in this
+        branch corrected by the thing it described.
+
+        **F12 is the one I would not have found.** Every refusal reason names what disqualified a
+        request — a JSON key, a block type, a header name — all of them the sender's text, written in
+        raw and unbounded. A newline in a key **forged a second entry** in the owner's own record of
+        what a review tried to reach; one request appended about 3 MB; and a lone surrogate raised
+        `UnicodeEncodeError` inside `_record`, so the request was dropped with **no 403 and no line at
+        all** — the log going quiet about exactly the request most worth recording. Two claims went
+        with it: the hook's table said "reasons only, no request content" and the proxy's comment said
+        "The reason and never the body". `_requested` had sanitised the request line since ruling 1,
+        with a docstring giving these very reasons; the body reasons were written later and skipped
+        it. The sanitising moved **into `_record`**, the one place every line passes, because a
+        per-caller fix is a list of the call sites someone remembered. The character filter is what
+        answers the surrogate, with `errors="replace"` as the write's floor beneath it — see the
+        paragraph below, which measured it, and which contradicted this sentence until round 4's F15
+        pointed at the pair.
+
+        What the log may carry is now stated rather than assumed: **reasons, key names, type names,
+        beta values, the host and the query — each sanitised and capped, and never the request's
+        content**. That wording took two passes. "Never the body" was F12's; "never a value" replaced
+        it and was **also false** (F14), because ruling 1 names "the tool's `type`, the block type or
+        `source.type`" as what a rejection records — those are values, logged by instruction, and a
+        refusal that will not say which type it refused is H-9 inside the one file the owner's check
+        list says to read. What made the two indistinguishable is that a `type` was interpolated with
+        `{…!r}` and the sender picks the value: `server tool type {'code': 'SENTINEL …'}` reached the
+        log as a whole object, so up to the line cap of body text arrived in a file three places
+        described as free of it. `_as_token` keeps a `type` that looks like a type name and reports
+        anything else as its Python type — a bound on the **shape** rather than a list of bad values.
+
+        The refusal table's own assertion had said `"input_schema" not in log` and the F4 fix
+        made it fail, since a refusal has to say *where* it refused and a location is built from the
+        sender's key names — the log had been naming unmeasured top-level keys all along and the
+        assertion simply had not collided with one.
+
+        **A third defect was in a comment of this very commit, and measuring is what found it.** It
+        said `errors="replace"` was needed because "a lone surrogate is `isprintable()` and still
+        unencodable". A surrogate is category Cs, so `isprintable()` is already False and the
+        **character filter** is what answers that case; the argument is unreachable while the filter
+        runs first, and its mutation adds zero failures — measured, and recorded as expected rather
+        than chased. It stays because the filter is the part a later pass might narrow. That is the
+        "true for the old reason" category of this repository's own sweep rule, found inside a comment
+        written in the same commit as the code it describes.
+
+        **Round 4 found four more, all in round 3's fixes or in the records beside them.** F14: the
+        key pinning's companion claim — see the log-contents paragraph above, which took three
+        wordings. F8, which is the sharper one and is mine alone: `hmac.compare_digest` refuses two
+        `str` unless both are ASCII-only and the sender picks `x-api-key`, so a non-ASCII one raised
+        `TypeError` with **no 403 and no log line**, under a docstring saying every failure is a
+        refusal — the pinning F2 asked for, introduced with its own hole, and the silence is about a
+        request trying to use another account's key. Fixed twice over, because two things were wrong:
+        the comparison is total now (bytes, not text) and the call sits under the catch-all, which is
+        the floor under every header rule including ones not yet written.
+
+        F8's other half is an **over-refusal that would have broken ordinary reviews**: a `tool_use`
+        block's `input` holds the arguments the model produced for a caller-declared tool, so a tool
+        with a parameter named `tools` or `container` put one of this proxy's capability names inside
+        an ordinary request. It is the second model-facing payload, removed at its position before
+        the walk exactly as `input_schema` is, and measured both ways — the same key name under
+        `output_config/input` is still refused, because the F4 mistake was available here and taking
+        it again would have been the fourth time.
+
+        F7 and F15 are four sentences each contradicted by something on the same page: "Everything in
+        the allowlist was read out of a measured run" against item 50's own list of what was chosen; a
+        comment saying a message's keys "*were* measured" against the declaration that says they were
+        not; round 3's false surrogate sentence standing **beside** the measurement correcting it, in
+        both this file and the log; and `pr_review.sh` still calling the TLS run open after round 3
+        had done it.
+
+        **What would make this item wrong.** Every fix above refuses a shape, and three of them refuse
+        a shape an ordinary client could start sending: a new header name, a message key, a block
+        type. The failure to watch for is not a review that stops with a named refusal — that is the
+        design — but one of these sets growing because a review went quiet, rather than because the
+        shape was measured again.
+
+        **Item 52 carries what this one could not close.** The per-block and per-tool key
+        allowlists need a multi-turn measurement this round did not have, and the proxy's own comment
+        cites it where the guess lives. Also: `tests/test_ledger_references.py` should answer about
+        the staged tree, not the working tree.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "The owed review, round 1 (2026-12-31)",
+        "Round 2: the class claim was still a claim, and the split made three findings",
+        "Round 3: the exemption was a name, and the log was writable by its subject" and
+        "Round 4: the correction was false too, and the silence was mine".
+
+51. - [ ] **An agent definition is not a protected path, and `pr-reviewer.md` is the case that
+        matters.** H-4 protects `skills/security-review/` on the argument that the procedure carries
+        the phase order and the gate, so an unreviewed edit there removes a check from every later
+        review while every run still reports success. F5 is that argument arriving about
+        `.claude/agents/pr-reviewer.md` — a stale paragraph in it told the next reviewer to skip the
+        four findings the same branch had just made reportable. `.claude/` is *reported on* rather
+        than refused, by the H-10 decision of 2026-11-29, which is right for a guard being repaired
+        and is weaker than what a reviewer's own instructions want.
+
+        Three readings, none chosen here because this is a change to a gate's scope and so the
+        owner's by the bound of 2026-12-17: (a) leave it — the reporting layer plus `pr-reviewer`'s
+        own refusal is the control, and the prompt is read by the reviewer every run so staleness
+        surfaces; (b) protect `.claude/agents/` by name, the way `skills/security-review/` was, which
+        restores a dialog on the files a session repairing the reviewer must edit; (c) an assertion
+        rather than a protection — hold that the prompt's claims about the sandbox and the proxy
+        match the hook's, which is the only form that catches *staleness* rather than editing. (c) is
+        what F5 actually was, and it is testable: both documents already state the same facts in
+        prose, so the check is that no claim in one contradicts the other. Owner milestone: M8, with
+        item 33's container, since both are about what the reviewer is permitted to be.
+
+52. - [ ] **Two things round 2 of the owed review named and this milestone did not close.**
+
+        **A multi-turn measurement of the request shape.** The allowlist's block types, source types
+        and tool type were *chosen* rather than measured (F7), and the per-block and per-tool key
+        allowlists F4 asked for cannot be written without one — an invented list refuses an ordinary
+        review, which is worse than the positional rule that shipped instead. What is needed is one
+        review recorded through the proxy with the shape logged at every depth, which is cheap now
+        that the cap is raised: a single `claude -p` that calls a tool, with `_record` extended to
+        log key names per object and never values. The positional rule closes every location that
+        was measured; a *new* capability key, nested, would pass it, and that is the gap this item
+        carries rather than a theoretical one.
+
+        **`tests/test_ledger_references.py` answers about the wrong tree.** It reads the working tree,
+        so a commit whose code cites a ledger item landing in the *next* commit passes it — which is
+        how F5 and F11 happened: four dangling citations the reviewer found and the test could not.
+        The fix is to resolve references against `git show :<path>` when an index exists, falling
+        back to the working tree, so the question becomes "does what is being committed hold
+        together". Owner milestone: M8, with the ledger/log separation it already starts from.
+
+        **The refusal log has no total bound.** `_record` caps each line at 2,000 characters (F12),
+        and nothing caps the file: a review making many refused requests can still grow it without
+        limit. The reviewer filtered this rather than reporting it, on the ground that the change
+        claims only a per-line limit, which is now true — but a log the owner reads after a review is
+        exactly the thing a review should not be able to bury. A rotation or a line count belongs
+        with the container work, since both are about what the reviewer is permitted to consume.
+        Owner milestone: M8, with items 33 and 51.

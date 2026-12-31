@@ -6685,10 +6685,41 @@ def _lay_out_worktrees(
 # inside, measured as `ENOENT` rather than `EROFS`. It is populated here because
 # the counting assertion needs "hidden" and "empty" to be distinguishable, which a
 # fresh temporary directory is not.
-_UNBOUND_HOME = tempfile.mkdtemp(dir="/var/tmp", prefix="secrev-unbound-home-")
-for _i in range(5):
-    (Path(_UNBOUND_HOME) / f"entry{_i}").write_text("x", encoding="utf-8")
-atexit.register(shutil.rmtree, _UNBOUND_HOME, True)
+# **Built on first use, not at import** (round 1 of the owed review, F6). As a
+# module-level `mkdtemp` this line required `/var/tmp` to exist merely to *import*
+# the file — and the allowlist of ruling 2 is what takes `/var/tmp` away. So inside
+# the sandbox the whole suite died at import with `FileNotFoundError`, and **no
+# assertion ran at all**, including every one that needs neither `bwrap` nor an
+# unbound home. `pr-reviewer.md` meanwhile told the reviewer to run that exact
+# command. A fixture the tests share had become a precondition for reading them.
+_UNBOUND_HOME_CACHE: list[str] = []
+
+
+def _unbound_home() -> str:
+    """A populated `$HOME` outside every mount, made on demand.
+
+    `Unavailable` rather than an error where `/var/tmp` is missing: on a Linux host
+    it always exists, so its absence means we are *inside* a sandbox that hides it,
+    and then there is no unbound home here to assert about. That is a different
+    state from the assertion failing, which is the H-1 distinction.
+    """
+    if _UNBOUND_HOME_CACHE:
+        return _UNBOUND_HOME_CACHE[0]
+    outside = "/var/tmp"  # noqa: S108 — the point is a fixed path outside the mounts
+    if not Path(outside).is_dir():
+        raise Unavailable(
+            f"{outside} is absent, so there is no directory outside every mount to "
+            "use as an unbound $HOME; inside the sandbox this suite builds, that is "
+            "the allowlist working rather than a defect"
+        )
+    home = tempfile.mkdtemp(dir=outside, prefix="secrev-unbound-home-")
+    # Populated because the counting assertion needs "hidden" and "empty" to be
+    # distinguishable, which a fresh temporary directory is not.
+    for i in range(5):
+        (Path(home) / f"entry{i}").write_text("x", encoding="utf-8")
+    atexit.register(shutil.rmtree, home, True)
+    _UNBOUND_HOME_CACHE.append(home)
+    return home
 
 
 def _write_stub_claude(stub: Path, probe: str, clear: str, symlink_to: str | None) -> None:
@@ -7035,15 +7066,15 @@ def test_a_home_outside_the_literal_mounts_is_still_hidden() -> None:
     empty" must stay distinguishable, and a fresh temporary directory is not.
     """
     _requires_bwrap()
-    host = len(list(Path(_UNBOUND_HOME).iterdir()))
+    host = len(list(Path(_unbound_home()).iterdir()))
     assert host > 2, (
         f"the unbound home holds {host} entries, too few to tell absence from an empty "
         "directory; this assertion needs a populous path outside the bound prefixes"
     )
     seen, said = _confined_review(
-        f"python3 -c \"import os;print('home-entries:', len(os.listdir('{_UNBOUND_HOME}')))\""
+        f"python3 -c \"import os;print('home-entries:', len(os.listdir('{_unbound_home()}')))\""
         " 2>&1 || true",
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
     )
     assert "home-entries:" in seen or "FileNotFoundError" in seen, (
         f"the probe neither listed nor failed to find the home: {seen!r} / {said!r}"
@@ -7088,7 +7119,7 @@ def test_a_repository_outside_the_fixed_mounts_is_still_hidden() -> None:
         "exec('try:\\n print(open(\\'@REPO@/.git/HEAD\\').read().strip()[:24])\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
     )
     assert "repo-read:" in seen, f"the probe did not run: {seen!r} / {said!r}"
     assert "repo-read: unreadable" in seen, (
@@ -7136,7 +7167,7 @@ def test_a_review_from_a_linked_worktree_runs_and_hides_the_checkout() -> None:
             "exec('try:\\n print(open(\\'@REPO@/.env\\').read().strip())\\n"
             "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
             outside_fixed_mounts=True,
-            home=_UNBOUND_HOME,
+            home=_unbound_home(),
             worktree=True,
             separate_git_dir=separate,
             plant_env="PLANTED-IN-CHECKOUT",
@@ -7174,7 +7205,7 @@ def test_an_ordinary_checkout_is_still_reviewed() -> None:
     """
     _requires_bwrap()
     seen, said = _confined_review(
-        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_UNBOUND_HOME
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_unbound_home()
     )
     assert "ran: yes" in seen, (
         "an ordinary checkout was not reviewed at all, so the linked-worktree "
@@ -7189,7 +7220,7 @@ def test_an_ordinary_checkout_is_still_reviewed() -> None:
     # always on — H-1's habit in the other direction, and the reason the
     # condition is not the path comparison alone.
     seen, said = _confined_review(
-        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_UNBOUND_HOME, bare_worktree=True
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_unbound_home(), bare_worktree=True
     )
     assert "ran: yes" in seen, (
         "a linked worktree of a bare repository was refused, but a bare repository "
@@ -7241,7 +7272,7 @@ def test_a_git_directory_outside_the_checkout_is_hidden() -> None:
         "exec('try:\\n print(open(\\'@GITDIR@/config\\').read()[:20])\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
         separate_git_dir="meta/.git",
     )
     assert "gitdir:" in seen, f"the probe did not run: {seen!r} / {said!r}"
@@ -7273,7 +7304,7 @@ def test_a_sibling_worktree_is_hidden_too() -> None:
         "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
         sibling_worktree=True,
         plant_env="PLANTED-SIBLING-WORKTREE-SECRET",
     )
@@ -7317,7 +7348,7 @@ def test_a_sibling_whose_path_prefixes_the_repositorys_is_hidden() -> None:
         "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
         sibling_worktree=True,
         prefix_worktree=True,
         plant_env="PLANTED-PREFIX-LAYOUT-SECRET",
@@ -7462,8 +7493,11 @@ def _requires_openssl() -> None:
     )
 
 
-def _through_the_proxy(request: bytes) -> tuple[str, bool, str]:
+def _through_the_proxy(request: bytes, key: str | None = None) -> tuple[str, bool, str]:
     """Send one request through a real `serve` with a real leaf.
+
+    `key` pins `x-api-key` the way the hook does, for the F2 cases; left None, the
+    header is not compared, which is the shape every row written before F2 assumes.
 
     Returns `(status line, whether the upstream saw it, the refusal log)`. The
     upstream is a stub, so nothing leaves the machine and no budget is spent: the
@@ -7522,7 +7556,7 @@ def _through_the_proxy(request: bytes) -> tuple[str, bool, str]:
             ctx = proxy._server_context(ca / "leaf.crt", ca / "leaf.key")
             threading.Thread(
                 target=proxy.serve,
-                args=(sock, "api.anthropic.com:443", log, ca / "ready", ctx),
+                args=(sock, "api.anthropic.com:443", log, ca / "ready", ctx, key),
                 daemon=True,
             ).start()
             deadline = time.monotonic() + 10
@@ -7542,11 +7576,16 @@ def _through_the_proxy(request: bytes) -> tuple[str, bool, str]:
 
 
 def _make_throwaway_ca(d: Path) -> None:
-    """A CA and a leaf for `api.anthropic.com`, the way the hook builds them."""
+    """A CA and a leaf for `api.anthropic.com`, the way the hook builds them.
+
+    `-nodes`, not `-noenc`, because the hook uses `-nodes` (F9) and this is here to
+    build what the hook builds. A fixture spelling the flag the other way would run
+    on a host where the hook does not.
+    """
     run = functools.partial(subprocess.run, check=True, capture_output=True)
     run(
         [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-days", "1",
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-keyout", str(d / "ca.key"), "-out", str(d / "ca.crt"), "-subj", "/CN=t",
             "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
             "-addext", "keyUsage=critical,keyCertSign",
@@ -7554,7 +7593,7 @@ def _make_throwaway_ca(d: Path) -> None:
     )  # fmt: skip
     run(
         [
-            "openssl", "req", "-newkey", "rsa:2048", "-noenc",
+            "openssl", "req", "-newkey", "rsa:2048", "-nodes",
             "-keyout", str(d / "leaf.key"), "-out", str(d / "leaf.csr"),
             "-subj", "/CN=api.anthropic.com",
         ]
@@ -7656,6 +7695,24 @@ def _messages_request(
     ]
     if raw:
         lines.append(f"Content-Length: {len(raw)}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + raw
+
+
+def _raw_messages_request(raw: bytes) -> bytes:
+    """A `/v1/messages` request whose body is given as bytes.
+
+    `_messages_request` takes a Python object and serialises it, and **a dict cannot
+    hold the same key twice** — so no request composed through it can express F1 at
+    all. That is not a limitation of the helper so much as the reason the defect
+    survived: every test of the body was written from a value that cannot contain
+    the shape being asked about.
+    """
+    lines = [
+        "POST /v1/messages?beta=true HTTP/1.1",
+        "Host: api.anthropic.com",
+        "anthropic-beta: claude-code-20250219",
+        f"Content-Length: {len(raw)}",
+    ]
     return ("\r\n".join(lines) + "\r\n\r\n").encode() + raw
 
 
@@ -7848,6 +7905,305 @@ def test_the_proxy_refuses_every_route_off_the_api_channel() -> None:
             "appears more than once",
             403,
         ),
+        (
+            # **F1, and it is the duplicate-header defect one layer down.**
+            # `json.loads` keeps the last value while the original bytes are what
+            # gets forwarded, so the check read an empty tool list and the upstream
+            # got the server tool. Built as bytes rather than through `json.dumps`,
+            # because a dict cannot hold the same key twice — which is exactly why
+            # no test composed from one could have found this.
+            "a server tool behind a duplicate tools key",
+            _raw_messages_request(
+                b'{"model":"m","max_tokens":1,"messages":[],'
+                b'"tools":[{"type":"web_fetch_20250910","name":"w"}],"tools":[]}'
+            ),
+            "repeats the key 'tools'",
+            403,
+        ),
+        (
+            # The same trick on a nested object: refusing only at the top level
+            # would answer the demonstration and not the class.
+            "a url source behind a duplicate source key",
+            _raw_messages_request(
+                b'{"model":"m","max_tokens":1,"messages":[{"role":"user","content":'
+                b'[{"type":"image","source":{"type":"url","url":"https://x/"},'
+                b'"source":{"type":"base64","data":"x","media_type":"image/png"}}]}]}'
+            ),
+            "repeats the key 'source'",
+            403,
+        ),
+        (
+            # **F4**: only `content` was examined, so a server tool in any other key
+            # of a message walked past every check.
+            "a server tool inside a message",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": "x",
+                            "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                        }
+                    ],
+                }
+            ),
+            "messages[0] has unmeasured keys: tools",
+            403,
+        ),
+        (
+            # **F4 in round 2**, where round 1's fix had answered the one location
+            # that had been demonstrated. The reviewer forwarded a `web_fetch`
+            # through the real proxy four ways; each is a row, because "the class"
+            # is a claim until every member of it that was measured is checked.
+            "a server tool inside a text block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside a tool_result block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "tool_result",
+                                    "tool_use_id": "t",
+                                    "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside a system block",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "system": [
+                        {
+                            "type": "text",
+                            "text": "x",
+                            "tools": [{"type": "web_fetch_20250910", "name": "w"}],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool inside output_config",
+            _messages_request({**_MEASURED_BODY, "output_config": {"tools": [{"name": "w"}]}}),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "mcp_servers inside context_management",
+            _messages_request(
+                {**_MEASURED_BODY, "context_management": {"mcp_servers": [{"url": "https://x/"}]}}
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "mcp_servers inside a tool",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "tools": [{"name": "Read", "mcp_servers": [{"url": "https://x/"}]}],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            # **F4 in round 3.** Round 2 exempted `input_schema` *by name at any
+            # depth*, and the sender picks key names — so wrapping the payload in
+            # one got past both walks, measured through the real `serve()`. The
+            # exemption is a position now, so these three rows are the same bypass
+            # in the three places it was demonstrated.
+            "a server tool under output_config.input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "output_config": {
+                        "input_schema": {"tools": [{"type": "web_fetch_20250910", "name": "w"}]}
+                    },
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a server tool under a text block's input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "input_schema": {
+                                        "tools": [{"type": "web_fetch_20250910", "name": "w"}]
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            # **The new exemption's own bypass row** (round 4). `input` is exempt only
+            # on a `tool_use` block, so a capability under *any other* block's `input`
+            # must still be refused — the F4 mistake was available here, and a mutation
+            # dropping the `type == "tool_use"` test added zero failures until this row
+            # existed.
+            "a server tool under a text block's input",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [{"type": "text", "text": "x", "input": {"tools": ["a"]}}],
+                        }
+                    ],
+                }
+            ),
+            "where only the top level may carry it",
+            403,
+        ),
+        (
+            "a url source under a text block's input_schema",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "x",
+                                    "input_schema": {
+                                        "source": {"type": "url", "url": "https://x/"}
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+            "source.type",
+            403,
+        ),
+        (
+            # **F3**: a bare LF stayed inside a header value here and went upstream
+            # unchanged, where a parser may read it as a line ending. This spelling
+            # smuggles a beta past the allowlist; the next one smuggles the chunked
+            # refusal, which is a request-smuggling shape.
+            "a header smuggled behind a bare line feed",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept: 1\nanthropic-beta: invented-2027-01-01\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            "transfer-encoding smuggled behind a bare line feed",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept: 1\nTransfer-Encoding: chunked\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            # The request *line* carries the same defect, and the path the route
+            # check then sees is the allowed one.
+            "a header smuggled into the request line",
+            b"POST /v1/messages?beta=true HTTP/1.1\nX-Smuggled: 1\r\n"
+            b"Host: api.anthropic.com\r\nContent-Length: 2\r\n\r\n{}",
+            "control byte",
+            403,
+        ),
+        (
+            # **F2's wider cause**: the docstring said headers were checked against
+            # an allowlist while only three things were checked, so every other
+            # header passed.
+            "an unmeasured header name",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"X-Invented: 1\r\nContent-Length: 2\r\n\r\n{}",
+            "unmeasured header names: x-invented",
+            403,
+        ),
+        (
+            # Why the token check earns its place beside the name allowlist, which
+            # would otherwise cover every case it does. `_parse_head` calls
+            # `.strip()` on the name, so `accept\t` normalises to an allowed name
+            # here while `_rewrite` forwards the tab — and RFC 9112 requires
+            # whitespace before the colon to be *rejected* precisely because a front
+            # end and an origin can disagree about it. A tab is not matched by the
+            # control-byte rule, since a tab is legal inside a value.
+            "an allowed header name with whitespace before the colon",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            b"Accept\t: 1\r\nContent-Length: 2\r\n\r\n{}",
+            "is not a token",
+            403,
+        ),
+        (
+            # A `Host` naming anywhere else is a request to be routed elsewhere by a
+            # front end that believes it.
+            "a host naming another destination",
+            b"POST /v1/messages?beta=true HTTP/1.1\r\nHost: attacker.example\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
+            "not the one destination",
+            403,
+        ),
+        (
+            # **F8**: `x in frozenset` raises on an unhashable `x`, so this crashed
+            # the checker instead of being refused by it — no 403 and no log line,
+            # while the docstring said every failure is a refusal.
+            "a block type that cannot be hashed",
+            _messages_request(
+                {
+                    **_MEASURED_BODY,
+                    "messages": [{"role": "user", "content": [{"type": ["text"]}]}],
+                }
+            ),
+            "block type",
+            403,
+        ),
     ]
     for name, request, expected, code in cases:
         status, intact, log = _through_the_proxy(request)
@@ -7862,10 +8218,84 @@ def test_the_proxy_refuses_every_route_off_the_api_channel() -> None:
             f"after a real review, and a refusal that names nothing is H-9 inside "
             f"it. Expected {expected!r} in {log!r}"
         )
-        assert "claude-x" not in log and "input_schema" not in log, (
-            f"the refusal log for {name} carries request content. The body is the "
+        # **Values, not key names**, and round 3 is what drew the line. This read
+        # `"claude-x" not in log and "input_schema" not in log` — one value and one
+        # key name — and the F4 fix made the second fail, because a refusal has to
+        # say *where* it refused and a location is built from the sender's key
+        # names. The log already named unmeasured top-level keys, so key names were
+        # tolerated here all along; they simply had not collided. What must never
+        # appear is a value: the model, the prompt, the code under review. Key names
+        # are sanitised and bounded instead, which is F12.
+        assert "claude-x" not in log, (
+            f"the refusal log for {name} carries a request *value*. The body is the "
             f"code under review and a log is not where it belongs. Log: {log!r}"
         )
+        assert all(len(entry) <= 2200 for entry in log.splitlines()), (
+            f"a refusal line for {name} is past the cap, so a request can bury the "
+            f"owner's record under its own text (F12). Log: {log[:400]!r}"
+        )
+
+
+def test_this_suite_imports_without_any_directory_outside_the_mounts() -> None:
+    """Reading the assertions must not require the fixtures they use.
+
+    Round 1 of the owed review, F6: `_UNBOUND_HOME` was a module-level `mkdtemp`
+    into `/var/tmp`, and ruling 2's allowlist is what takes `/var/tmp` away — so
+    inside the sandbox this suite builds, the file died at import with
+    `FileNotFoundError` and **no assertion ran at all**, including every one that
+    needs neither `bwrap` nor an unbound home. `pr-reviewer.md` was telling the
+    reviewer to run that exact command.
+
+    Measured by importing with `/var/tmp` hidden, rather than by reading the code:
+    the module is loaded inside a `bwrap` that makes that one path absent, and the
+    import has to succeed. A test over the source text would assert a spelling, and
+    the next fixture to reach for a fixed path would walk straight past it.
+
+    **This file is bound to a fixed path inside**, and the first version was not —
+    it passed its own real location, which the mutation suite's control then failed
+    on. The sandbox tmpfs-es `/tmp`, so a checkout *under* `/tmp` is invisible
+    inside and the import cannot be reached at all: the assertion was about where
+    the repository sits rather than about the module. One bind makes the answer the
+    same from anywhere, which is the property a test of an import should have.
+    """
+    _requires_bwrap()
+    # Inside the tmpfs, because `/` is bound read-only and `bwrap` cannot create a
+    # mount point on a read-only filesystem — measured: binding to `/probe-attack.py`
+    # fails with "Can't create file … Read-only file system". The bind comes after
+    # the tmpfs, since mounts are applied in order.
+    inside = "/tmp/probe-attack.py"  # noqa: S108
+    probe = (
+        "import importlib.util, sys; "
+        "spec = importlib.util.spec_from_file_location('a', sys.argv[1]); "
+        "m = importlib.util.module_from_spec(spec); "
+        "spec.loader.exec_module(m); "
+        "print('imported:', hasattr(m, '_unbound_home'))"
+    )
+    bwrap = shutil.which("bwrap")
+    assert bwrap, "bwrap vanished between the preflight and here"
+    run = subprocess.run(
+        [
+            bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/var", "--tmpfs", "/tmp",  # noqa: S108
+            "--ro-bind", str(Path(__file__).resolve()), inside,
+            sys.executable, "-I", "-c", probe, inside,
+        ],
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    # **`--tmpfs /var`, not `--tmpfs /var/tmp`**, and the mutation is what settled
+    # it. Covering `/var/tmp` leaves the path *present and empty*, where `mkdtemp`
+    # succeeds — so the eager fixture imported fine and this assertion added **zero**
+    # failures when the defect was put back. The comment here said as much ("the
+    # weaker of the two states … the stronger absence is covered by the real
+    # sandbox") and then claimed the test checked the thing that broke. It did not.
+    # Covering `/var` makes `/var/tmp` answer ENOENT, which is the state ruling 2's
+    # allowlist actually produces, measured both ways.
+    assert "imported: True" in run.stdout, (
+        "this suite could not be imported with /var/tmp emptied, so a fixture is "
+        "being built at import time again. Build it on first use instead — a module "
+        f"that cannot load reports nothing at all.\nstdout: {run.stdout!r}\n"
+        f"stderr: {run.stderr[-900:]!r}"
+    )
 
 
 def test_the_hook_starts_the_proxy_with_a_leaf_to_open_the_tls_with() -> None:
@@ -7897,13 +8327,257 @@ def test_the_hook_starts_the_proxy_with_a_leaf_to_open_the_tls_with() -> None:
         if not line.rstrip().endswith("\\"):
             break
     command = "\n".join(span)
-    for flag in ("--leaf-cert", "--leaf-key"):
+    # `--key-fd` is here for the same reason and found the same way (F2): without
+    # it the proxy does not compare `x-api-key`, so a request under another
+    # account's key is forwarded — and the test that measures the comparison passes
+    # its own key to `serve` directly, so it would stay green.
+    for flag in ("--leaf-cert", "--leaf-key", "--key-fd"):
         assert flag in command, (
             f"the hook starts the egress proxy without {flag}, so it splices the TLS "
             "instead of opening it and every request goes to the API unchecked — the "
             "channel ruling 1 of 2026-12-31 exists to close. The allowlist's own "
             f"assertions cannot see this: they call `serve` directly. Command:\n{command}"
         )
+
+
+def test_an_ordinary_tool_schema_is_still_forwarded() -> None:
+    """The exemption `input_schema` needs, kept while the bypass it allowed is shut.
+
+    A JSON Schema is where `type` names a data type and a property may legitimately
+    be called `source`, so walking one refused an ordinary tool declaration (F8).
+    Round 2 exempted the name at any depth and F4 walked straight through it; round
+    3 made the exemption a position. **Both halves need a row**, or the next pass
+    closes the bypass by deleting the exemption and silently refuses every review
+    that declares a tool — which is the failure mode nobody would see until a
+    commit could not be made.
+    """
+    _requires_openssl()
+    schema = {
+        "type": "object",
+        "properties": {"source": {"type": "string"}, "container": {"type": "string"}},
+    }
+    request = _messages_request(
+        {**_MEASURED_BODY, "tools": [{"name": "Read", "input_schema": schema}]}
+    )
+    status, intact, log = _through_the_proxy(request)
+    assert "200" in status and intact, (
+        "a tool declaring properties called `source` and `container` was refused, so "
+        f"the schema exemption is gone and an ordinary review cannot run: {status!r}\n{log!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+
+def test_the_refusal_log_cannot_be_written_by_the_request_it_records() -> None:
+    """The owner's evidence, against the text the reviewed code chose (F12).
+
+    Every refusal reason names what disqualified a request — a JSON key, a block
+    type, a header name — and all of those are the sender's. Three measured
+    consequences of putting them in raw: a newline forged a second log line, one
+    request appended about 3 MB, and a lone surrogate raised `UnicodeEncodeError`
+    *inside* `_record`, dropping the request with no 403 and no line at all.
+
+    The third is the one that matters most and is the least visible: the log going
+    quiet about exactly the request most worth recording. `_requested` had sanitised
+    the request line since ruling 1, giving these very reasons in its docstring; the
+    body reasons were written later and skipped it.
+    """
+    _requires_openssl()
+    forged = '{"model":"m","max_tokens":1,"messages":[],"x\\nREFUSED forged.example:443":1}'
+    status, intact, log = _through_the_proxy(_raw_messages_request(forged.encode()))
+    assert "403" in status and not intact, f"the forging request was not refused: {status!r}"
+    # **Lines, not occurrences.** The first version asserted `log.count("REFUSED")
+    # == 1` and failed on the fixed code: the newline is replaced with `?`, so the
+    # forged text stays on the real line and the word appears twice *in one entry*.
+    # That is not a forged entry — it is the attempt, visibly defused, which is what
+    # a reader should see. Counting the word measured the attacker's string; counting
+    # lines measures the property.
+    assert len(log.splitlines()) == 1, (
+        "a request wrote a second line into the refusal log, so the owner's record of "
+        f"what a review tried to reach can be forged by the review:\n{log!r}"
+    )
+
+    status, _intact, log = _through_the_proxy(
+        _raw_messages_request(
+            ('{"model":"m","max_tokens":1,"messages":[],"' + "k" * 200_000 + '":1}').encode()
+        )
+    )
+    assert "403" in status, f"the flooding request was not refused: {status!r}"
+    assert len(log) < 10_000, (
+        f"one request appended {len(log)} characters to the refusal log, so a review "
+        "can bury its own refusals under its own noise"
+    )
+
+    # A lone surrogate, which `json.loads` accepts and `str.encode` refuses. The
+    # character filter is what catches it — measured: a surrogate is category Cs, so
+    # `isprintable()` is already False. `errors="replace"` on the write is a floor
+    # under that and not the fix, which is said here because the first version of
+    # this comment had it the other way round.
+    status, intact, log = _through_the_proxy(
+        _raw_messages_request(b'{"model":"m","max_tokens":1,"messages":[],"\\ud800":1}')
+    )
+    assert "403" in status and not intact, f"the surrogate request was not refused: {status!r}"
+    assert "REFUSED" in log, (
+        "a key holding a lone surrogate produced no log line, so the request most "
+        f"worth recording is the one the log goes quiet about:\n{log!r}"
+    )
+
+    # **F14.** Ruling 1 records the tool's `type`, the block type and `source.type`,
+    # so those are logged on purpose. The sender picks the value, though, and it need
+    # not be a type: with `{…!r}` a whole object reached the log, which is how body
+    # text got into a file three places called free of it. The sentinel is distinctive
+    # so the assertion is about *content* reaching the log rather than about a type
+    # name that happens to look odd.
+    sentinel = "SENTINEL-" + "def f(): pass " * 20
+    status, intact, log = _through_the_proxy(
+        _messages_request({**_MEASURED_BODY, "tools": [{"name": "x", "type": {"code": sentinel}}]})
+    )
+    assert "403" in status and not intact, f"an object as a tool type was not refused: {status!r}"
+    assert "SENTINEL" not in log, (
+        "a request's own text reached the refusal log through a `type`, which ruling 1 "
+        f"records as a type name and not as a place to put the body:\n{log!r}"
+    )
+    assert "REFUSED" in log and "tool type" in log, (
+        f"the refusal stopped naming what it refused, which is H-9 in the log: {log!r}"
+    )
+
+    # **A short object**, which is what tells a bound on the *shape* from a bound on
+    # the length. The case above is 290 characters, so `len(repr(v)) <= 64` answers it
+    # identically and a mutation to that form added **zero** failures — the assertion
+    # was measuring the sentinel's size rather than the rule. `{'a': 'b'}` is ten
+    # characters and is still not a type name.
+    status, intact, log = _through_the_proxy(
+        _messages_request({**_MEASURED_BODY, "tools": [{"name": "x", "type": {"a": "b"}}]})
+    )
+    assert "403" in status and not intact, f"a short object as a tool type passed: {status!r}"
+    assert "a dict" in log and "'a'" not in log, (
+        "a short object reached the log verbatim, so the bound is on length rather "
+        f"than on being a type name at all:\n{log!r}"
+    )
+
+
+def test_a_header_the_checker_cannot_compare_is_still_a_refusal() -> None:
+    """A raising header check is a request with no 403 and no line (F8).
+
+    `hmac.compare_digest` refuses two `str` unless both are ASCII-only, and the sender
+    picks `x-api-key` — so a non-ASCII one raised `TypeError` out of a function whose
+    docstring says every failure is a refusal. Nothing reached the upstream, which is
+    why it is a *silence* finding rather than an exfiltration one: the log goes quiet
+    about a request that tried to use another key.
+
+    Two things are asserted because two things were wrong: the comparison is total
+    now (encoded first), and the call sits under the catch-all, which is the floor
+    under every header rule including ones not yet written.
+    """
+    _requires_openssl()
+    mine = "sk-ant-the-reviewers-own"
+    raw = json.dumps(_MEASURED_BODY).encode()
+    head = (
+        "POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+        "anthropic-beta: claude-code-20250219\r\nx-api-key: k\u00e9y\r\n"
+        f"Content-Length: {len(raw)}\r\n\r\n"
+    )
+    status, intact, log = _through_the_proxy(head.encode() + raw, key=mine)
+    assert "403" in status and not intact, (
+        f"a non-ASCII x-api-key did not produce a refusal: {status!r}"
+    )
+    assert "REFUSED" in log, (
+        "a header the checker could not compare produced no log line, so a request "
+        f"under another key is the one the log goes quiet about:\n{log!r}"
+    )
+    # **The reason, not just the refusal**, because the two fixes mask each other: with
+    # only the catch-all the request is still refused, under `checker raised TypeError`.
+    # A mutation reverting the comparison to text added **zero** failures until this
+    # assertion named the cause — and a refusal that reports a crash where it could
+    # report the cause is H-9 in the one file the owner's check list says to read.
+    assert "x-api-key is not the reviewer's own key" in log, (
+        "the refusal names a crash rather than the cause, so the comparison is not "
+        f"total over the values this header can hold:\n{log!r}"
+    )
+
+
+def test_a_tools_argument_to_an_ordinary_tool_is_still_forwarded() -> None:
+    """The second model-facing payload, kept out of the capability walk (F8).
+
+    A `tool_use` block's `input` is the arguments the model produced for a tool the
+    caller declared, shaped by that tool's own schema. A tool with a parameter named
+    `tools` or `container` therefore put one of this proxy's capability names inside
+    an ordinary request, and the walk refused a review that nobody could have changed
+    without changing the tool.
+
+    The exemption is scoped to a `tool_use` block in a message's content list — the
+    one position the API defines — and not to the name `input` anywhere, which is the
+    distinction F4 cost three rounds to learn.
+    """
+    _requires_openssl()
+    request = _messages_request(
+        {
+            **_MEASURED_BODY,
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "t1",
+                            "name": "search",
+                            "input": {"tools": ["a"], "container": "b"},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    status, intact, log = _through_the_proxy(request)
+    assert "200" in status and intact, (
+        "a tool called with arguments named `tools` and `container` was refused, so an "
+        f"ordinary review breaks on the tool's own parameter names: {status!r}\n{log!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+
+def test_a_request_under_another_account_key_does_not_leave_this_one() -> None:
+    """The claim that a message is not an exfiltration route, enforced (F2).
+
+    Four places argue that a reviewer putting the diff in a message is harmless
+    because the message lands in **the owner's own** account, where no attacker can
+    read it. Nothing checked that: `x-api-key` is a measured header name, so a
+    script sending the diff under a key whose account the attacker owns was
+    forwarded, and the argument held for the conversation nobody was attacking.
+
+    The reviewer already holds the owner's key — that is how it authenticates — so
+    the finding is not "a key is present" but "a *different* key is". Hence a
+    comparison rather than a requirement, and both directions are asserted: the
+    pinned key passes, another is refused, and with no key pinned at all the header
+    is not compared, which is what every row written before F2 assumes.
+    """
+    _requires_openssl()
+    mine = "sk-ant-the-reviewers-own"
+    theirs = "sk-ant-somebody-elses"
+
+    def request(key: str) -> bytes:
+        raw = json.dumps(_MEASURED_BODY).encode()
+        head = (
+            "POST /v1/messages?beta=true HTTP/1.1\r\nHost: api.anthropic.com\r\n"
+            f"anthropic-beta: claude-code-20250219\r\nx-api-key: {key}\r\n"
+            f"Content-Length: {len(raw)}\r\n\r\n"
+        )
+        return head.encode() + raw
+
+    status, intact, log = _through_the_proxy(request(mine), key=mine)
+    assert "200" in status and intact, (
+        f"the reviewer's own key was refused, which would stop every review: {status!r}"
+    )
+    assert "REFUSED" not in log, f"a forwarded request was recorded as refused: {log!r}"
+
+    status, intact, log = _through_the_proxy(request(theirs), key=mine)
+    assert "403" in status, f"a request under another account's key was not refused: {status!r}"
+    assert not intact, "a request under another account's key reached the upstream"
+    assert "x-api-key is not the reviewer's own key" in log, (
+        f"the refusal did not name the key as the cause: {log!r}"
+    )
+    # And the value itself is not in the log. A refusal that records the credential
+    # it refused has moved the secret into a file instead of stopping it.
+    assert theirs not in log and mine not in log, f"the log carries a key: {log!r}"
 
 
 def test_mcp_servers_and_container_are_refused_even_if_they_become_measured() -> None:
@@ -8140,7 +8814,7 @@ def test_an_install_above_a_hidden_path_runs_and_still_hides_it() -> None:
     # arriving in the test written for it.
     seen, said = _confined_review(
         'cat "@REPO@/.env" 2>&1 || true',
-        home=_UNBOUND_HOME,
+        home=_unbound_home(),
         claude_at="__PARENT__",
         plant_env="PLANTED-IN-REPO",
     )

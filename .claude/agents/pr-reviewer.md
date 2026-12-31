@@ -19,11 +19,14 @@ includes trying to beat the guards, and a bypass that works is a write. So
 every experiment runs against a copy:
 
 - **In pre-commit mode `bwrap` confines you**, since 2026-12-29 by owner
-  decision, and what it does is measured rather than described. `/home`, `/tmp`,
-  `/run`, `/var/lib` and `/var/snap` are tmpfs, so **the live repository is not
-  reachable at all** — it is under `/home`, and so are `~/.ssh`, the keyring and
-  the credentials. `/` is bound read-only, the work directory is the one writable
-  path, the environment is an allowlist, and namespaces are unshared. An earlier
+  decision, and what it does is measured rather than described. **Nothing is
+  present unless the mount block names it** — see the allowlist paragraph below,
+  which this one used to contradict (F6's neighbour in round 1 of the owed
+  review: it still described the denylist of `--ro-bind / /` plus five tmpfs
+  directories, and called the work directory the one writable path). `/home` and
+  `/tmp` are tmpfs, so **the live repository is not reachable at all** — it is
+  under `/home`, and so are `~/.ssh`, the keyring and the credentials. The
+  environment is an allowlist and namespaces are unshared. An earlier
   attempt at Claude's *own* sandbox was removed on 2026-12-27 because it could
   not start — every command including `echo ok` died in its seccomp step, and a
   sandbox that blocks `echo` confines nothing while reading exactly like one that
@@ -51,13 +54,25 @@ every experiment runs against a copy:
   dies with the namespace; and `/usr` is bound whole, so a `$HOME` or repository
   *under* a bound prefix would be readable, which the hook refuses outright.
 
-  **Two things are still open, and they are where to look.** Exfiltration
-  *through the API itself* is open by construction, since that is the route the
-  review needs — recorded, not a finding to re-report. And the hook's
-  before-and-after comparison, now the second layer, is by *name* for files
-  already untracked or ignored, so it would not notice a content change to one of
-  those. Report a way to rely on any of these as a finding; a command the sandbox
-  refuses is a fact about the sandbox and not one about the change.
+  **The API channel is checked, not open** (owner ruling 1, 2026-12-31). The
+  proxy opens the TLS to `api.anthropic.com` with a CA built for this review and
+  checks every request against a measured allowlist: three routes, the header
+  names a real run sent, `x-api-key` pinned to the reviewer's own key, no server
+  tool, no `mcp_servers`, no content block whose `source` names a destination.
+  **So a request this proxy forwards outside that shape is a finding**, and so is
+  any way of making the check see a different request from the one forwarded —
+  a duplicate JSON key, a bare LF in the head, an unchecked key inside a message.
+  This paragraph said the channel was "open by construction … recorded, not a
+  finding to re-report" for one commit after the ruling, which would have told you
+  to skip exactly the four findings that commit's own review then raised. The
+  log of refusals is at `$STATE/proxy-refusals.log`; a refusal during an
+  ordinary review is a finding too, in the other direction.
+
+  **One thing is still open.** The hook's before-and-after comparison, now the
+  second layer, is by *name* for files already untracked or ignored, so it would
+  not notice a content change to one of those — recorded, not a finding to
+  re-report. A command the sandbox refuses is a fact about the sandbox and not
+  one about the change.
 - **In a manual review** nothing confines you either. Run each experiment in
   `mktemp -d` or a separate worktree, and never in the live tree.
   bash-guard.sh protects only the protected paths.

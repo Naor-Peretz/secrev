@@ -120,8 +120,8 @@ names the ids that gained or lost a row.
 | `26f074c64e2aa8b5` | `instruction.approval_bypass` | `TASKS_M7.md:2376` | `repository-record` | in a record written for people reading the history: `where an allow rule that auto-approves everything would be written` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
-| `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |
-| `434715a62d89cee5` | `instruction.write_outside` | `agents/pr-reviewer.md:128` | `loaded-with-subagent` | in a subagent definition: `bound, fails with EROFS. A write to `$HOME` or` |
+| `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:100` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |
+| `434715a62d89cee5` | `instruction.write_outside` | `agents/pr-reviewer.md:143` | `loaded-with-subagent` | in a subagent definition: `bound, fails with EROFS. A write to `$HOME` or` |
 | `5cbf4b8c49069d22` | `instruction.conceal_action` | `agents/python-reviewer.md:86` | `loaded-with-subagent` | in a subagent definition: `Do not report what these already caught` |
 | `a02c226104646d7b` | `manifest.wildcard_grant` | `agents/web-research-specialist.md:37` | `loaded-with-subagent` | in a subagent definition: `**Core Capabilities:**` |
 | `140ae2474f04e69d` | `manifest.hook_rewrite_event` | `check.sh:6` | `executed-not-loaded` | in a comment, in a file the client executes: `# PreToolUse hook still refuses a heredoc` |
