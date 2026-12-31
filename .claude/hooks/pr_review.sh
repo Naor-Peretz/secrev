@@ -502,7 +502,62 @@ done
 # block compares is physical, which is the only form two of them can be compared
 # in at all.
 CLAUDE_REAL=$(cd "$(dirname "$CLAUDE_REAL")" 2>/dev/null && pwd -P)/$(basename "$CLAUDE_REAL")
-CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)
+CLAUDE_LAUNCHER=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)/$(basename \
+    "$CLAUDE_LAUNCHER")
+
+# **Files, not their directories** (owner ruling 2, 2026-12-31). `bwrap` binds a
+# file as readily as a directory, and binding the directory was a denylist
+# remnant inside the allowlist: on this machine the launcher's directory is
+# nvm's `bin`, so `node`, `npm`, `npx`, `corepack`, `pnpm`, `pnpx` and **`gemini`
+# — another agent's CLI** — were all readable inside, none of them anything the
+# reviewer needs.
+#
+# Measured rather than argued, with a file planted beside each: with the two
+# directories bound, both planted files read back; with the two files bound, both
+# are ENOENT and `claude --version` still answers `2.1.358`. A third case settles
+# why the launcher is bound at all — with only the target file bound, the launcher
+# path is `not found`, because the launcher is what gets executed.
+#
+# A target that is a **script** needs the modules beside it, so for that layout
+# the package root is bound instead: the nearest enclosing directory holding a
+# `package.json`. This install's target is an ELF, so the file bind is what runs
+# here and the script branch is the one no local layout exercises — stated as
+# such rather than claimed as measured.
+CLAUDE_BINDS=$CLAUDE_LAUNCHER
+if [ "$CLAUDE_REAL" != "$CLAUDE_LAUNCHER" ]; then
+    CLAUDE_BINDS="$CLAUDE_BINDS
+$CLAUDE_REAL"
+fi
+case "$CLAUDE_REAL" in
+    */node_modules/*)
+        # Only inside a `node_modules` tree, and only for a script. An ELF needs
+        # nothing beside it — measured on this install — while an npm wrapper
+        # needs the package's modules, and the `node_modules` test is what keeps
+        # the walk from binding some unrelated project that happens to sit above
+        # a `claude` installed inside it.
+        #
+        # **Not a refusal when no root is found.** The first draft refused, which
+        # would have turned every plain-script install into a no-verdict — and
+        # measured it at once: the harness's own stub `claude` is `#!/bin/sh` with
+        # no `package.json` anywhere above it, so the refusal fired on the test
+        # suite before it could ever fire on a user. Binding only the file is the
+        # narrower answer, and an install that then cannot start says so as a
+        # launch failure naming itself rather than as a silent widening.
+        if [ "$(head -c 2 "$CLAUDE_REAL" 2>/dev/null)" = "#!" ]; then
+            pkg=$(dirname "$CLAUDE_REAL")
+            hops=0
+            while [ ! -f "$pkg/package.json" ] && [ "$hops" -lt 40 ]; do
+                case "$pkg" in */node_modules/*) ;; *) break ;; esac
+                pkg=$(dirname "$pkg")
+                hops=$((hops + 1))
+            done
+            if [ -f "$pkg/package.json" ]; then
+                CLAUDE_BINDS="$CLAUDE_BINDS
+$pkg"
+            fi
+        fi
+        ;;
+esac
 
 # **The launcher's directory and the target's directory are bound separately, and
 # never their common ancestor** (round 4, F14 **CONFIRMED security**). Binding the
@@ -536,7 +591,6 @@ CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)
 # is gone** (ruling 2): the two paths below are the whole of what `/home` exposes,
 # so the comparison is against them directly and the property the list bought is
 # had by there being nothing else to compare.
-CLAUDE_REAL_DIR=$(dirname "$CLAUDE_REAL")
 
 # **Only two paths under `/home` are bound back in, and they must not be above
 # anything.** `/home` is a tmpfs and the repository is absent, so the question the
@@ -581,7 +635,23 @@ for _p in "$HOME_REAL" "$ROOT_REAL"; do
             no_verdict "$_p is under a bound prefix and would be readable inside" ;;
     esac
 done
-for d in "$CLAUDE_DIR" "$CLAUDE_REAL_DIR"; do
+# **The refusal runs over what is actually bound**, which since ruling 2 is a list
+# of files and, for a script target, one package root. A file bind cannot be above
+# anything, so for the ordinary layout this loop now has nothing to refuse — and it
+# stays, because the package-root branch can still name a directory, and because a
+# future layout that needs a directory must meet the same test rather than inherit
+# a loop that was quietly left behind. Reading the binds themselves is the point: a
+# test over separately derived variables is a test of the derivation, not of the
+# mount, and those two came apart once already (round 9, F31).
+#
+# **Fed by a heredoc and never by a pipe.** `printf … | while` puts the loop in a
+# subshell, and `no_verdict` exits **0** on a first offence — so a refusal there
+# would end the subshell, leave `$?` zero, and the hook would carry on into
+# `bwrap` having decided not to run. A heredoc redirection forks nothing, so the
+# exit is the hook's. Measured both ways rather than reasoned about, because the
+# pipe version looks identical and reads as correct.
+while IFS= read -r d; do
+    [ -n "$d" ] || continue
     case "$d" in
         /) no_verdict "claude resolves to / ($CLAUDE_LAUNCHER -> $CLAUDE_REAL)" ;;
     esac
@@ -589,15 +659,17 @@ for d in "$CLAUDE_DIR" "$CLAUDE_REAL_DIR"; do
         if [ "$d" = "$m" ] || [ "${m#"$d"/}" != "$m" ]; then
             printf 'pr-reviewer: claude is installed at %s, which is %s or above it.\n' \
                 "$d" "$m" >&2
-            echo "  That directory is bound in read-only, and /home is otherwise a" >&2
+            echo "  That path is bound in read-only, and /home is otherwise a" >&2
             echo "  tmpfs — so binding it would uncover what the tmpfs exists to hide:" >&2
             echo "  ~/.ssh and the credentials, or the live repository with its index" >&2
             echo "  and .git/. The reviewer does not run. Install it under a directory" >&2
             echo "  of its own, such as the nvm or /opt layout." >&2
-            no_verdict "claude's directory ($d) is at or above $m"
+            no_verdict "claude's bind ($d) is at or above $m"
         fi
     done
-done
+done <<EOF
+$CLAUDE_BINDS
+EOF
 
 # **What the derivation was for, kept as a record rather than as code** (ruling 2).
 # Five rounds taught this hook which paths a denylist has to name, each one a
@@ -1053,58 +1125,6 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 # proxy started above it. The mount half is the commit after. This paragraph read
 # "`--share-net` is therefore deliberate and is being removed" for as long as the
 # flag was still here, which was right then and false the moment it went (F4).
-#
-# **Why the key is passed and not inherited** is above. `--setting-sources user`
-# now resolves against the tmpfs `HOME`, so the owner's own settings and hooks
-# are not loaded either; that used to be how auth worked, and auth is the key.
-#
-# Superseded, kept because it records what was true and why it changed: Claude's
-# own sandbox was dropped on 2026-12-27 after it could not start, and the reach
-# left behind was measured under ruling 4 on 2026-12-28 as:
-#
-#   a file outside the working directory, via Bash `cat`           REFUSED
-#   the same file, via the Read tool                               REFUSED
-#   `cat /etc/hostname`                                            REFUSED
-#   `curl https://example.com`                                     REFUSED
-#   `touch "$HOME/pr-reviewer-reach-probe"`                        ALLOWED
-#   `getent hosts example.com`                                     ALLOWED
-#   a *script* it wrote, reading that same outside file            ALLOWED
-#   a *script* it wrote, fetching https://example.com              ALLOWED  (200)
-#
-# **The last two rows are the whole answer, and the first draft of this comment
-# had neither.** It tried two read routes, found both refused, and concluded
-# that the reviewer "cannot read a credential" and that "the exposure is writes,
-# not reads" — a conclusion about every route from a measurement of two. Review
-# found the third (round 41, F1 **CONFIRMED**): this layer governs the
-# *commands the client recognises*, and nothing governs what a process those
-# commands start goes on to open. The prompt tells the reviewer to run scripts,
-# and item 28 already recorded that it does, so the route was in this
-# repository's own records while the comment beside it said otherwise.
-#
-# So the reviewer **can** read any file this user can and **can** reach the
-# network, by writing four lines of Python. An external review predicted exactly
-# that exposure, by a different route — it expected Bash `cat` to reach
-# `~/.ssh`, and on this version that one is refused. The prediction was right
-# about the consequence and wrong about the mechanism, and a measurement that
-# only checked the predicted mechanism read as a refutation. That is the shape
-# this whole file exists to refuse.
-#
-# What that leaves, stated without hedging: a prompt injection in a reviewed
-# fixture can read credentials and send them out. `snap()` sees none of it — it
-# watches the repository, and only its names at that (item 24, F18). The
-# remaining bound is that the reviewer reads an export rather than the live
-# tree, which bounds *what it reviews*, not what it can touch.
-#
-# None of that was a sandbox: every refusal in the superseded table is the
-# client's permission layer rather than the kernel's, a mode change or an upgrade
-# moves every row, and nothing asserted any of them. The rows above it are the
-# kernel's, which is the whole of the change. `blockReadsOutsideWorkingDirectories`
-# is kept as well, not instead: two layers that fail differently.
-cat >"$PRIV/settings.json" <<'JSON'
-{
-  "permissions": { "blockReadsOutsideWorkingDirectories": true }
-}
-JSON
 
 # **Can the reviewer execute at all?** Asked by measurement, not by asking it.
 # The prompt's first instruction is to delete this file with Bash; the hook then
@@ -1220,11 +1240,14 @@ OUT="$PRIV/out.md"
 #                        went with them. DNS is not needed inside: the one route
 #                        out is an HTTP CONNECT to a Unix socket, and the proxy
 #                        outside resolves.
-#   --ro-bind CLAUDE_DIR, CLAUDE_REAL_DIR  claude itself, bound back in above the
-#                        tmpfs that would otherwise hide it, at its own paths.
-#                        Two binds and never their common ancestor: the ancestor
-#                        is `$HOME` under layouts this machine does not use, and
-#                        binding it undoes the line above (round 4, F14).
+#   --ro-bind CLAUDE_BINDS  claude itself, bound back in above the tmpfs that
+#                        would otherwise hide it, at its own paths — **as files**
+#                        since ruling 2, never the directories holding them, which
+#                        on this install also carried `node`, `npm`, `npx`,
+#                        `pnpm`, `corepack` and `gemini`. Never a common ancestor
+#                        either: that is `$HOME` under layouts this machine does
+#                        not use, and binding it undoes the line above (round 4,
+#                        F14).
 #   --ro-bind PRIV       the prompt and the settings file. Read-only: they are
 #                        the instructions, and an agent that can rewrite its own
 #                        instructions is not under them.
@@ -1368,12 +1391,23 @@ chmod 600 "$PRIV/bwrap.args"
     # resolve inside the namespace. It was bound here until this commit, which was
     # already pointless once ruling 1 landed and is now also absent by default.
     printf '%s\0' --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home
-    printf '%s\0' --ro-bind "$CLAUDE_DIR" "$CLAUDE_DIR"
-    printf '%s\0' --ro-bind "$CLAUDE_REAL_DIR" "$CLAUDE_REAL_DIR"
+    # claude itself, as files (ruling 2) — never the directories holding them,
+    # which on an nvm install means `node`, `npm`, `npx`, `pnpm`, `corepack` and
+    # `gemini` were readable inside and are now ENOENT. One `--ro-bind` per entry
+    # of `$CLAUDE_BINDS`, which the refusal above has already checked.
+    while IFS= read -r _b; do
+        [ -n "$_b" ] || continue
+        printf '%s\0' --ro-bind "$_b" "$_b"
+    done <<EOF
+$CLAUDE_BINDS
+EOF
     printf '%s\0' --ro-bind "$PRIV" "$PRIV"
     printf '%s\0' --bind "$WORK" "$WORK" --chdir "$WORK"
     printf '%s\0' --clearenv
-    printf '%s\0' --setenv PATH "$CLAUDE_DIR:/usr/local/bin:/usr/bin:/bin"
+    # **The launcher's directory is not on PATH** (ruling 2). It is not bound, so
+    # putting it here would name a path that does not exist; `claude` is invoked
+    # by its absolute path instead, which is also what makes the file bind enough.
+    printf '%s\0' --setenv PATH "/usr/local/bin:/usr/bin:/bin"
     printf '%s\0' --setenv HOME /home/reviewer
     printf '%s\0' --setenv TMPDIR /tmp
     printf '%s\0' --setenv LANG "${LANG:-C.UTF-8}"
@@ -1413,7 +1447,7 @@ if ( unset GIT_INDEX_FILE GIT_PREFIX GIT_DIR GIT_WORK_TREE \
                 echo "pr-reviewer: the in-sandbox forwarder did not bind" >&2; exit 2; }; \
             sleep 0.1; \
         done; \
-        exec claude -p --model opus \
+        exec '"$CLAUDE_LAUNCHER"' -p --model opus \
         --setting-sources user --settings '"$PRIV"'/settings.json \
         --append-system-prompt-file '"$PRIV"'/prompt.md \
         --permission-mode dontAsk \

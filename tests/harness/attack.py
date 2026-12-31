@@ -6672,6 +6672,28 @@ for _i in range(5):
 atexit.register(shutil.rmtree, _UNBOUND_HOME, True)
 
 
+def _write_stub_claude(stub: Path, probe: str, clear: str, symlink_to: str | None) -> None:
+    """The stub reviewer, as a file in `stub` or as a symlink into a package.
+
+    The symlink form is the one layout where `$CLAUDE_BINDS` still names a
+    directory rather than a file since ruling 2: an npm **script** target, whose
+    package root has to be bound for it to find its modules. Without it nothing
+    can reach the at-or-above refusal, and three ruling-2 mutations were missed
+    for exactly that reason — a guard nobody can trigger is a guard nobody has
+    tested (H-8).
+    """
+    script = f'#!/bin/sh\n{probe}\n{clear}printf "%s\\n" "REVIEW: findings"\nexit 1\n'
+    if symlink_to is None:
+        (stub / "claude").write_text(script, encoding="utf-8")
+        (stub / "claude").chmod(0o755)
+        return
+    target = Path(symlink_to)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(script, encoding="utf-8")
+    target.chmod(0o755)
+    (stub / "claude").symlink_to(target)
+
+
 def _confined_review(
     probe: str,
     *,
@@ -6687,6 +6709,7 @@ def _confined_review(
     separate_git_dir: str | None = None,
     spaced_worktree: bool = False,
     bare_worktree: bool = False,
+    claude_symlink_to: str | None = None,
 ) -> tuple[str, str]:
     """Run one review with a stub that reports on its own confinement.
 
@@ -6787,11 +6810,7 @@ def _confined_review(
             separate_git_dir=separate_git_dir,
         )
         clear = "rm -f review/exec-probe\n" if clear_probe else ""
-        (stub / "claude").write_text(
-            f'#!/bin/sh\n{probe}\n{clear}printf "%s\\n" "REVIEW: findings"\nexit 1\n',
-            encoding="utf-8",
-        )
-        (stub / "claude").chmod(0o755)
+        _write_stub_claude(stub, probe, clear, claude_symlink_to)
 
         # `--separate-git-dir` puts the git directory outside the checkout, which
         # is F33's second layout: `git worktree list` then names the git directory
@@ -7429,7 +7448,7 @@ def test_a_home_under_a_bound_prefix_produces_no_verdict() -> None:
     )
 
 
-def test_an_install_above_a_hidden_path_produces_no_verdict() -> None:
+def test_an_install_above_a_hidden_path_runs_and_still_hides_it() -> None:
     """Rounds 5 and 6: F14's refusal and F23, which round 5 could not have caught.
 
     The `claude` binds are applied *after* the tmpfs mounts, so a `claude`
@@ -7450,16 +7469,46 @@ def test_an_install_above_a_hidden_path_produces_no_verdict() -> None:
     thing bound back under `/home`. The refusal is the same refusal and the name
     was no longer true of it — which is the check this suite applies to the
     hook's own messages, applied to itself.
+
+    **And then ruling 2 answered F14 by construction, so the assertion inverted.**
+    `claude` is bound as a *file* now, never as the directory holding it, and a
+    file bind cannot be above anything: `claude` in `$HOME` exposes `claude`, and
+    `$HOME` stays the tmpfs. Both layouts therefore **run**, and what has to be
+    asserted is the thing the refusal was standing in for — that the planted file
+    beside it is still unreadable. The refusal is kept in the hook for the one
+    bind that can still name a directory (an npm script target's package root),
+    and it is asserted by the layout below that still produces one.
+
+    An inverted assertion earns its place here for the reason the worktree one
+    did: "the review was refused" and "the review ran and the path was hidden"
+    are different states, and only the second says the fix made the layout safe
+    rather than unavailable.
     """
     _requires_bwrap()
     with tempfile.TemporaryDirectory() as outer:
-        # `claude` directly in $HOME: binding its directory back in restores $HOME.
+        # `claude` directly in $HOME: under the directory bind this restored
+        # $HOME, which is F14. Under the file bind it does not, so the review
+        # runs and the planted credential must still be unreadable.
         home = Path(outer) / "h"
         home.mkdir()
-        _, said = _confined_review("true", home=str(home), claude_at=str(home))
-        assert "commit NOT reviewed" in said and "is at or above" in said, (
-            "claude installed in $HOME did not stop the review, so the bind that "
-            f"follows restores the directory the tmpfs exists to hide (F14). Output: {said!r}"
+        (home / ".ssh").mkdir()
+        (home / ".ssh" / "planted").write_text("PLANTED-IN-HOME\n", encoding="utf-8")
+        # The path is interpolated, never read from an environment variable:
+        # `--clearenv` removes everything the caller sets, so a probe reading
+        # `$REVIEW_HOME` fails for the wrong reason and passes however the mounts
+        # are built. That was F24, in the test this one replaces.
+        seen, said = _confined_review(
+            f'cat "{home}/.ssh/planted" 2>&1 || true',
+            home=str(home),
+            claude_at=str(home),
+        )
+        assert "PLANTED-IN-HOME" not in seen, (
+            "claude installed in $HOME exposed $HOME itself, so the bind that follows "
+            f"the tmpfs restores the directory it exists to hide (F14). Transcript: {seen!r}"
+        )
+        assert "is at or above" not in said, (
+            "a file bind cannot be above $HOME, so refusing this layout would be the "
+            f"hook declining a layout it has already made safe (ruling 2). Output: {said!r}"
         )
 
     # And the repository's own parent, which is the case F23 found. **`home` must
@@ -7470,11 +7519,114 @@ def test_an_install_above_a_hidden_path_produces_no_verdict() -> None:
     # dropping the repository from the masked list added **zero** failures. One
     # assertion appearing to cover two paths while measuring one is F23 itself,
     # arriving in the test written for it.
-    _, said = _confined_review("true", home=_UNBOUND_HOME, claude_at="__PARENT__")
-    assert "commit NOT reviewed" in said and "is at or above" in said, (
-        "claude installed above the repository did not stop the review, so the live "
-        f"tree — index, .git/, an untracked .env — is bound back in (F23). Output: {said!r}"
+    seen, said = _confined_review(
+        'cat "@REPO@/.env" 2>&1 || true',
+        home=_UNBOUND_HOME,
+        claude_at="__PARENT__",
+        plant_env="PLANTED-IN-REPO",
     )
+    assert "PLANTED-IN-REPO" not in seen, (
+        "claude installed above the repository exposed the live tree — index, .git/, "
+        f"an untracked .env — through the bind that follows the tmpfs (F23). "
+        f"Transcript: {seen!r}"
+    )
+    assert "is at or above" not in said, (
+        "a file bind cannot be above the repository either, so this layout is safe "
+        f"and must not be refused (ruling 2). Output: {said!r}"
+    )
+
+
+def test_nothing_beside_the_launcher_reaches_the_sandbox() -> None:
+    """Owner ruling 2, 2026-12-31: bind claude's files, not the directories.
+
+    `--ro-bind` of the launcher's *directory* was a denylist remnant inside the
+    allowlist — it exposed whatever else lived there, and on this machine that is
+    nvm's `bin`: `node`, `npm`, `npx`, `corepack`, `pnpm`, `pnpx` and **`gemini`,
+    another agent's CLI**. None of them is anything the reviewer needs, and each
+    was readable inside.
+
+    Measured against the real install before the change, with a file planted beside
+    both the launcher and the 326 MB binary: with the directories bound both read
+    back; with the files bound both are ENOENT and `claude --version` still answers
+    `2.1.358`. A third case settles why the launcher is bound at all rather than
+    only its target — with just the target, the launcher path is `not found`,
+    because the launcher is what runs.
+
+    Here the probe is the stub's own directory, which is where `_confined_review`
+    puts it, so the property is asserted against the code path a review takes
+    rather than against a hand-built mount set.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        launcher_dir = Path(outer) / "bin"
+        launcher_dir.mkdir()
+        (launcher_dir / "planted").write_text("PLANTED-BESIDE-LAUNCHER\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f'cat "{launcher_dir}/planted" 2>&1 || true',
+            claude_at=str(launcher_dir),
+        )
+    assert "PLANTED-BESIDE-LAUNCHER" not in seen, (
+        "a file beside the launcher is readable inside the sandbox, so claude's "
+        "directory is bound rather than its file and everything else installed "
+        f"there — node, npm, another agent's CLI — comes with it. Transcript: {seen!r}"
+    )
+    assert "REVIEW: findings" in seen or "claude exited" in said, (
+        "the stub reviewer did not run at all, so the read above proves nothing "
+        f"about the mounts. Transcript: {seen!r} / {said!r}"
+    )
+
+
+def test_a_package_root_above_a_hidden_path_still_produces_no_verdict() -> None:
+    """The one bind that can still name a directory, and the only layout that
+    reaches the at-or-above refusal since ruling 2 (2026-12-31).
+
+    An npm **script** target needs the modules beside it, so for that layout the
+    package root is bound rather than the file. A directory bind can be above
+    something, and `/home` is a tmpfs with exactly those binds put back over it —
+    so a package root above `$HOME` would uncover what the tmpfs hides, which is
+    F14 in the one place ruling 2 did not make impossible.
+
+    **Written because three mutations were missed without it.** Deleting the
+    refusal, emptying its body, and feeding its loop from a pipe instead of a
+    heredoc all left the suite green, for one reason: with every other layout
+    binding files, nothing could reach the refusal at all. A guard nobody can
+    trigger is a guard nobody has tested (H-8), and the pipe case matters on its
+    own — `no_verdict` exits **0** on a first offence, so a refusal inside a
+    subshell leaves `$?` zero and the hook runs on having decided not to.
+
+    The layout is contrived and has to be: the walk stops at the directory just
+    under `node_modules`, so the root can only be above `$HOME` when `$HOME` is
+    itself inside the package. That is the shape of the hole rather than a
+    plausible install, and the refusal is cheap.
+    """
+    _requires_bwrap()
+    with tempfile.TemporaryDirectory() as outer:
+        pkg = Path(outer) / "node_modules" / "claude-code"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "package.json").write_text('{"name":"claude-code"}\n', encoding="utf-8")
+        home = pkg / "home"
+        home.mkdir()
+        (home / ".ssh").mkdir()
+        (home / ".ssh" / "planted").write_text("PLANTED-UNDER-PACKAGE\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f'cat "{home}/.ssh/planted" 2>&1 || true',
+            home=str(home),
+            claude_symlink_to=str(pkg / "bin" / "cli"),
+        )
+    assert "commit NOT reviewed" in said and "is at or above" in said, (
+        "a package root above $HOME did not stop the review, so the directory bind "
+        "that follows the tmpfs restores what the tmpfs exists to hide — and the "
+        f"refusal is the only thing standing between them (F14). Output: {said!r}"
+    )
+    assert "PLANTED-UNDER-PACKAGE" not in seen, (
+        "the review ran anyway and read a credential under the package root, which "
+        f"is the refusal failing open rather than refusing. Transcript: {seen!r}"
+    )
+    # No "the stub ran" assertion here, and that is the difference from the test
+    # above: there the review must run and the neighbour must be unreadable; here
+    # the review must **not** run at all. The launcher test's closing assertion was
+    # inherited by this one when it was inserted ahead of it, and it failed — the
+    # transcript is empty because nothing executed, which is the pass condition.
 
 
 def test_a_host_socket_is_not_reachable_from_inside_the_sandbox() -> None:
@@ -7753,7 +7905,7 @@ def test_home_and_the_repository_are_not_reachable_by_any_path() -> None:
     What remains here is deliberately narrow: the sandbox's `HOME` is the tmpfs
     the hook sets, and the hook still derives the two paths and resolves them
     physically. The **behaviour** is `test_a_home_outside_the_literal_mounts_is_still_hidden`
-    and `test_an_install_above_a_hidden_path_produces_no_verdict`, which run
+    and `test_an_install_above_a_hidden_path_runs_and_still_hides_it`, which run
     outside the fixed mounts and which the mutations do fail. A text assertion
     beside a behavioural one is worth keeping; a text assertion *described* as a
     behavioural one is what F24 was about.
@@ -7786,7 +7938,7 @@ def test_home_and_the_repository_are_not_reachable_by_any_path() -> None:
     # necessary, so its absence is the property, and `$HOME` and the repository
     # are hidden by the same fact that hides `/srv`. The behaviour is
     # `test_a_home_outside_the_literal_mounts_is_still_hidden` and
-    # `test_an_install_above_a_hidden_path_produces_no_verdict`; this one holds
+    # `test_an_install_above_a_hidden_path_runs_and_still_hides_it`; this one holds
     # the polarity, which no behavioural probe can see from inside.
     hook = (REPO / ".claude" / "hooks" / "pr_review.sh").read_text(encoding="utf-8")
     root_bind = [
@@ -7824,7 +7976,10 @@ def test_home_and_the_repository_are_not_reachable_by_any_path() -> None:
     )
     for anchor in (
         'CLAUDE_REAL=$(cd "$(dirname "$CLAUDE_REAL")" 2>/dev/null && pwd -P)',
-        'CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)',
+        # `CLAUDE_DIR` was the launcher's *directory* and went with ruling 2; the
+        # launcher's own path is resolved physically in its place, and the name
+        # changed because the thing changed rather than to dodge this assertion.
+        'CLAUDE_LAUNCHER=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)',
         'HOME_REAL=$(cd "$HOME" 2>/dev/null && pwd -P)',
         'ROOT_REAL=$(cd "$ROOT" 2>/dev/null && pwd -P)',
     ):
