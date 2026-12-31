@@ -1008,7 +1008,14 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
 33. - [ ] **The reviewer can read any file this user can, reach the network, and write outside the
         repository, and until round 42 no box said so** (ruling 4's measurement, 2026-12-28; owner
-        milestone **M8**, the same box as the CI reviewer). Measured rather than argued, with a real
+        milestone **split, and the header said M8 for the whole of it until F13**: exfiltration
+        through the API is **M8**'s, the same box as the CI reviewer, while the **filesystem** half
+        — `--ro-bind / /` with five masked directories, and therefore every readable file outside
+        them — is **M7**'s under owner ruling 2 of 2026-12-30, tracked as item 44. A header naming
+        one milestone over a body that carries two is read by whoever closes the milestone, and
+        `BRIEF_M7.md` has no box mentioning ruling 2, so the work would have been skipped by exactly
+        the reading F5 was about — a second time, one commit later, in the item F5 pointed at).
+        Measured rather than argued, with a real
         `claude -p` on the hook's exact flags: `cat` and the `Read` tool are both refused outside the
         working directory, `curl` is refused — and a four-line Python script the reviewer writes
         **printed a planted sentinel outside the directory and fetched `example.com` for a 200**. The
@@ -2172,3 +2179,32 @@ says which half it delivered**, in the gate's own output, with the attestation n
 owned elsewhere — a dialog the user answers or a token the user types is the client's and the
 harness's, not `src/secrev/`'s. Box D4 carries it. A gate that reports the weaker fact in the
 stronger fact's words is the thing this project keeps finding in other people's tools.
+
+44. - [ ] **Owner ruling 2 of 2026-12-30: the sandbox's masking is a denylist and must become an
+        allowlist** (owner milestone **M7**, its own commit). `--ro-bind / /` exposes the whole
+        filesystem and five `--tmpfs` entries cover known directories over it, so everything outside
+        those five is readable: `/srv`, `/opt` and `/mnt` measured present inside, and a pathname
+        socket under any of them is reachable because a read-only bind does not stop `connect()`.
+        The remedy is to bind in only what the reviewer needs — `/usr`, `/bin`, `/lib`, `/lib64`,
+        `-try` where they are symlinks or absent, claude's own directories, the CA bundle, `$PRIV`
+        read-only and `$WORK` writable, with `--dev`, `--proc` and tmpfs over `/tmp` and `/home` —
+        and the exact list settled **by measurement**, each addition carrying its reason. When it is
+        built that way the five `--tmpfs` entries and the "mounted only where it exists" logic become
+        unnecessary; the owner's test of whether the inversion went all the way is that the code gets
+        **shorter**.
+
+        **This item exists because the one that carried the work named the wrong milestone twice.**
+        Item 33's header said M8 for the whole of its body (F13), and item 41 wrote this half "now
+        M8's alone" (F5) while item 33's own text records the ruling that both close in M7. Both are
+        corrected, and a reader who closes M7 by scanning headers now meets an unticked M7 box rather
+        than two bodies disagreeing with a header four hundred lines apart. `BRIEF_M7.md` carries no
+        box naming ruling 2, which is the gap this item fills until it does.
+
+        Measured before the work, so the inversion has something to be checked against: `/srv`,
+        `/opt` and `/mnt` are present inside the sandbox today; writes to `/var/tmp` and `/srv` are
+        refused with EROFS and a write to `$HOME` succeeds onto the tmpfs; `/run/docker.sock` is
+        absent because `/run` is masked. What has to hold afterwards is that `/srv`, `/opt` and
+        `/mnt` are **absent**, not merely unwritable, with a control showing the probe can tell those
+        apart — the distinction the first `$HOME` row got wrong.
+
+        Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 44".

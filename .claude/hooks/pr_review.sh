@@ -1093,7 +1093,8 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 #   CONNECT api.anthropic.com:80                403 Forbidden, recorded
 #   the refusal log after the run                names both destinations
 #   the proxy killed, forwarder still bound      ECONNRESET on every destination
-#   write /var/tmp, $HOME, /srv                  all refused
+#   write /var/tmp, /srv                         refused (EROFS)
+#   write $HOME                                  ALLOWED, onto the tmpfs
 #   /srv, /opt, /mnt                             STILL PRESENT — ruling 2
 #
 # **And the real client, not a probe**: `claude -p` under these exact flags,
@@ -1331,7 +1332,19 @@ OUT="$PRIV/out.md"
 #                        since bwrap takes the last of the two.
 #   --setenv HTTPS_PROXY the one route out: the forwarder on loopback, to the
 #                        proxy on a Unix socket, to the API and nowhere else.
-#   --die-with-parent    a hook that is killed does not leave a reviewer running.
+#   --die-with-parent    a hook that is killed does not leave a reviewer running
+#                        — **once the hook actually dies**, which for a signal
+#                        sent to the shell *alone* is not at once (F14). dash
+#                        defers a trapped signal while a foreground child runs,
+#                        so a `TERM` to the hook's pid is held until the model
+#                        call returns: measured at 5.7s against a 6s child,
+#                        where the same hook without the traps died in 0.0s.
+#                        Ctrl-C in a terminal signals the whole process group and
+#                        does exit at once, which is the case that prompted the
+#                        traps, so ordinary use is unaffected. Running the review
+#                        in the background and `wait`ing on it would close the
+#                        rest; it is not done, and the limit is stated here
+#                        rather than left for the next reader to measure.
 #   --new-session        a fresh session keyring, and no TIOCSTI into our tty.
 #
 # `$OUT` is redirected by the *outer* shell, so the sandbox needs no write access

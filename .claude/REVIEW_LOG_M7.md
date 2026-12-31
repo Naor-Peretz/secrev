@@ -3824,7 +3824,13 @@ absent. Fourteen rows, all as required:
   in the refusal log **with the destination asked for**;
 * the proxy killed while the forwarder is still bound: `ECONNRESET` on every
   destination, so a dead proxy is no route rather than a direct one;
-* writes to `/var/tmp`, `$HOME` and `/srv`: all refused;
+* writes to `/var/tmp` and `/srv`: refused with EROFS. **`$HOME` is allowed**,
+  onto the tmpfs, and this line said "all refused" for one commit (F11) — a row
+  twenty-four lines above it in the same comment block already read `write
+  /home/naor/probe ALLOWED, onto the tmpfs`, and the launcher depends on `mkdir
+  -p "$HOME"` succeeding. The write reaches nothing on the host, so it was a
+  record claiming more confinement than exists rather than a leak, which is the
+  stale-measurement failure in the paragraph that warns about it;
 * `/srv`, `/opt`, `/mnt`: **still present** — this commit's own limit, and
   ruling 2's subject.
 
@@ -4045,4 +4051,263 @@ the right one** — the same defect as the code it was checking, in the checker.
 
 So three fixes are verified and the verification is the part that needed three
 attempts.
+
+### Round 2 of the proxy commit — four findings, none blocking, all correct
+
+All four blocking findings of round 1 were resolved as fixed, and the four that
+replaced them are notes. Each is a defect in what this commit adds, so each is
+fixed rather than recorded.
+
+**F12 is the one that matters, and it is the lesson of this very branch arriving
+on the branch.** Four of round 1's fixes could each be reverted with every test
+still green:
+
+```
+signal traps gone (F3)   PASS PASS PASS
+|| true gone (F6)        PASS PASS PASS
+MASKED test gone (F7)    PASS PASS PASS
+early bytes gone (F8)    PASS PASS PASS
+```
+
+Nothing in `tests/` sent a signal or named the traps, `_hidden`, `SANDBOX_PY` or
+early bytes; the verification was scratchpad probes, which this log had just
+finished describing as the thing that is not a control. **F3 matters most**,
+because it is what takes the API key off disk after Ctrl-C.
+
+Four committed controls answer it. **Three** of them carry an in-test
+control-for-the-control — the fourth, the early-bytes test, makes one run and one
+assertion, and what shows it can fail is the mutation run rather than a
+comparison inside it. ("Each carries its own" is what this sentence claimed, and
+F3 counted them.) Three were measured by a probe that first measured something
+else:
+
+* **the signal test** runs the shipped `trap` lines with a background child and
+  signals the shell alone, then compares against the same program with the
+  handlers removed — without that comparison, "the directory went" would not
+  show that the handlers took it. The hook assertion tests the **whole line**,
+  `trap 'exit 143' TERM`, not `trap 'exit 1` and `' TERM` separately, which both
+  occur elsewhere and would have passed on a hook handling nothing;
+* **the missing-proxy test** lifts the real block out of `pr_review.sh` and runs
+  it, with the control being the same block without `|| true`, which dies before
+  the check;
+* **the interpreter test** asserts `$MASKED` is consulted *and* drives the real
+  block, with its unmasked control under `/var/tmp` — `/tmp` is one of the five
+  fixed prefixes, so a control placed there reads as a failure;
+* **the early-bytes test** sends head and payload in one `sendall`.
+
+Seven reverts derived from the fixes, covering all **four** F12 named — three
+spellings of the signal handlers and two of the `$MASKED` test among them — each
+caught by its own control against a green baseline. ("F12's five" is what this
+sentence said; the table has four rows. The fifth line of the reviewer's output
+was the forwarder, which is not one of the four fixes — and calling it a fifth
+*row* was the next round's correction to this correction.)
+
+**F11: the new table row said writes to `$HOME` are refused and they succeed**,
+onto the tmpfs — contradicted by a row twenty-four lines above it in the same comment
+block, and by the launcher's own `mkdir -p "$HOME"`. A record claiming more
+confinement than exists rather than a leak, since the write reaches nothing on
+the host: the stale-measurement failure, in the commit whose own paragraph warns
+about it.
+
+**F13: item 33's header still read "owner milestone M8" for a body that now
+carries ruling 2 as M7's.** That is F5 a second time, one commit later, in the
+item F5 pointed at — and `BRIEF_M7.md` names ruling 2 nowhere, so someone closing
+M7 by scanning headers would have skipped it. Item 33's header now splits the
+ownership, and **item 44** is ruling 2's own unticked M7 box, carrying the
+before-measurements so the inversion has something to be checked against.
+
+**F14: a signal sent to the hook alone no longer stops it until the review
+finishes.** dash defers a trapped signal while a foreground child runs, so a
+`TERM` to the hook's pid is held for the rest of the model call — 5.7s against a
+6s child, where the untrapped hook died in 0.0s. So the args table's
+"a hook that is killed does not leave a reviewer running" is not true of a
+trapped `TERM` or `HUP`. Ctrl-C signals the whole group and still exits at once,
+which is the case the traps were for. The fix would be to background the review
+and `wait`; the limit is stated in the table instead, where the claim is.
+
+The filtered list is worth one line: the reviewer declined the `resolv.conf` bind
+as "no longer useful with the network unshared, but harmless". It is right on
+both counts, and ruling 2's commit is where it goes, since that is the one
+rebuilding the mount set.
+
+### Round 4 of the proxy commit — the control that tested two of three signals
+
+F2 and F3 fixed; F1 stays open and narrower, which is the fifth time in this
+branch a fix has answered the case that was demonstrated rather than the class
+behind it. Six mutations still passed, each one leaking the key or the proxy:
+
+```
+INT commented                    PASS PASS
+HUP commented                    PASS PASS
+INT+HUP commented                PASS PASS
+second EXIT trap drops PRIV      PASS PASS
+second EXIT trap commented       PASS PASS
+handlers reset after 2nd trap    PASS PASS
+```
+
+and the reviewer ran the lifted text to show what four of them leak:
+
+```
+shipped                   SIGINT   rc=130 key on disk=False proxy alive=False
+INT commented             SIGINT   rc=-2  key on disk=True  proxy alive=True
+HUP commented             SIGHUP   rc=-1  key on disk=True  proxy alive=True
+2nd EXIT trap drops PRIV  SIGINT   rc=130 key on disk=True  proxy alive=False
+2nd EXIT trap commented   SIGINT   rc=130 key on disk=False proxy alive=True
+```
+
+**Three causes, and each is the same error in a different place: the test
+executed one case and read the rest.**
+
+* **Only `SIGTERM` was sent.** `INT` and `HUP` rested on a substring match, which
+  a comment satisfies — and `INT` is Ctrl-C, the case the docstring itself calls
+  ordinary use. So "a commented-out handler is a handler that is not there", the
+  sentence round 3 added, was true of one signal in three.
+* **It ran the wrong `EXIT` trap.** The span lifts the trap set beside the
+  `mktemp`; the trap set beside the proxy **replaces** it, long before
+  `bwrap.args` is written. The trap that actually removes the key was never run,
+  so nothing checked that it still removes `$PRIV` — or that it still kills the
+  proxy, since the second test anchored on `trap 'kill "$PROXY_PID"` anywhere in
+  the file and so **lifted the text out of a comment** and ran it as live code.
+* And the control kept one handler: `_hook_block` ends the span *at* the `HUP`
+  line, so a replacement written with a trailing newline silently did nothing for
+  that one. Found by the control-for-the-control, which is the only reason it was
+  not shipped as two signals tested and one not.
+
+The two tests are now **one**, running the real sequence — the span, then the
+trap that replaces its `EXIT` trap — and sending **each** of the three signals,
+checking the exit code, the directory and a stand-in for the proxy every time.
+The second trap is anchored to the start of a line. A second, static test holds
+that no `trap -` and no re-trapping of the three appears below them, because the
+region between the handlers and that trap is the whole `bwrap` build and does not
+run standalone: executed where it can be executed, read where it cannot, and said
+which is which.
+
+Eleven mutations now — the reviewer's full table, the six that passed included —
+all eleven caught against a green baseline.
+
+**F4** caught the control's leftover handler, already found by its own assertion,
+and a wording error in round 3's own correction: "the fifth row of F12's table"
+when the table has four rows and the forwarder was a fifth line of the output.
+A correction that introduces a smaller version of the error it corrects.
+
+### Round 3 of the proxy commit — the control that tested a copy of the fix
+
+One blocking finding and two notes, all three correct, and the blocking one is
+**F12's shape inside F12's own answer**.
+
+**F1: the signal test passed with the hook's handlers commented out.** The
+docstring said "Run against the shipped trap lines rather than a copy of them",
+and the paragraph above said it "runs the shipped `trap` lines". Neither was
+true: it executed a hard-coded `traps` string, and searched the hook only with
+`"trap 'exit 143' TERM" in hook`, which matches a comment and ignores position.
+Four mutations, each reinstating a defect the test's own name rules out:
+
+```
+signal baseline                                 PASS
+traps deleted                                   FAIL
+traps commented out                             PASS
+traps moved to end of file                      PASS
+EXIT traps no longer remove $PRIV               PASS
+EXIT trap no longer kills proxy                 PASS
+```
+
+So the committed control answering F12 caught outright deletion and nothing else
+— while the record beside it claimed the stronger thing. Twice now in this branch
+a test has been written to close "no committed control" and has itself tested a
+copy; the distance between the two is one function the first time and one string
+the second.
+
+The rewrite **lifts the span** from `WORK=$(mktemp -d); PRIV=$(mktemp -d)` to the
+`HUP` handler and runs it, so a commented-out handler is a handler that is not
+there, and asserts the span is under forty lines, which is the position test —
+handlers below the model call leave every line above unprotected, and the lifted
+span would stretch to wherever they went. A second test,
+`test_an_interrupted_hook_takes_the_egress_proxy_with_it`, lifts the `EXIT` trap
+line and runs it with a child standing in for the proxy, because the handlers
+only matter for what that trap then does, and it does **two** things. The
+substring assertion is kept beside them, since it is what names the exit codes:
+128+n is what makes a handler *run* the `EXIT` trap rather than replace it, and
+`trap ':' TERM` would survive the span test by exiting 0 through a path the trap
+still cleans up.
+
+Seven mutations now, the reviewer's four and three neighbours, each caught
+against a green baseline.
+
+**F2: the same test could fail against correct code.** It printed `$PRIV` before
+installing any handler, so the parent could signal into the window where none
+existed — the reviewer measured 10 failures in 800 runs with four workers and
+none serially. The failure would have read "an interrupted hook left its private
+directory on disk", which would be false, and it is the "worked until the machine
+was loaded" pattern the hook's own readiness comment warns about. The `echo` now
+comes after the handlers and the child. Measured both ways, 400 runs each with
+four workers: the shipped order left the directory **0** times, the first
+version's order **7**, those seven exiting `-15` — killed with no handler having
+run.
+
+**F3: three statements in the previous round's record were wrong.** The
+contradicting row is twenty-four lines above, not eight. The seven reverts cover
+F12's **four** fixes, not five — the forwarder was a fifth line of the reviewer's
+output and not a row of F12's table, which has four, and the first attempt at
+this correction said "fifth row" while the paragraph it corrected said "four
+rows" two sections away. And "each carries its own control-for-the-control" is
+true of three of the four tests: the early-bytes test makes one run and one
+assertion, and what shows it can fail is the mutation run. All three were counts
+or distances stated beside the thing they count, which is the cheapest kind of
+claim to check and the easiest to write without checking.
+
+## Ledger item 44
+
+Owner ruling 2 of 2026-12-30: the masking becomes an allowlist. No review rounds
+yet — the work is the commit after ruling 1's — so what this section holds is the
+**before** measurement, written down before the change so the inversion has
+something to be checked against rather than a claim to be agreed with.
+
+### What is reachable today, with the mount set as ruling 1 left it
+
+Measured from inside the sandbox through a script, not through Bash and Read:
+
+```
+/srv, /opt, /mnt                             PRESENT
+write /var/tmp, /srv                         refused (EROFS)
+write $HOME                                  ALLOWED, onto the tmpfs
+/run/docker.sock                             absent (/run is masked)
+read ~/.ssh, ~/.claude/.credentials.json     ENOENT (/home is masked)
+```
+
+So the shape of the gap is: **readable, not writable, and only outside the five
+masked directories.** `--ro-bind / /` shows the whole filesystem and five
+`--tmpfs` entries cover known directories over it, which is a denylist — the
+polarity H-2 and P3 refuse, and the one this project's founding finding was
+about. A pathname socket under any unmasked directory is reachable for the reason
+round 4's F13 found and ruling 1 then used in the other direction: a read-only
+bind does not stop `connect()`.
+
+### What has to hold afterwards, and the trap to avoid
+
+`/srv`, `/opt` and `/mnt` must be **absent**, not merely unwritable, and the
+probe must have a control showing it can tell those two apart. That distinction
+is exactly what the first `$HOME` row got wrong (F11): "refused" was recorded for
+a path that is writable onto a tmpfs, because the probe asked whether a write
+failed rather than whether the path was there.
+
+The owner's test of whether the inversion went all the way is that the code gets
+**shorter**: when only what the reviewer needs is bound in, the five `--tmpfs`
+entries and the "mounted only where it exists" logic have nothing left to do. If
+the diff adds lines, the inversion is a sixth mask wearing an allowlist's name.
+
+### The bind set, measured rather than guessed
+
+From an earlier probe, kept here because it is the input to the work:
+**required** — `/usr`, `/bin`, `/lib`, `/lib64`, claude's two directories, and
+the CA bundle (`/etc/ssl/certs` with `/usr/share/ca-certificates`; without them
+`ssl` reports **0 roots**). **Not needed** — `/sbin`, `/etc/ld.so.cache`,
+`/etc/passwd` with `/etc/group`, `/etc/alternatives`, and `/etc/resolv.conf`,
+which confirms the owner's parenthetical: with the proxy outside the namespace
+resolving the host, nothing inside needs DNS.
+
+One claim in the hook is already known false and belongs to this commit: the
+comment saying the reviewer needs ripgrep. There is no ripgrep binary — `rg` is
+a shell function wrapping `claude.exe` — so the bind set must not carry an entry
+for it, and the sentence must not survive the commit that would make it the
+reason for one.
 

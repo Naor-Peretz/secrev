@@ -29,11 +29,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -3895,6 +3897,347 @@ def test_the_proxy_refuses_every_destination_but_the_one_allowed() -> None:
     finally:
         allowed_srv.close()
         other_srv.close()
+
+
+def _hook_block(hook: str, start: str, end_anchor: str) -> str:
+    """A span of `pr_review.sh`, lifted so a test runs the shipped text itself."""
+    begin = hook.index(start)
+    return hook[begin : hook.index("\n", hook.index(end_anchor, begin))]
+
+
+def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
+    """`$PRIV` holds the API key, and `/bin/sh` here runs `EXIT` only on an exit.
+
+    dash runs an `EXIT` trap on a normal exit and **not** on `INT`, `TERM` or
+    `HUP`, so without the signal handlers an interrupted hook left the egress
+    proxy listening on the host **and `$PRIV` on disk**, where `bwrap.args`
+    carries `ANTHROPIC_API_KEY` as a `--setenv` argument. Ctrl-C during a slow
+    commit is ordinary use.
+
+    **This is the third version, and the first two each tested something next to
+    the thing** (F12, then F1 twice). The first ran a hard-coded copy of the trap
+    lines. The second lifted the hook's own text but got three things wrong, each
+    of which let a mutation through that leaks the key or the proxy:
+
+      * it sent only `SIGTERM`, so `INT` and `HUP` rested on a substring match
+        that a **comment** satisfies — and `INT` is Ctrl-C, the case the docstring
+        above calls ordinary use;
+      * it lifted the **first** `EXIT` trap, which the one beside the proxy
+        *replaces* long before `bwrap.args` is written, so the trap that actually
+        removes the key was never run;
+      * and it anchored that second trap on `trap 'kill "$PROXY_PID"` anywhere in
+        the file, so a commented-out trap matched and the text after the `# ` was
+        run as live code.
+
+    So this one runs **the real sequence** — the span that creates the
+    directories and installs the handlers, then the trap that replaces the first
+    one — and sends **each** of the three signals, checking the exit code, the
+    directory and a stand-in for the proxy every time.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    signals = (
+        ("INT", signal.SIGINT, 130),
+        ("TERM", signal.SIGTERM, 143),
+        ("HUP", signal.SIGHUP, 129),
+    )
+
+    span = _hook_block(hook, "WORK=$(mktemp -d); PRIV=$(mktemp -d)", "trap 'exit 129' HUP")
+    # **Where the handlers are is half the property.** Moving them below the
+    # model call leaves every line above unprotected, and the lifted span would
+    # then stretch to wherever they went — so its length is the position test.
+    assert len(span.splitlines()) < 40, (
+        "the signal handlers are no longer set beside the mktemp that creates "
+        "$WORK and $PRIV; every line between the two is then a window in which an "
+        "interrupt leaves the directory holding the API key on disk"
+    )
+    # **Anchored to the start of a line.** Searching the whole file for
+    # `trap 'kill "$PROXY_PID"` matches `# trap 'kill …` as well, and returns the
+    # text after the `# ` — so a commented-out trap was lifted and run as live
+    # code, and the test passed on a hook that no longer kills the proxy.
+    second = _hook_block(hook, '\ntrap \'kill "$PROXY_PID"', "' EXIT").lstrip("\n")
+    assert second.startswith("trap "), (
+        "the EXIT trap beside the egress proxy is no longer a line of its own; it "
+        "is the trap that is live when the key reaches $PRIV/bwrap.args, so this "
+        "test would otherwise check the one it replaces"
+    )
+    assert 'kill "$PROXY_PID"' in second and '"$PRIV"' in second, (
+        "the hook's live EXIT trap no longer kills the egress proxy and removes "
+        "$PRIV; an interrupted review then leaves a proxy listening on the host, "
+        "or the reviewer's API key on disk, or both"
+    )
+
+    # The lifted traps remove five paths this test does not create. `set -u`
+    # would make the trap itself fail on them, so they are given names.
+    preamble = (
+        "set -eu\n"
+        "VERDICT_PY=$(mktemp); GIT_SAFE=$(mktemp); SYSPY_LIB=$(mktemp)\n"
+        "CACHED_CARRIED=$(mktemp); FINDINGS_SRC=$(mktemp)\n"
+    )
+    # `echo` *after* the handlers and the child, never before (F2). Printing the
+    # path first let the parent signal into the window where no handler existed:
+    # measured leaving the directory 7 times in 400 runs with four workers, and
+    # never serially — a test that can fail against correct code, and the "worked
+    # until the machine was loaded" pattern the readiness comment warns about.
+    middle = "sleep 30 &\nPROXY_PID=$!\n"
+    tail = 'printf "key" >"$PRIV/bwrap.args"\nsleep 30 &\necho "$PRIV $PROXY_PID"\nwait\n'
+
+    def run(text: str, sig: signal.Signals) -> tuple[int, bool, bool]:
+        proc = subprocess.Popen(
+            ["/bin/sh", "-c", preamble + text + "\n" + middle + second + "\n" + tail],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert proc.stdout is not None
+        priv, _, pid = proc.stdout.readline().strip().partition(" ")
+        # The hook's own shape: the signal goes to the shell alone, not the group.
+        proc.send_signal(sig)
+        try:
+            rc = proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:  # pragma: no cover - would be a hang
+            proc.kill()
+            rc = proc.wait()
+        deadline = time.monotonic() + 5.0
+        alive = True
+        while time.monotonic() < deadline:
+            try:
+                os.kill(int(pid), 0)
+            except OSError:
+                alive = False
+                break
+            time.sleep(0.05)
+        if alive:  # pragma: no cover - only on failure
+            with contextlib.suppress(OSError):
+                os.kill(int(pid), signal.SIGKILL)
+        left = Path(priv).exists()
+        if left:  # pragma: no cover - only on failure
+            shutil.rmtree(priv, ignore_errors=True)
+        return rc, left, alive
+
+    # **Without the trailing newline**, because `_hook_block` ends the span *at*
+    # the `HUP` line: with `\n` in the pattern that one replacement silently did
+    # nothing, HUP stayed handled in the "control", and the control-for-the-control
+    # below reported it — which is the only reason this was found rather than
+    # shipped as two signals tested and one not.
+    control = span
+    for name, _sig, code in signals:
+        control = control.replace(f"trap 'exit {code}' {name}", "")
+    assert all(f"' {name}" not in control for name, _s, _c in signals), (
+        "the control still installs a handler, so it is not a control: every one of "
+        "the three lines must be gone from it"
+    )
+
+    for name, sig, code in signals:
+        rc, left, alive = run(span, sig)
+        assert rc == code, (
+            f"a {name} to the hook did not exit {code}, but {rc}; the conventional "
+            "128+n is what makes the handler run the EXIT trap rather than replace it"
+        )
+        assert not left, (
+            f"a {name} left the hook's private directory on disk, and that directory "
+            "holds the reviewer's API key in bwrap.args"
+        )
+        assert not alive, (
+            f"a {name} left the process standing in for the egress proxy running, so "
+            "the real one keeps listening on the host for the life of the session"
+        )
+        # The control, for this signal: without the handlers the directory must
+        # survive. Otherwise "the directory went" says nothing about the handlers.
+        _rc, left_without, _alive = run(control, sig)
+        assert left_without, (
+            f"the control did not reproduce the defect for {name}, so this test "
+            "proves nothing: without the signal handlers the directory must survive"
+        )
+
+
+def test_the_signal_handlers_are_not_cleared_further_down() -> None:
+    """A handler set at the top and reset below it is no handler at all.
+
+    The executed test above runs the span that installs the handlers and the trap
+    that replaces the first `EXIT` trap, and nothing in between — so a `trap -`
+    added between them, or a second `trap … INT`, would be invisible to it. That
+    region is the proxy startup and the whole `bwrap` build, which does not run
+    standalone, so this is the part that has to be read rather than executed.
+    """
+    # `_shell_code` strips comments, which is the point: a commented-out
+    # `trap - INT` is not a clearing, and a live one must not hide behind the
+    # fact that the file also mentions it in prose.
+    code = _shell_code(HOOKS / "pr_review.sh")
+    for name, exit_code in (("INT", 130), ("TERM", 143), ("HUP", 129)):
+        first = code.index(f"trap 'exit {exit_code}' {name}")
+        after = code[first + 1 :]
+        assert f"trap - {name}" not in after and f"trap -- {name}" not in after, (
+            f"pr_review.sh clears its {name} handler further down, so every line "
+            "after that point is a window in which an interrupt leaves $PRIV — and "
+            "the API key inside it — on disk"
+        )
+        for other in re.finditer(rf"trap\s+'([^']*)'\s+{name}\b", after):
+            assert other.group(1) == f"exit {exit_code}", (
+                f"pr_review.sh re-traps {name} further down with {other.group(1)!r} "
+                f"instead of `exit {exit_code}`; a handler that does not exit leaves "
+                "the EXIT trap unrun, and with it the key on disk"
+            )
+
+
+def test_a_missing_proxy_file_reaches_the_no_verdict_rather_than_set_e() -> None:
+    """The refusal has to be the one the records describe (F6).
+
+    With the proxy in neither HEAD, the index nor the tree, the last `cat` failed,
+    `set -e` ended the hook there, and it exited **1** — which in this protocol
+    means *blocking findings* — with no explanation printed. It failed closed, so
+    nothing was permitted; but the review log and four fixture comments stated the
+    `no_verdict` behaviour as fact, and "exits 1 with a `cat` error" is not that.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    block = _hook_block(
+        hook, '{ git_ro show "HEAD:.claude/hooks/pr_review_proxy.py"', '[ -s "$PROXY_PY" ]'
+    )
+    preamble = (
+        "set -eu\n"
+        "PRIV=$(mktemp -d)\n"
+        'PROXY_PY="$PRIV/proxy.py"\n'
+        'no_verdict() { echo "NO_VERDICT: $1"; exit 0; }\n'
+        "git_ro() { return 1; }\n"
+        "ROOT=/nonexistent-for-this-test\n"
+    )
+    out = subprocess.run(
+        ["/bin/sh", "-c", preamble + block],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "NO_VERDICT" in out.stdout, (
+        "a missing egress proxy no longer reaches no_verdict; set -e ends the hook at "
+        f"the failing read instead, exiting {out.returncode} with no explanation, and "
+        "exit 1 in this protocol means blocking findings"
+    )
+    control = block.replace("\\\n  || true; }", "; }")
+    assert control != block, "the control could not be built: `|| true` is gone from the block"
+    out = subprocess.run(
+        ["/bin/sh", "-c", preamble + control],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "NO_VERDICT" not in out.stdout, (
+        "the control did not reproduce the defect, so this test proves nothing: without "
+        "`|| true` the block must die before the size check"
+    )
+
+
+def test_the_forwarders_interpreter_is_tested_against_the_paths_actually_masked() -> None:
+    """`$MASKED`, not a list of five prefixes (F7).
+
+    `$HOME` and the repository are masked **by their own resolved paths**, so a
+    home at `/data/dev` passed a test naming `/home /tmp /run /var/lib /var/snap`
+    and was then hidden inside the sandbox. The forwarder would not bind, the
+    review would end after ten seconds with "did not bind", and the real error
+    goes to `2>/dev/null`. Safe and silent, and the F19/F23 shape a third time: a
+    claim about the mechanism written as a list of this machine's paths.
+    """
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    block = _hook_block(hook, 'SANDBOX_PY="$SYSPY"', '[ -x "$SANDBOX_PY" ]')
+    assert "$MASKED" in block, (
+        "the interpreter fallback no longer consults $MASKED, so an interpreter under a "
+        "path masked by its own name — $HOME, or the repository — passes the test and is "
+        "then absent inside the sandbox"
+    )
+
+    def sandbox_py(syspy: str, masked: str) -> str:
+        program = (
+            f"set -eu\nSYSPY={syspy}\nMASKED='{masked}'\n"
+            'no_verdict() { echo "NO_VERDICT: $1"; exit 0; }\n'
+            f"{block}\n"
+            'echo "GOT=$SANDBOX_PY"\n'
+        )
+        out = subprocess.run(
+            ["/bin/sh", "-c", program],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        got = [x for x in out.stdout.splitlines() if x.startswith("GOT=")]
+        return got[0][4:] if got else out.stdout.strip()
+
+    masked = "/data/dev\n/srv/repo"
+    assert sandbox_py("/data/dev/venv/bin/python3", masked) == "/usr/bin/python3", (
+        "an interpreter under a path masked by its own name was kept, so the forwarder "
+        "would look for it inside the sandbox where the tmpfs has replaced it"
+    )
+    # **The control runs under `/var/tmp`, not `/tmp`.** A path under `/tmp` is
+    # masked by one of the five fixed prefixes, so the fallback fires correctly
+    # and a control placed there reads as a failure — which it did, twice, while
+    # this was being written.
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as unmasked:
+        real = Path(unmasked) / "python3"
+        real.write_text('#!/bin/sh\nexec /usr/bin/python3 "$@"\n')
+        real.chmod(0o755)
+        assert sandbox_py(str(real), masked) == str(real), (
+            "an interpreter under no masked path was replaced anyway; the fallback has "
+            "become unconditional, which hides a real missing-interpreter case behind "
+            "/usr/bin/python3"
+        )
+
+
+def test_the_proxy_forwards_bytes_that_arrive_with_the_connect_head() -> None:
+    """A client that sends its TLS hello early must not lose it (F8).
+
+    `_read_head` reads in chunks and stops at `\\r\\n\\r\\n`, so bytes in the same
+    segment as the CONNECT sat in `head` with nothing forwarding them: the
+    upstream waited for a hello that had been read and discarded, and the
+    docstring's "spliced byte for byte" was false in that case. The current
+    `claude` waits for the 200, which is why a live review worked.
+    """
+    proxy = _load_proxy()
+    port, _hits, srv = _one_shot_listener()
+    received: list[bytes] = []
+
+    def collect() -> None:
+        try:
+            sock, _ = srv.accept()
+        except OSError:
+            return
+        with sock:
+            sock.settimeout(5.0)
+            try:
+                received.append(sock.recv(200))
+            except OSError as exc:
+                received.append(f"({type(exc).__name__})".encode())
+
+    srv.close()
+    srv2 = socket.socket()
+    srv2.bind(("127.0.0.1", 0))
+    srv2.listen(2)
+    srv2.settimeout(6.0)
+    port = srv2.getsockname()[1]
+    srv = srv2
+    threading.Thread(target=collect, daemon=True).start()
+
+    allow = f"127.0.0.1:{port}"
+    here, there = socket.socketpair()
+    threading.Thread(
+        target=lambda: proxy._handle(there, allow, None),  # type: ignore[attr-defined]
+        daemon=True,
+    ).start()
+    here.settimeout(6.0)
+    try:
+        # The head and the payload in ONE write, as an early TLS hello arrives.
+        here.sendall(f"CONNECT {allow} HTTP/1.1\r\nHost: x\r\n\r\nEARLY-BYTES".encode())
+        with contextlib.suppress(OSError):
+            here.recv(100)
+        deadline = time.monotonic() + 6.0
+        while not received and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        here.close()
+        srv.close()
+
+    assert received and b"EARLY-BYTES" in received[0], (
+        "bytes arriving in the same segment as the CONNECT head are dropped, so a "
+        f"client that sends its hello early hangs (upstream saw {received!r})"
+    )
 
 
 def test_session_start_reports_the_marker_and_says_when_the_brief_is_absent() -> None:
