@@ -5091,6 +5091,28 @@ refusal has to hold. That is the future client release the ruling is about,
 simulated at the one seam where it can be — a mutation cannot express "and also
 measure them next year".
 
+### The alert that arrived from CI after a green local gate
+
+`py/insecure-protocol`, twice: the proxy's upstream `ssl.create_default_context()`
+and the test helper's client context. Both local gates had just passed, and both
+pushes went out before it appeared, because **CodeQL is `--sast` and `--sast` is
+not in the default gate**.
+
+The query reports the call as allowing TLSv1 because it does not model the floor
+`create_default_context` already sets, so no handshake here was ever weak. That
+makes it the kind of alert it is tempting to suppress. Acting on it is one line —
+`ctx.minimum_version = ssl.TLSVersion.TLSv1_2` — and it answers both the alert and
+the thing behind it, which a suppression answers only the first of: a default is a
+thing that can move, and nothing here would notice if it did. The leaf context got
+the same line although CodeQL had not flagged it.
+
+Excluding `tests/harness/` from the scan was the other option available and is the
+wrong polarity: it would stop CodeQL looking at the guard suite in order to quiet
+one alert in it.
+
+Verified with `check.sh --sast` locally rather than inferred from the edit, since
+the whole reason the alert was a surprise is that nobody ran it.
+
 ### A mutation that measured something else, and how it announced itself
 
 The mutation removing `--leaf-cert` from the hook deleted the flags line

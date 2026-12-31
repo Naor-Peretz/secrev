@@ -7619,6 +7619,12 @@ def _request_through(sock: Path, cafile: Path, request: bytes) -> str:
         if not first.startswith(b"HTTP/1.1 200"):
             return first.split(b"\r\n", 1)[0].decode("latin-1", "replace")
         ctx = ssl.create_default_context(cafile=str(cafile))
+        # Stated, not inherited — the same line as the proxy's upstream context, and
+        # for the same two reasons: a default can move, and CodeQL reports the call
+        # without it (`py/insecure-protocol`). Excluding `tests/harness/` from the
+        # scan was the other option and is the wrong polarity, since it would stop
+        # CodeQL looking at the guard suite in order to quiet one alert.
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         # `h2` first, so the downgrade is the proxy's doing and not the client's.
         ctx.set_alpn_protocols(["h2", "http/1.1"])
         with ctx.wrap_socket(client, server_hostname="api.anthropic.com") as tls:

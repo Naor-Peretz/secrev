@@ -2565,6 +2565,20 @@ stronger fact's words is the thing this project keeps finding in other people's 
         without `openssl` a failure of the guard suite rather than a quiet pass, which covers the
         first branch's premise.
 
+        **CodeQL found the one thing none of the local checks looked at**, and it is the kind of
+        alert worth acting on rather than suppressing: `py/insecure-protocol` on both
+        `ssl.create_default_context()` calls, the proxy's upstream context and the test helper's
+        client. The query reports the call as allowing TLSv1 because it does not model the floor
+        `create_default_context` already sets, so the handshake was never actually weak — but a
+        default is a thing that can move, and `ctx.minimum_version = ssl.TLSVersion.TLSv1_2` answers
+        the alert and the underlying point in one line, where a suppression answers only the first.
+        The leaf context gained the same line, which CodeQL had not flagged. Excluding
+        `tests/harness/` from the scan was the other option and is the wrong polarity: it would stop
+        CodeQL looking at the guard suite in order to quiet one alert. **Verified locally with
+        `check.sh --sast`**, not inferred from the rewrite — the alert arrived from CI after a push
+        whose local gates were green, which is what `--sast` existing and not being in the default
+        gate costs.
+
         **One mutation measured something else, and its runtime is what said so.** The one removing
         `--leaf-cert` deleted the flags line including its trailing backslash, leaving a blank line
         inside the continuation — so the command ended at `--allow` and `--log`/`--ready` never
