@@ -4431,6 +4431,27 @@ written to catch it. It does not change the result: a renamed test is absent fro
 the baseline either way, and every mutation's delta is computed from the names the
 run actually reported.
 
+- **macOS CI failed on a test's own control, honestly.**
+  `test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind` reported "the
+  control did not reproduce the defect for INT" — not a defect in the hook, but
+  the control saying it could not distinguish. The cause: `dash` leaves an `EXIT`
+  trap unrun when an uncaught fatal signal kills it and **`bash` runs it anyway**,
+  and macOS's `/bin/sh` is bash. Measured on Linux as well — `/bin/dash` and this
+  `/bin/sh` leave the directory, `/bin/bash` removes it — so the control's premise
+  was true of the shell in front of it and false of the rule, the pattern this
+  milestone keeps finding.
+  Keyed on the **behaviour**, asked of the shell, rather than on `sys.platform`:
+  the platform is not what decides it, and a Linux `/bin/sh` could be bash too.
+  Neither branch is silent — where the shell runs the trap regardless, the
+  handlers are belt-and-braces and the property holds *more* strongly, so that is
+  asserted rather than skipped, which also catches a bash-like shell that leaves
+  the directory behind.
+  **And the branch is now checkable without a runner**, which is the part worth
+  keeping: forcing the probe to report bash semantics on a dash machine failed, as
+  it should — the condition and the behaviour are coupled, so lying about one
+  measures nothing. `SECREV_ATTACK_SH` names the shell for the probe *and* the
+  subprocesses together, and under `/bin/bash` the whole file passes at 266. A
+  branch only a macOS runner can take is a branch only a macOS runner can check.
 - **CodeQL failed the commit** on `py/incomplete-url-substring-sanitization`:
   `"api.anthropic.com:80" in proxy._requested(...)`, read as a URL sanitizer. It is
   a false positive — the assertion asks what a *log line* says and decides nothing

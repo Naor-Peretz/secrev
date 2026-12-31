@@ -24,11 +24,13 @@ from __future__ import annotations
 import ast
 import atexit
 import contextlib
+import functools
 import importlib._bootstrap_external
 import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -3967,6 +3969,52 @@ def _hook_block(hook: str, start: str, end_anchor: str) -> str:
     return hook[begin : hook.index("\n", hook.index(end_anchor, begin))]
 
 
+# The shell the interrupted-hook test runs the hook's lifted traps under. It is
+# `/bin/sh` — what the hook itself runs under — and it is a variable **so the
+# other shell's branch can be measured without a macOS runner**: `dash` leaves an
+# `EXIT` trap unrun after an uncaught fatal signal and `bash` runs it, macOS's
+# `/bin/sh` is bash, and a branch nobody can take locally is a branch nobody can
+# check. `SECREV_ATTACK_SH=/bin/bash` runs this file against the macOS semantics.
+# It changes no behaviour of the hook or the guards; it only says which shell this
+# one test's probe and subprocesses use, and both read it, so they cannot disagree.
+_SH = os.environ.get("SECREV_ATTACK_SH", "/bin/sh")
+
+
+@functools.lru_cache(maxsize=1)
+def _sh_leaves_an_exit_trap_unrun() -> bool:
+    """Does the shell leave an `EXIT` trap unrun when a fatal signal kills it?
+
+    `dash` does; `bash` runs the trap anyway. The control in the interrupted-hook
+    test below depends on "does" — without the handlers the directory must
+    survive — so on a `/bin/sh` that is bash the control cannot reproduce the
+    defect and says so, which is what happened on the macOS runner.
+
+    **Asked of the shell rather than of `sys.platform`.** macOS's `/bin/sh` is
+    bash, but the platform is not what decides this: a Linux `/bin/sh` could be
+    bash too, and measuring it keeps the test's own premise honest on a machine
+    neither of us has seen. Measured here: `/bin/dash` and Linux's `/bin/sh`
+    leave the directory, `/bin/bash` removes it.
+
+    Cached, because the test asks three times and each call costs a process and a
+    signal.
+    """
+    scratch = tempfile.mkdtemp()
+    program = f"trap 'rm -rf {shlex.quote(scratch)}' EXIT\nsleep 30 &\necho ready\nwait\n"
+    proc = subprocess.Popen([_SH, "-c", program], stdout=subprocess.PIPE, text=True)
+    assert proc.stdout is not None
+    proc.stdout.readline()
+    proc.send_signal(signal.SIGINT)
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:  # pragma: no cover - would be a hang
+        proc.kill()
+        proc.wait()
+    time.sleep(0.3)
+    survived = Path(scratch).exists()
+    shutil.rmtree(scratch, ignore_errors=True)
+    return survived
+
+
 def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
     """`$PRIV` holds the API key, and `/bin/sh` here runs `EXIT` only on an exit.
 
@@ -4049,7 +4097,7 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
 
     def run(text: str, sig: signal.Signals) -> tuple[int, bool, bool]:
         proc = subprocess.Popen(
-            ["/bin/sh", "-c", preamble + text + "\n" + middle + second + "\n" + tail],
+            [_SH, "-c", preamble + text + "\n" + middle + second + "\n" + tail],
             stdout=subprocess.PIPE,
             text=True,
         )
@@ -4108,11 +4156,35 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
         )
         # The control, for this signal: without the handlers the directory must
         # survive. Otherwise "the directory went" says nothing about the handlers.
+        #
+        # **Which answer is right depends on the shell, and that is measured**
+        # (CI, macOS, 2026-12-31). `dash` leaves an EXIT trap unrun when an
+        # uncaught fatal signal kills it; `bash` runs it. macOS's `/bin/sh` *is*
+        # bash, so the control cleaned up there without the handlers and reported
+        # "the control did not reproduce the defect" — the test being honest about
+        # its own control rather than a defect in the hook. Measured on Linux too:
+        # `/bin/dash` and this `/bin/sh` leave the directory, `/bin/bash` removes
+        # it. Keyed on the behaviour rather than on `sys.platform`, because the
+        # platform is not what decides it and a Linux `/bin/sh` could be bash.
+        #
+        # Neither branch is silent (H-1): where the shell runs the EXIT trap
+        # anyway the handlers are belt-and-braces and the property holds *more*
+        # strongly, so that is asserted rather than skipped — which also catches a
+        # third behaviour, a bash-like shell leaving the directory behind.
         _rc, left_without, _alive = run(control, sig)
-        assert left_without, (
-            f"the control did not reproduce the defect for {name}, so this test "
-            "proves nothing: without the signal handlers the directory must survive"
-        )
+        if _sh_leaves_an_exit_trap_unrun():
+            assert left_without, (
+                f"the control did not reproduce the defect for {name}, so this test "
+                "proves nothing: on a shell that leaves an EXIT trap unrun after an "
+                "uncaught fatal signal, the directory must survive without the handlers"
+            )
+        else:
+            assert not left_without, (
+                f"this shell runs its EXIT trap after an uncaught {name} — measured "
+                "just now — so the directory should have gone even without the "
+                "handlers, and it did not. Something other than the handlers is "
+                "keeping $PRIV alive, which is where the reviewer's API key is"
+            )
 
 
 def test_the_hook_installs_these_traps_and_no_others() -> None:
