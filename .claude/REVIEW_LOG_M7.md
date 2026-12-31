@@ -4274,6 +4274,181 @@ thing about a correct fix** — the first was "one blank line before it". A prob
 that only counts refusals is as capable of being wrong as the rule it measures,
 and the cost of getting it wrong is a "fix" that adds a false refusal.
 
+### Ledger item 44 — the masking inverted, and the inversion had a hole the old assertions found
+
+Owner ruling 2 of 2026-12-30. `--ro-bind / /` with five `--tmpfs` over it is a
+denylist, and it was wrong the way a denylist is always wrong: `/srv`, `/opt` and
+`/mnt` measured **present** inside, every readable file under them with them, and
+a pathname socket there reachable because a read-only bind does not stop
+`connect()`. Seven rounds had each corrected *which* path to hide — `/home` by
+its literal name while `$HOME` can be `/root`; the repository by its root while
+the git directory sits elsewhere; the main worktree as well as its `.git/`; every
+worktree git lists rather than the first; the install location compared against
+that same list; whitespace tested per path; the de-duplication anchored on a
+closing newline — and together they are the argument for the polarity rather than
+against it. Seven corrections to "what must be hidden", none to "what must be
+present". The second answer is five mounts and has not changed.
+
+**The exact list was measured, and the one entry that resisted measuring was
+measured properly on the second attempt.** `claude --version` launches with
+*nothing* from `/etc`: seven candidates removed one at a time, then all of them.
+But `--version` opens no TLS connection, so it cannot answer for the CA bundle the
+API call needs through the proxy's CONNECT tunnel — a probe that cannot see the
+thing it is asked about reports success either way, which is round 6's `/etc`-write
+mistake. So `/etc/ssl/certs` was labelled "kept on reasoning rather than
+measurement", honestly, and that was still the wrong answer: the right probe is
+`ssl.create_default_context().get_ca_certs()` inside the real mount set, which
+reports **112 roots with the bind and 0 without**. Saying which probe cannot
+answer is better than claiming one that did not; finding a probe that can is
+better than either.
+
+`/lib`, `/lib64`, `/bin` and `/sbin` are a layout question rather than a choice:
+measured here they are symlinks into `/usr`, and a `--ro-bind` of a symlink mounts
+its *target* at that name — which works and hides that the system merged. The
+link is recreated where the system has one and bound where it is a real directory.
+
+**The control item 44 asked for is the errno.** `/srv`, `/opt`, `/mnt`, `/media`,
+`/run`, `/var/lib`, `/var/snap`, `/var/spool`: **ENOENT**. `/usr`: **EROFS**,
+present and read-only. So absent and merely-unwritable are told apart by what the
+kernel returns. Direct TCP is `ENETUNREACH` with `['lo']` the only interface.
+
+**One row of the owner's table does not pass as written and is recorded rather
+than smoothed over.** "A write outside the work directory must fail" is false:
+`/etc`, `/home` and `/tmp` are writable, because `bwrap`'s own root is a tmpfs and
+a directory nothing binds over is part of it — `/etc` exists at all only as the
+CA bind's mount point. What holds is narrower and is the property that was wanted:
+**no write reaches the host**. Saying the row passed would be the stale-measurement
+failure the table above it warns about, one commit after writing it down.
+
+**The inversion was a quiet widening in exactly one layout, and the assertions I
+was about to rewrite are what found it.** `/usr` is bound whole, so a `$HOME` or a
+repository *under a bound prefix* is readable — the denylist had no such hole,
+because it hid them by their own derived paths. The suite's F19 and F28 assertions
+used `/usr/share/doc` as "a home outside the literal mounts", chosen when the
+mounts were a denylist, and under the allowlist they read the host's files
+straight through. The first instinct was to point them at a new path and move on;
+taking them at their word instead produced a refusal for that layout and moved the
+suite's own choice to `/var/tmp`, where the allowlist leaves it absent.
+
+**Nine assertions were rewritten, which is the shape that produces a suite
+agreeing with whatever the code does**, so each was re-derived from the property
+rather than from the new behaviour:
+
+- `/run`'s probe died on an unguarded `listdir` *after* proving its point — the
+  socket row had already passed — and an assertion that crashes after succeeding
+  reports a failure that is not one. It now accepts a count **or** ENOENT, and
+  checks the errno is 2 rather than any error.
+- the `$HOME` probe now passes on a listing of zero **or** `FileNotFoundError`,
+  because absence satisfies more of F19 than an empty listing does, and fails on
+  the full entry count.
+- `test_a_path_with_whitespace_stops_the_review` became
+  `..._is_reviewed_and_still_hidden`: the refusal has no subject once nothing
+  derived reaches the mount list, so keeping it would be a false refusal on an
+  ordinary home. It asserts the review **runs** and a planted file in that home is
+  unreadable — "it ran" alone would pass with the path bound in whole.
+- `test_a_review_from_a_linked_worktree_does_not_run` became
+  `..._runs_and_hides_the_checkout`, across the same three layouts, with a planted
+  file rather than a directory listing.
+- `test_an_install_above_a_masked_path_...` became `..._above_a_hidden_path_...`.
+  There are no masked paths now, and a name that is no longer true of its subject
+  is the check this suite applies to the hook's messages, applied to itself. Three
+  more for the same reason: `..._are_masked_by_their_own_paths` →
+  `..._are_not_reachable_by_any_path`, since no path is masked and absence answers
+  F19 for every home at once; `test_a_masked_path_that_prefixes_another_is_not_dropped`
+  → `test_a_sibling_whose_path_prefixes_the_repositorys_is_hidden`, naming the
+  layout rather than the de-duplication that is gone; and
+  `test_the_state_directories_beside_run_are_masked_too` → `..._are_unreachable_too`.
+- that last one was **passing without reading anything**. Its assertion was
+  `f"'{path}': 0" in seen or path not in seen`, and the second branch is an escape
+  hatch a silent transcript satisfies — which under the allowlist is the branch it
+  took, since `os.path.isdir` is false for a path that is absent and the probe
+  printed neither name. It answers per path with a count **or** an errno now, and
+  the errno must be 2.
+- `test_the_reviewer_cannot_write_outside_its_work_directory` kept passing and its
+  docstring went stale underneath it: `/var/tmp` was writable "exactly when the
+  read-only bind is absent", and there is no such bind — the refusal is ENOENT
+  rather than EROFS. The assertion is right not to care, since what it checks is
+  that the write does not land; the reasoning named a mechanism that is gone,
+  which is the "true for the old reason" category and the one nothing goes red for.
+**Ten mutations, and the one that mattered was missed.** Each is a way back to the
+denylist or a widening of the allowlist, derived from the fix rather than from a
+test, measured as a delta against an unmutated copy. **Deleting the bound-prefix
+refusal was MISSED by every assertion** — the inversion's one new guard, for the
+hole the inversion itself opened, was the one thing nothing tested, and the suite
+was green at 264 with it gone. That is F14's and F23's gap arriving in the commit
+written to answer them, and it is why the mutation run is not optional.
+`test_a_home_under_a_bound_prefix_produces_no_verdict` closes it, measuring the
+`$HOME` half behaviourally at `/usr/share/doc` and holding the repository half
+structurally — the repository cannot be put under `/usr` without root, and saying
+so is what separates this from F23's assertion that covered two paths and measured
+one. The CA bundle had no assertion either and now has one. Both bound-prefix
+mutations — the refusal deleted, and its body emptied — are caught by that
+assertion on the re-run.
+
+**The mount set was then checked with a real API call, because the CA count does
+not answer the question it looks like it answers.** `claude --version` runs inside
+the allowlist and a `claude -p` call reaches the API, authenticates, and gets a
+**server-side** 400 — so the launch, TLS and the bundle are all fine, and the
+inversion does not turn every review into a no-verdict. That matters more here than
+elsewhere: the "no silent fallback" rule makes a broken launch a no-verdict, and a
+no-verdict lets the commit through with a warning, so a mount set that broke the
+API would look exactly like the rule working.
+
+The first version of that probe gave `EAI_AGAIN`, which reads as the mounts
+breaking the API and is instead the probe's own artifact: it granted `--share-net`
+without `/etc/resolv.conf`, and the hook unshares the network and has the proxy
+resolve outside — which is precisely why `resolv.conf` could come out. Binding it
+in the probe isolated DNS and produced the 400.
+
+**And the 400 is the thing that blocks this commit**: `You have reached your
+specified workspace API usage limits. You will regain access on 2027-01-01 at
+00:00 UTC`. The reviewer's separate key, with the spend cap ruling 1 required, is
+spent after fourteen model calls — so `pr-reviewer` cannot review the commit that
+inverted the mounts. It is left to produce its own no-verdict rather than being
+switched off with `SECREV_REVIEW_DISABLED=1`: the real path is exercised and the
+record says the work is unreviewed, which is the difference between silent by
+circumstance and silent by choice. The review is owed, not waived.
+
+**The first run of that suite was measuring the editing, not the fix.** It copied
+the repository per mutation, and the tree was still being edited between copies —
+so an early mutation was scored against code two assertions older than a late one's,
+and the deltas were not comparable. Fixed by taking one snapshot and copying every
+mutation from it; the numbers above are from a run where all nine saw identical
+code. A mutation suite whose baseline moves underneath it is worse than none,
+because the output looks exactly the same.
+
+**The baseline for that run is not empty, and reading it as empty is how a
+mutation suite lies.** Seven determinism-guard assertions fail in any copy of the
+repository, because that guard re-runs the NFR-3 check and the copy has no `.git`.
+The first version of this harness asserted a green baseline and aborted; the fix
+is to subtract, and to assert separately that no *rewritten* assertion is already
+red — a mutation cannot add a failure to a test that is failing anyway, so a
+rewritten test sitting in the baseline would be scored as "caught" by nothing and
+read as fine. That guard then listed one test under its **pre-rename** name, so
+for that one it checked nothing at all — a guard keyed on a name that no longer
+exists, which is the defect the renames in this round were about, in the check
+written to catch it. It does not change the result: a renamed test is absent from
+the baseline either way, and every mutation's delta is computed from the names the
+run actually reported.
+
+- the CI preflight in `harness.yml` tested `--ro-bind / /`, which its **own
+  comment** forbids — "a preflight testing flags the thing it gates no longer uses
+  answers a question nobody asked", written one commit earlier about `--share-net`.
+  Measured while correcting it: `--ro-bind /usr /usr` with `/bin` alone **cannot
+  exec at all**, `execvp: No such file or directory`, which is the dynamic loader
+  behind `/lib64` and not the binary — the same error for `/usr/bin/echo` named
+  directly, so it is the mount set and not the path. All four links are what the
+  hook emits and all four are what it takes. `/` is the easier request and would
+  have passed on a runner where the real shape fails.
+- the source assertion asked for `for d in $MASKED; do` — a mechanism ruling 2
+  deletes. It now asks that the root is **not** bound, which is the inversion's
+  own precondition and the one thing no behavioural probe can see from inside.
+- the forwarder's interpreter test asked twice whether the interpreter sat under
+  something *hidden*. It now asks the allowlist's question — is it under a path
+  that is **bound** — and holds the coupling the shared `$MASKED` used to buy: the
+  prefixes the `case` accepts are exactly the directories the mount block binds,
+  either half failing being a drift with a named cost.
+
 ### Round 10 of the proxy commit — the least visible case is the most consequential
 
 **"Only two things see this write" is false for the one file that matters**
@@ -4613,9 +4788,12 @@ yet — the work is the commit after ruling 1's — so what this section holds i
 **before** measurement, written down before the change so the inversion has
 something to be checked against rather than a claim to be agreed with.
 
-### What is reachable today, with the mount set as ruling 1 left it
+### What was reachable with the mount set as ruling 1 left it
 
-Measured from inside the sandbox through a script, not through Bash and Read:
+**Superseded by "Ledger item 44" above** (2026-12-31): this is the before-state the
+inversion was measured against, kept because the comparison is the evidence. Every
+`PRESENT` row below now answers ENOENT. Measured from inside the sandbox through a
+script, not through Bash and Read:
 
 ```
 /srv, /opt, /mnt                             PRESENT
@@ -4661,4 +4839,12 @@ comment saying the reviewer needs ripgrep. There is no ripgrep binary — `rg` i
 a shell function wrapping `claude.exe` — so the bind set must not carry an entry
 for it, and the sentence must not survive the commit that would make it the
 reason for one.
+
+**And the first draft of that commit reproduced it**, which is why this paragraph
+is worth more than the finding it records: the new table's `--ro-bind /usr` row
+was written "python3, git, ripgrep and the CA bundle all live here", with the
+correction sitting two sections below in the file being edited. Re-measured —
+`type rg` says function, `/usr/bin/rg` does not exist — and the row now states the
+absence rather than the claim. A note telling the next commit not to make a
+mistake does not stop that commit making it; running the check does.
 

@@ -40,18 +40,24 @@ every experiment runs against a copy:
   after the ruling landed. Closing the network also closed the abstract Unix
   sockets, which belong to that namespace and which `--tmpfs` could never touch.
 
+  **The mounts are an allowlist as of 2026-12-31** (owner ruling 2). This said
+  the filesystem was "still `--ro-bind / /` with a list of directories covered
+  over", with `/srv`, `/opt` and `/mnt` present inside — all measured, and all
+  now false: those answer **ENOENT**, `/usr` answers EROFS, and nothing is present
+  unless the mount block names it. Two measured limits stand in its place, and
+  both are recorded rather than findings to re-report: `/etc`, `/home` and `/tmp`
+  are **writable**, because `bwrap`'s own root is a tmpfs and a directory nothing
+  binds over is part of it — no write reaches the host, and a file written there
+  dies with the namespace; and `/usr` is bound whole, so a `$HOME` or repository
+  *under* a bound prefix would be readable, which the hook refuses outright.
+
   **Two things are still open, and they are where to look.** Exfiltration
   *through the API itself* is open by construction, since that is the route the
-  review needs — recorded, not a finding to re-report. **A pathname socket, or
-  any readable file, outside the five masked directories** is reachable:
-  `/srv`, `/opt` and `/mnt` are present inside, measured, because the filesystem
-  is still `--ro-bind / /` with a list of directories covered over. That is an
-  allowlist written as a denylist and it is owner ruling 2, M7's and not M8's.
-  And the hook's before-and-after comparison, now the second layer, is by *name*
-  for files already untracked or ignored, so it would not notice a content
-  change to one of those. Report a way to rely on any of these as a finding; a
-  command the sandbox refuses is a fact about the sandbox and not one about the
-  change.
+  review needs — recorded, not a finding to re-report. And the hook's
+  before-and-after comparison, now the second layer, is by *name* for files
+  already untracked or ignored, so it would not notice a content change to one of
+  those. Report a way to rely on any of these as a finding; a command the sandbox
+  refuses is a fact about the sandbox and not one about the change.
 - **In a manual review** nothing confines you either. Run each experiment in
   `mktemp -d` or a separate worktree, and never in the live tree.
   bash-guard.sh protects only the protected paths.
@@ -116,14 +122,14 @@ In this mode:
   the self-certifying shape section 2 tells you to report as a finding.
 - **Review only what `review/staged.diff` changes.** Section 0 does not
   apply.
-- **Execute. Writes are confined to this directory and `$TMPDIR`, and `bwrap`
-  is what confines them** — not this sentence, and not your own care. `/` is
-  bound read-only and the work directory is the one writable path, so a write
-  to `/etc` or `/var/tmp` fails with EROFS rather than succeeding and being
-  noticed afterwards. A write **under a masked path**, such as `$HOME`, succeeds
-  instead — onto the tmpfs, reaching nothing on the host and gone when the
-  review ends. The two are different answers and were described as one for a
-  round; this launcher's own `mkdir -p "$HOME"` depends on the second. The
+- **Execute. No write you make reaches the host, and `bwrap` is what stops it**
+  — not this sentence, and not your own care. The mounts are an allowlist, so a
+  path the hook does not bind is **absent**: a write to `/var/tmp` fails with
+  ENOENT, and `/usr`, which is bound, fails with EROFS. A write to `$HOME` or
+  `/tmp` **succeeds** instead — onto the sandbox's own tmpfs, reaching nothing
+  outside and gone when the review ends; this launcher's own `mkdir -p "$HOME"`
+  depends on that. Three different answers, and "the work directory is the only
+  writable path" was here until the allowlist measured it false. The
   hook's before-and-after comparison of the live
   repository is the **second** layer: it exists to catch a `bwrap` escape or a
   mis-bound path, and a tree that changed is reported as an incident rather than

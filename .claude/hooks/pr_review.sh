@@ -530,235 +530,92 @@ CLAUDE_DIR=$(cd "$(dirname "$CLAUDE_LAUNCHER")" 2>/dev/null && pwd -P)
 # planted untracked file reads as `PLANTED-IN-REPO` and `.git/` lists in full;
 # from a sibling directory the same read is ENOENT.
 #
-# So the test is over `$MASKED`, the list the mounts are built from, rather than
-# over a name — the two cannot come apart, and a third path added to that list is
-# refused as an install location by being added.
+# The test was over `$MASKED`, the list the mounts were built from, rather than
+# over a name — the two could not come apart, and a path added to that list was
+# refused as an install location by being added. **Under the allowlist that list
+# is gone** (ruling 2): the two paths below are the whole of what `/home` exposes,
+# so the comparison is against them directly and the property the list bought is
+# had by there being nothing else to compare.
 CLAUDE_REAL_DIR=$(dirname "$CLAUDE_REAL")
+
+# **Only two paths under `/home` are bound back in, and they must not be above
+# anything.** `/home` is a tmpfs and the repository is absent, so the question the
+# old `$MASKED` list answered — which of `$HOME`, the root, each git directory and
+# each worktree to mask — has no subject left. What remains is the mirror of it:
+# a `--ro-bind` of claude's own directory re-exposes whatever is under it, so if
+# that directory is `/`, `$HOME`, or an ancestor of the repository, binding it
+# would undo the tmpfs. Measured here: the launcher is `~/.nvm/versions/node/
+# <v>/bin` and the binary `~/.nvm/.../claude-code/bin`, each a directory of its
+# own, so the ordinary install pays nothing.
+#
+# This replaces a test over a list that no longer exists. It keeps round 9's F31
+# lesson — the comparison is against whole paths and an ancestor test is spelled
+# `${x#"$d"/}`, never a prefix match, because `/data/dev2` begins `/data/dev` —
+# and drops the newline-separated plumbing that lesson needed, since two paths do
+# not need a list.
 HOME_REAL=$(cd "$HOME" 2>/dev/null && pwd -P) || HOME_REAL=$HOME
 ROOT_REAL=$(cd "$ROOT" 2>/dev/null && pwd -P) || ROOT_REAL=$ROOT
 
-# **The git directory is not always inside the worktree** (round 8, F26
-# **security**). `--show-toplevel` gives the *worktree* root, and in a linked
-# worktree — or under `git init --separate-git-dir` — the index, the objects and
-# the config live elsewhere, so masking the root alone left them readable through
-# `--ro-bind / /`, together with anything beside them. That is the third path
-# this hook has had to learn about after claiming to hide "the repository": first
-# `/home` by name, then the root by its own path, now the git directory. Each
-# time the claim was true of the layout in front of it.
+# **The allowlist is stronger everywhere except under a bound prefix, and that
+# exception needs saying** (ruling 2). The denylist masked `$HOME` and the
+# repository *by their own resolved paths*, so they were hidden wherever they
+# were — that was round 5's F19 and round 7's F28, and both were right. The
+# allowlist hides them by not binding them, which is stronger for every ordinary
+# layout: absent rather than present-and-read-only. But `/usr` is bound whole, so
+# a `$HOME` or a repository **under a bound prefix** would be readable, and the
+# inversion would have been a quiet widening for exactly that layout.
 #
-# Asked of git rather than derived, so a layout nothing here anticipated is
-# covered by git answering about it: `--git-common-dir` is the shared directory a
-# worktree points at, `--absolute-git-dir` the per-worktree one. Both are
-# resolved physically, and a failure to resolve is not fatal — `$ROOT_REAL` is
-# still masked, and the install test below then has one fewer path to compare,
-# which is weaker and not wrong.
-# **And the main worktree, not only its `.git/`** (round 9, F26 again). Masking
-# `/srv/wt` and `/srv/main/.git` leaves `/srv/main` itself readable: its working
-# files, and an untracked `.env` beside them. The hook's own comment had named
-# "anything beside them" as part of the exposure while the fix covered only the
-# git directory — the claim was right and the change was narrower than the claim.
-# **Every worktree git lists, not the first one** (round 10, F33 **security**).
-# Round 9 took `git worktree list --porcelain`'s first entry on the argument that
-# it names the main worktree, and that argument is wrong in both directions,
-# measured on this machine rather than reasoned about:
-#
-#   - An ordinary checkout with a **sibling** worktree lists both, and the `exit`
-#     after the first dropped the sibling — its working files and an untracked
-#     `.env` left readable, in the commonest layout of the three.
-#   - Under `git init --separate-git-dir` the first entry is the **git
-#     directory**, not the main checkout: `lab/gitdir`, while `lab/main` is named
-#     by no query at all. `core.worktree` is unset there, so git cannot be asked.
-#     That is the very layout the comment gave as the reason for the command.
-#
-# So: mask all of them, and refuse the layout git will not describe. A missing
-# entry is skipped because `bwrap` cannot create a mount point on a read-only
-# root, and a mount that fails is a hook that gives no verdict for the wrong
-# reason.
-GIT_COMMON=$(git_ro rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-GIT_OWN=$(git_ro rev-parse --absolute-git-dir 2>/dev/null || true)
-GIT_TREES=$(git_ro worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10)}' || true)
-true  # an empty list is not an error; `set -e` must not end the hook here
-# Physically, like the other two: `pwd -P` is what makes the comparison below
-# answer about the directory rather than about the spelling (round 5, F14).
-[ -n "$GIT_COMMON" ] && GIT_COMMON=$(cd "$GIT_COMMON" 2>/dev/null && pwd -P || printf '%s' "$GIT_COMMON")
-[ -n "$GIT_OWN" ] && GIT_OWN=$(cd "$GIT_OWN" 2>/dev/null && pwd -P || printf '%s' "$GIT_OWN")
-true  # the two tests above are allowed to be false; `set -e` must not end here
-
-# **Whitespace is tested on each path, before they are joined** (round 8, F27).
-# It was tested inside the mount loop, which reads `for d in $MASKED` — unquoted,
-# so the shell had already split on the space and the `*[[:space:]]*` case could
-# never match. A refusal that cannot fire is worse than none: two comments relied
-# on it. The usual result was `bwrap` failing on a mount point it could not
-# create, with no reason given; the unsafe one is every fragment naming a real
-# directory, so the wrong paths are masked and the intended one stays readable.
-#
-# Quoting the expansion was the other option and is not enough on its own: the
-# list has to carry several paths, and `--tmpfs` takes one at a time. A path with
-# a space is rare, a mount built from the wrong half of one is not recoverable,
-# and no verdict is the safe direction.
-#
-# **The worktree list is a reason this loop splits on newlines alone** (round 10).
-# `git worktree list --porcelain` does **not** C-quote a path containing a space
-# — measured, and the opposite of `ls-tree`, which does — so a worktree called
-# `has space` arrives raw. Splitting on the default `$IFS` would hand the test
-# two fragments and the whole path would never be seen, which is F27 again one
-# source along. `IFS` is a newline here so each candidate is tested entire.
-#
-# **A review run from a linked worktree is refused** (round 11, F33 **security**).
-# The main checkout's path is reported as the parent of the common directory,
-# which is right only while the repository directory sits *inside* the checkout.
-# Under `--separate-git-dir` it does not, and there is **no query that
-# distinguishes the two**: measured on this machine, a repository whose separate
-# directory is spelled `<x>/meta/.git` reports its main worktree as `<x>/meta`,
-# exactly as an ordinary repository at `<x>/meta` would, while the real checkout
-# at `<x>/main` is named by nothing and `core.worktree` is unset.
-#
-# Round 10 answered the `<x>/gitdir` spelling with a path comparison, and one
-# spelling later the comparison was false — the third round running in which a
-# derivation answered the layout in front of it. So the derivation is dropped: a
-# review from a linked worktree does not run, whatever the layout, which is the
-# `${ cmd; }` decision in a second place. **The cost is measured, not assumed**:
-# `git worktree list` over this repository returns one entry, its own, so no
-# review anybody runs here pays for it, and the ordinary case is untouched.
-#
-# `$GIT_OWN` differing from `$GIT_COMMON` *is* "running in a linked worktree",
-# measured in four layouts — and testing that rather than the first entry is also
-# F34's fix: the main checkout of a `--separate-git-dir` repository, and **any
-# submodule**, reach the old comparison and were refused with a message that was
-# false of them, since `--show-toplevel` names their checkout and `$ROOT_REAL`
-# already masks it.
-if [ -n "$GIT_OWN" ] && [ -n "$GIT_COMMON" ] && [ "$GIT_OWN" != "$GIT_COMMON" ]; then
-    GIT_BARE=$(git_ro config --get core.bare 2>/dev/null || true)
-    # A bare repository has no main checkout to leave readable, so a worktree of
-    # one still runs. Without this the refusal would cover a layout that hides
-    # nothing, which is a check that is always on (H-1 in the other direction).
-    if [ "$GIT_BARE" != true ]; then
-        # Worded without the two-word sequence "git <word>": the static check in
-        # `attack.py` strips comments but not string literals, and its docstring
-        # records that trade-off deliberately — a false alarm on a message is the
-        # direction it prefers to parsing shell quoting.
-        echo "pr-reviewer: this review would run from a linked worktree." >&2
-        echo "  The main checkout is reported as the parent of the repository" >&2
-        echo "  directory, which is wrong whenever that directory was placed outside" >&2
-        echo "  the checkout, and no query tells the two apart. An unmasked checkout" >&2
-        echo "  would be readable, so the reviewer does not run here." >&2
-        echo "  Commit from the main checkout to have the change reviewed." >&2
-        no_verdict "the review would run from a linked worktree"
-    fi
-fi
-
-MASKED=""
-_ifs=$IFS
-IFS='
-'
-for p in "$HOME_REAL" "$ROOT_REAL" "$GIT_COMMON" "$GIT_OWN" $GIT_TREES; do
-    [ -n "$p" ] || continue
-    # Physically: `pwd -P` is what makes the comparisons answer about the
-    # directory rather than about the spelling (round 5, F14). It is also the
-    # existence test — `cd` fails on a pruned worktree entry, and mounting over a
-    # path that is not there makes `bwrap` fail on a read-only root, which is a
-    # hook giving no verdict for a reason that has nothing to do with the review.
-    p=$(cd "$p" 2>/dev/null && pwd -P) || continue
-    case "$p" in
-        *[[:space:]]*)
-            echo "pr-reviewer: a path that must be masked contains whitespace:" >&2
-            printf '  %s\n' "$p" >&2
-            echo "  The mount list is built one path per word, so a fragment of this" >&2
-            echo "  would be mounted and the path itself left readable. The reviewer" >&2
-            echo "  does not run." >&2
-            no_verdict "a path to mask contains whitespace" ;;
+# Found by taking F19's and F28's assertions seriously instead of rewriting them
+# to match the new mounts: with `HOME=/usr/share/doc` those tests read the host's
+# files through `--ro-bind /usr /usr`. Refusing is the safe direction and costs
+# nothing real — a home or a checkout under `/usr` is not a layout anybody has —
+# while binding less of `/usr` would mean naming which parts, which is the
+# polarity again.
+for _p in "$HOME_REAL" "$ROOT_REAL"; do
+    case "$_p/" in
+        /usr/* | /bin/* | /sbin/* | /lib/* | /lib64/*)
+            printf 'pr-reviewer: %s sits under a path the sandbox binds read-only.\n' "$_p" >&2
+            echo "  The mounts are an allowlist, and /usr and the four top-level links" >&2
+            echo "  are bound whole — so this path would be readable inside, which is" >&2
+            echo "  what hiding it is for. The reviewer does not run." >&2
+            no_verdict "$_p is under a bound prefix and would be readable inside" ;;
     esac
-    # Already named: `--absolute-git-dir` equals `--git-common-dir` outside a
-    # linked worktree, and both can sit inside the root.
-    #
-    # **The closing newline is the whole of this test** (round 9, F31
-    # **security**). Without it the pattern matched a *prefix*, so any path that
-    # began another already in the list counted as named and was dropped: a bare
-    # repository `/srv/app` beside a worktree `/srv/app-wt`, a `HOME=/data/dev2`
-    # with a repository at `/data/dev`, a repository at `/` — each silently left
-    # unmasked, and the install-location test reads the same list, so F23's check
-    # lost it too. Two of those layouts had worked before this block existed,
-    # because `$EXTRA_TMPFS` compares whole entries. A de-duplication that drops
-    # a path it was meant to keep is worse than keeping a duplicate mount, which
-    # costs nothing.
-    case "
-$MASKED" in
-        *"
-$p
-"*) continue ;;
-    esac
-    MASKED="$MASKED$p
-"
 done
-IFS=$_ifs
 for d in "$CLAUDE_DIR" "$CLAUDE_REAL_DIR"; do
     case "$d" in
         /) no_verdict "claude resolves to / ($CLAUDE_LAUNCHER -> $CLAUDE_REAL)" ;;
     esac
-    # Newline-separated so a path with a space is compared whole. The whitespace
-    # refusal is in the loop that *builds* `$MASKED`, above, so nothing with a
-    # space reaches here — and that is where it has to be, since this expansion
-    # and the mount loop's both split on it (round 8, F27; round 9, F32, which
-    # found this sentence still pointing at the old place).
-    printf '%s\n' "$MASKED" | while IFS= read -r m; do
-        [ -n "$m" ] || continue
-        # At `$m`, or an ancestor of it: `$m` starts with `$d/`, or they are equal.
+    for m in "$HOME_REAL" "$ROOT_REAL"; do
         if [ "$d" = "$m" ] || [ "${m#"$d"/}" != "$m" ]; then
             printf 'pr-reviewer: claude is installed at %s, which is %s or above it.\n' \
                 "$d" "$m" >&2
-            echo "  Binding it back in would uncover a path the tmpfs exists to hide —" >&2
+            echo "  That directory is bound in read-only, and /home is otherwise a" >&2
+            echo "  tmpfs — so binding it would uncover what the tmpfs exists to hide:" >&2
             echo "  ~/.ssh and the credentials, or the live repository with its index" >&2
-            echo "  and .git/ — so the reviewer does not run. Install it under a" >&2
-            echo "  directory of its own, such as the nvm or /opt layout." >&2
-            exit 97
+            echo "  and .git/. The reviewer does not run. Install it under a directory" >&2
+            echo "  of its own, such as the nvm or /opt layout." >&2
+            no_verdict "claude's directory ($d) is at or above $m"
         fi
-    done || {
-        # `while` runs in a subshell of the pipeline, so the refusal is carried
-        # out here rather than inside it: `no_verdict` there would end only the
-        # subshell and the hook would go on to build the very mounts it refused.
-        [ "$?" = 97 ] && no_verdict "claude's directory ($d) is at or above a masked path"
-    }
+    done
 done
 
-# **`$HOME` and the repository are masked by their own paths, not by `/home`**
-# (round 5, F19 **CONFIRMED security**). The mount list named the literal `/home`
-# and nothing checked that `$HOME` was under it: with a home at `/root`, at
-# `/var/home/<user>` on an image-based system, or on another disk, `--ro-bind / /`
-# left `~/.ssh` and `~/.claude` readable, and a repository outside the masked
-# paths readable with them. This machine is `/home/naor`, so it was never
-# affected — the same shape as F14, where the rule was correct for the layout in
-# front of it and silently wrong for any other, and the second time in two rounds
-# that a claim about *this* installation was written as a claim about the
-# mechanism. `CLAUDE.md` and the reviewer's prompt both stated the protection
-# with no such condition.
+# **What the derivation was for, kept as a record rather than as code** (ruling 2).
+# Five rounds taught this hook which paths a denylist has to name, each one a
+# layout the last version had been true of and the next was not: `/home` by its
+# literal name while `$HOME` could be `/root` or `/var/home/<user>` (round 5,
+# F19); the repository by its root while the git directory sits elsewhere under
+# `--separate-git-dir` (round 8, F26); the main worktree as well as its `.git/`
+# (round 9, F26 again); every worktree git lists rather than the first (round 10,
+# F33); the install location compared against that same list so the two could not
+# come apart (round 6, F23); whitespace tested per path before they were joined,
+# because the test that read `for d in $MASKED` could never fire (round 8, F27);
+# and the de-duplication anchored on a closing newline, because a prefix match
+# dropped `/data/dev` for `/data/dev2` (round 9, F31).
 #
-# So every path that must be hidden is derived and mounted by name. `/` is
-# refused rather than mounted over, since a tmpfs there leaves no `claude` to
-# run; anything else is accepted even where it is wide, because a reviewer whose
-# own interpreter has been hidden produces no verdict, and no verdict is the safe
-# direction while a readable credential is not.
-#
-# `$MASKED` is built above, before the install-location test, so the paths this
-# loop mounts over and the paths that test refuses are one list (F23) — and the
-# whitespace refusal is applied **there**, on each path before they are joined,
-# because the test that used to live here could never fire: this expansion is
-# unquoted, so the shell had already split on the space (round 8, F27).
-EXTRA_TMPFS=""
-for d in $MASKED; do
-    [ -n "$d" ] || continue
-    case "$d" in
-        /) no_verdict "a path that must be masked resolves to /, which cannot be masked" ;;
-    esac
-    # Already covered by one of the fixed mounts? Then adding it again is noise.
-    case "$d/" in
-        /home/* | /tmp/* | /run/* | /var/lib/* | /var/snap/*) continue ;;
-    esac
-    # Each appears once: a repository inside $HOME needs one mount, not two.
-    case " $EXTRA_TMPFS " in
-        *" $d "*) continue ;;
-    esac
-    EXTRA_TMPFS="$EXTRA_TMPFS $d"
-done
+# Every one of those was a correct fix to a real exposure, and together they are
+# the argument for the polarity rather than against it: seven corrections to the
+# question "what must be hidden", none to "what must be present". The answer to
+# the second is five mounts and has not changed.
 
 # **Not the owner's credentials** (owner decision, 2026-12-29, condition 2). The
 # reviewer reads untrusted diffs, so it gets a key of its own with its own spend
@@ -968,37 +825,28 @@ PROXY_PY="$PRIV/proxy.py"
 # `/tmp` is a tmpfs inside the sandbox and holds nothing we hide.
 #
 # But `syspy_find`'s last candidate is `command -v python3`, which on another
-# machine is a venv under `$HOME` — a path the tmpfs *masks*, so the forwarder
-# would fail inside with a message about a missing interpreter.
+# machine is a venv under `$HOME` — a path the sandbox does not bind, so the
+# forwarder would fail inside with a message about a missing interpreter.
 #
-# **The test is `$MASKED` and not a list of five prefixes** (F7). The first
-# version named `/home /tmp /run /var/lib /var/snap`, which are only the *fixed*
-# mounts: `$HOME` and the repository are masked **by their own paths**, so a home
-# at `/data/dev` with its venv interpreter passed the test and was then hidden
-# inside. The failure mode is safe and silent — the forwarder does not bind, the
-# review ends after ten seconds with "did not bind", and the real error went to
-# `2>/dev/null` — which is the F19/F23 shape a third time: a claim about the
-# mechanism written as a list of this machine's paths.
+# **This test inverted with the mounts** (ruling 2). It asked twice whether the
+# interpreter sat under something *hidden*: first against a list of five fixed
+# mounts, which missed `$HOME` and the repository because those were masked by
+# their own derived paths (F7), then against `$MASKED` itself so the two could not
+# come apart. Both are denylist questions, and the second needed the derivation
+# that ruling 2 deleted. The question now is the allowlist's own: **is the
+# interpreter under a path that is bound in?** Anything else is not there,
+# whatever this machine's layout, and no derivation answers it.
+#
+# The prefixes are the mount list, so the two can still come apart by someone
+# adding a mount and not this line. That coupling is held by an assertion in
+# `attack.py` rather than by a comment, which is what F7 asked for and what the
+# `$MASKED` version achieved by sharing a variable there is no longer any reason
+# to build.
 SANDBOX_PY="$SYSPY"
-for _fixed in /home /tmp /run /var/lib /var/snap; do
-    if [ "${SANDBOX_PY#"$_fixed"/}" != "$SANDBOX_PY" ]; then
-        SANDBOX_PY=/usr/bin/python3
-        break
-    fi
-done
-# The same comparison the install-location test makes, in the other direction:
-# there, is claude's directory at or above a masked path; here, is the
-# interpreter *under* one.
-if [ "$SANDBOX_PY" = "$SYSPY" ]; then
-    _hidden=$(printf '%s\n' "$MASKED" | while IFS= read -r m; do
-        [ -n "$m" ] || continue
-        if [ "$SYSPY" = "$m" ] || [ "${SYSPY#"$m"/}" != "$SYSPY" ]; then
-            printf 'yes'
-            break
-        fi
-    done)
-    [ -n "$_hidden" ] && SANDBOX_PY=/usr/bin/python3
-fi
+case "$SYSPY" in
+    /usr/* | /bin/* | /sbin/* | /lib/* | /lib64/*) ;;
+    *) SANDBOX_PY=/usr/bin/python3 ;;
+esac
 [ -x "$SANDBOX_PY" ] || no_verdict "no interpreter the sandbox can see ($SANDBOX_PY) — refusing to review."
 
 PROXY_SOCK="$PRIV/proxy.sock"
@@ -1073,6 +921,33 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 #   write into the work directory               ALLOWED
 #   claude itself                               2.1.358, at its real nvm path
 #
+# **Re-measured again for the allowlist, 2026-12-30** (owner ruling 2). Two rows
+# above changed and both are recorded rather than edited away: `list /run` is now
+# `ENOENT` — `/run` is absent rather than a tmpfs with one bind in it — and
+# `write /etc/probe` is now **ALLOWED**, which the row above calls `EROFS` and is
+# the one row of ruling 2's table that does not pass as written. The errno is the
+# control the item asked for, telling `absent` from `merely unwritable`:
+#
+#   /srv /opt /mnt /media /run /var/lib /var/snap /var/spool   ENOENT, absent
+#   /usr                                        EROFS — present, read-only
+#   /etc /home /tmp                             WRITABLE — the sandbox's own tmpfs
+#   the work directory                          WRITABLE, as required
+#   direct TCP to 1.1.1.1:443                   ENETUNREACH; interfaces ['lo']
+#   ~/.ssh/id_rsa, the live repository          ENOENT
+#
+# **So "a write outside the work directory fails" is not literally true, and
+# saying it would be the stale-measurement failure in a new place.** What holds is
+# narrower and is the property that was wanted: **no write reaches the host.**
+# `/usr` is read-only; every other host path is *absent*, which is stronger than
+# the old `EROFS` because a path that is not there cannot be read either. `/etc`,
+# `/home` and `/tmp` are writable because `bwrap`'s own root is a tmpfs and a
+# directory nothing binds over is part of it — `/etc` exists at all only because
+# `--ro-bind-try /etc/ssl/certs` creates it as a mount point. A file written there
+# exists for the reviewer's own processes and dies with the namespace
+# (`--die-with-parent`). It is a limit rather than a hole, and there is no `bwrap`
+# operation that makes an existing tmpfs directory read-only; binding `/etc`
+# itself would expose every file in it, which is the polarity this commit inverts.
+#
 # **`DNS and HTTPS to example.com  ALLOWED (200)` stood here and is now false**
 # (owner ruling 1, 2026-12-30). It was the honest record of the gap this commit
 # closes, and leaving it would be the stale-measurement failure the paragraph
@@ -1124,11 +999,12 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 # literal is a probe with an expiry date and nothing says when it has passed —
 # the same mistake, measured a second time, is what found this one.
 #
-# **The last row is this commit's own limit, stated rather than left out.** A
-# pathname socket under `/srv`, `/opt`, `/mnt` or anywhere else outside the five
-# masked directories is still reachable, because the mount set is `--ro-bind / /`
-# plus a denylist. No proxy touches that: it is a file, and there is no packet in
-# it. Ruling 2 inverts the mount set and is the next commit.
+# **The last row was this commit's own limit and ruling 2 closed it.** A pathname
+# socket under `/srv`, `/opt`, `/mnt` or anywhere else outside the five masked
+# directories was reachable, because the mount set was `--ro-bind / /` plus a
+# denylist, and no proxy touches that: it is a file, and there is no packet in it.
+# Those paths now answer ENOENT — the mount set is the allowlist below, and a
+# socket in a directory that is not there cannot be connected to.
 #
 # **`write /home/naor/probe` succeeds and is not a leak**, which is why the row
 # says where it lands rather than only that it was allowed. `bwrap` creates the
@@ -1143,21 +1019,20 @@ kill -0 "$PROXY_PID" 2>/dev/null || {
 # an untracked `.env`. That is strictly stronger than `snap()`, which only ever
 # compared the *names* git reports (item 24, F18).
 #
-# **What is still open, stated plainly, and it is one thing rather than three.**
-# Egress and the abstract sockets closed together with `--unshare-net` and the
-# proxy; what is left is the **filesystem**. A pathname socket is refused where it
-# is under one of the masked paths — `/run/docker.sock` among them, which is the
-# one that mattered. Elsewhere `--ro-bind / /` still shows it, and a read-only
-# bind does not stop `connect()`, so a socket under `/var/spool` or `/srv` is
-# reachable, and so is any readable *file* outside those five directories:
-# `/srv`, `/opt` and `/mnt` were measured present inside. That narrowing is round
-# 5's correction to round 4's own sentence, which said "a pathname socket is
-# refused" full stop: true of every socket this machine has and false of the
-# mechanism, which is the third claim in three rounds to describe *this*
-# installation as though it described the rule. **It is owner ruling 2 and it is
-# M7's**, not M8's: the masking is a denylist and the inversion is the next
-# commit. Only exfiltration through the API itself — the route the review needs —
-# stays beyond this milestone.
+# **What is still open, stated plainly: one thing, and it is not the filesystem
+# any more.** Egress and the abstract sockets closed together with
+# `--unshare-net` and the proxy; the **filesystem** closed with ruling 2's
+# allowlist. A pathname socket used to be refused only where it sat under one of
+# the masked paths — `/run/docker.sock` among them, which is the one that
+# mattered — while elsewhere `--ro-bind / /` still showed it and a read-only bind
+# does not stop `connect()`, so a socket under `/var/spool` or `/srv` was
+# reachable, as was any readable *file* outside those five directories: `/srv`,
+# `/opt` and `/mnt` were measured present inside. All of those answer ENOENT now,
+# because a path the mount block does not name does not exist in the namespace.
+# That sentence has been corrected three times about *this* installation while
+# describing the rule, which is why the measurement table below is the claim and
+# this paragraph only points at it. What remains beyond this milestone is
+# exfiltration through the API itself — the route the review needs.
 #
 # **The two halves take different instruments, and saying they took one was the
 # fourth such claim** (owner ruling 3, 2026-12-30). This comment read "both gaps
@@ -1299,22 +1174,52 @@ OUT="$PRIV/out.md"
 # reason to delete the other, and the list is also what protects the `git_ro`
 # calls in `snap()`, which run outside the sandbox.
 #
-# The bind set, each line with the reason it is that way rather than simpler:
-#   --ro-bind / /        the reviewer needs python3, git, ripgrep, the CA bundle.
-#   --tmpfs /home        the one line that hides credentials, ~/.ssh, ~/.claude
-#                        and the live repository. Writable, because `claude`
-#                        wants a HOME it can create a cache under.
-#   --tmpfs /tmp         the host's /tmp holds other sessions' scratch space.
-#   --tmpfs /run         the whole of it, not `/run/user` alone: a read-only bind
-#                        does not stop `connect()`, so every socket under /run was
-#                        reachable, `/run/docker.sock` among them, which on this
-#                        machine is root on the host (round 4, F13). `/var/run` is
-#                        a symlink to it and is covered.
-#   --tmpfs /var/lib     sockets live here too, and reviewing a diff needs none.
-#   --tmpfs /var/snap    the same.
-#   --ro-bind-try stub-resolv.conf  the one file DNS needs back, since
-#                        /etc/resolv.conf is a symlink into /run. `-try` so a
-#                        machine resolving another way is not refused outright.
+# **The bind set is an allowlist** (owner ruling 2, 2026-12-30). It was
+# `--ro-bind / /` with five `--tmpfs` over it until 2026-12-31, which exposed
+# everything outside those five — `/srv`, `/opt` and `/mnt` measured present —
+# and a pathname socket under any of them was reachable, because a read-only bind
+# does not stop `connect()`. **Seven rounds each corrected *which* path to hide**
+# and none corrected what must be *present*: `/home` by its literal name while
+# `$HOME` can be `/root`; the repository's root while its git directory sits
+# elsewhere; the main worktree as well; every worktree git lists rather than the
+# first; whitespace per path; the de-duplication's anchor. The second list is five
+# mounts and has not changed. That asymmetry is the argument.
+#
+# Each line with the reason it is that way rather than simpler:
+#   --ro-bind /usr       python3, git and the CA bundle all live here. **Not
+#                        ripgrep**: the sentence this replaced said so and there
+#                        is no such binary — `rg` is a shell function wrapping
+#                        `claude.exe`, measured here with `type rg` and a missing
+#                        `/usr/bin/rg`. A bind entry justified by a tool that does
+#                        not exist is a reason nobody can check, and this was the
+#                        commit that would have made it the reason for one.
+#   /lib /lib64 /bin /sbin  bound where real, **recreated as symlinks where the
+#                        system merged `/usr`** — which is this machine. A
+#                        `--ro-bind` of a symlink mounts its *target* at that
+#                        name, which works and hides that the system merged, so
+#                        the link is reproduced instead and `readlink` is asked.
+#   --ro-bind-try /etc/ssl/certs  the CA bundle for the proxy's CONNECT tunnel.
+#                        **Measured against the actual mount set**: `ssl` reports
+#                        **112 roots** inside with this line and **0** without,
+#                        which is the question, and `/usr/share/ca-certificates`
+#                        — where those certs really live, `/etc/ssl/certs` being
+#                        symlinks into it — arrives free with `/usr`. An earlier
+#                        probe used `claude --version`, which starts with nothing
+#                        at all from `/etc` and opens no TLS connection, so it
+#                        could not answer and this row said "kept on reasoning"
+#                        for one commit. `-try` because the path differs across
+#                        distributions.
+#   --dev /dev --proc /proc  a container's minimum; `/proc` is what `claude` reads
+#                        to find its own executable.
+#   --tmpfs /home /tmp   writable scratch, and nothing of the host's: credentials,
+#                        `~/.ssh`, `~/.claude` and **the live repository** are
+#                        simply not in the namespace. This used to be the line
+#                        that hid them; now it only provides somewhere to write.
+#   (no /run, /var/*)    they are absent rather than masked, so the "mounted only
+#                        where it exists" test and the stub-resolv.conf bind both
+#                        went with them. DNS is not needed inside: the one route
+#                        out is an HTTP CONNECT to a Unix socket, and the proxy
+#                        outside resolves.
 #   --ro-bind CLAUDE_DIR, CLAUDE_REAL_DIR  claude itself, bound back in above the
 #                        tmpfs that would otherwise hide it, at its own paths.
 #                        Two binds and never their common ancestor: the ancestor
@@ -1323,8 +1228,17 @@ OUT="$PRIV/out.md"
 #   --ro-bind PRIV       the prompt and the settings file. Read-only: they are
 #                        the instructions, and an agent that can rewrite its own
 #                        instructions is not under them.
-#   --bind WORK          the export and the diff. The only writable path, which
-#                        is what makes "writes are confined" a fact here.
+#   --bind WORK          the export and the diff. The only path whose writes
+#                        **outlive the sandbox** — which is the accurate form of
+#                        "the only writable path", and the stronger claim was in
+#                        this table until the allowlist made it measurably false:
+#                        `/etc`, `/home` and `/tmp` are writable, because bwrap's
+#                        own root is a tmpfs and anything nothing binds over is
+#                        part of it (`/etc` exists only as the CA bind's mount
+#                        point). No bwrap operation makes an existing tmpfs
+#                        directory read-only, and binding `/etc` itself would
+#                        expose every file in it, which is the polarity this
+#                        inverts. What holds is **no write reaches the host**.
 #   --unshare-all        PID, IPC, UTS, cgroup, user *and network* namespaces.
 #   --unshare-net        kept beside it, redundantly: `--unshare-all` already
 #                        covers the network, and spelling it out is what makes a
@@ -1378,64 +1292,82 @@ OUT="$PRIV/out.md"
 : >"$PRIV/bwrap.args"
 chmod 600 "$PRIV/bwrap.args"
 {
-    # `/run` is a tmpfs rather than three named mounts (round 4, F13 **CONFIRMED
-    # security**, and the sharpest finding of the fifteen). A read-only bind does
-    # not stop `connect()` on a Unix socket: a listener outside the sandbox was
-    # reached through the `--ro-bind / /` path, and `--share-net` shares the
-    # abstract namespace too, so an abstract listener was reached as well. On
-    # this machine that was very likely a **full escape** — `/run/docker.sock`
-    # exists, is `srw-rw---- root docker`, and this user is in `docker`, which is
-    # root on the host and therefore `~/.ssh` and the live repository. The
-    # reviewer could not confirm the last step because reading the socket's mode
-    # was refused; `ls -ld` from outside confirms every part of it.
+    # **The mounts are an allowlist** (owner ruling 2, 2026-12-30). Until this
+    # commit they were `--ro-bind / /` and a list of `--tmpfs` over directories
+    # known to hold something: `/home`, `/tmp`, `/run`, `/var/lib`, `/var/snap`,
+    # plus `$HOME`, the repository and its git directories by their own paths.
+    # That is a denylist, which is the polarity H-2 and P3 refuse, and it was
+    # wrong in the way a denylist is always wrong — measured before this change,
+    # `/srv`, `/opt` and `/mnt` were all **present** inside, and rounds 5 to 11
+    # each found another layout that bound a masked path back in or named the
+    # wrong one. A pathname socket under `/var/spool` or `/srv` was reachable,
+    # and so was every readable file anywhere not on the list.
     #
-    # So `/run` goes entirely, and DNS gets back the one file it needs.
-    # `/var/run` is a symlink to `/run`, so it is covered. `/var/lib` and
-    # `/var/snap` go too: both hold sockets and neither is needed to review a
-    # diff.
+    # So nothing is present unless it is named here, and each entry carries the
+    # measurement that put it there. What came out with the polarity: the five
+    # `--tmpfs` mounts, the "mounted only where it exists" test behind them, the
+    # `$MASKED` list with its whitespace refusal and its prefix de-duplication,
+    # the git-directory and worktree derivations, and the linked-worktree refusal
+    # — 1,629 lines to 1,561, with most of what was added being this reasoning
+    # rather than mechanism. Round 11's refusal of a
+    # linked worktree existed because no query distinguishes a `--separate-git-dir`
+    # layout from an ordinary one; under an allowlist no checkout is bound in at
+    # all, so there is nothing to distinguish and the review runs.
     #
-    # **Abstract sockets and egress are closed as of this commit** (owner ruling
-    # 1, 2026-12-30). This comment said they "remain reachable … because closing
-    # them needs `--unshare-net`, which also closes the API the reviewer is here
-    # to call", which was true of unsharing *alone*: the proxy above is what makes
-    # it affordable. A pathname socket outside the masked set is still reachable
-    # and is ruling 2's subject, not this one's — a mount question, with no packet
-    # anywhere in it.
+    # **The install-location test did *not* come out, and it gained a second
+    # half.** It is the one thing an allowlist still needs, because the claude
+    # binds are applied last: a `claude` at or above `$HOME` or the repository
+    # binds that path back in. The new half is the inversion's own hole — `/usr`
+    # is bound whole, so a `$HOME` or repository *under* a bound prefix is
+    # readable, which the denylist had no equivalent of. Both refuse with no
+    # verdict. **Deleting the second added zero failures** when the mutation suite
+    # ran, so the guard written for this commit's own weakening was the one thing
+    # nothing tested; `attack.py` holds it now.
     #
-    # **Each one is mounted only where it exists** (round 7, F29). A `--tmpfs`
-    # comes after the read-only bind of `/`, so `bwrap` cannot create its mount
-    # point: on a machine with no snapd, `--tmpfs /var/snap` fails the whole
-    # launch with `Can't mkdir /var/snap: Read-only file system` — measured
-    # directly against a path that does not exist. Every review would have ended
-    # as "the reviewer exited 1", which is the safe direction and a useless
-    # message, and the CI preflight would not have caught it because it mounts
-    # none of these. A directory that is not there holds no socket and no
-    # credential, so skipping it masks nothing; the test is `-d` rather than a
-    # list of distributions, and `--tmpfs-try` does not exist.
+    # `/run` carried the sharpest finding of the fifteen (round 4, F13
+    # **CONFIRMED security**): a read-only bind does not stop `connect()` on a
+    # Unix socket, and `/run/docker.sock` is `srw-rw---- root docker` with this
+    # user in `docker`, which is root on the host and therefore `~/.ssh` and the
+    # live repository. The reviewer could not confirm that last step, since
+    # reading the socket's mode was refused; `ls -ld` from outside confirms every
+    # part of it. It is absent here rather than masked. Abstract sockets went with
+    # `--unshare-net` and the proxy (ruling 1).
     printf '%s\0' --unshare-all --unshare-net --die-with-parent --new-session
-    printf '%s\0' --ro-bind / /
-    # An `if` rather than `[ -d … ] && printf`: under `set -e` a false test on the
-    # **last** iteration makes the loop's status non-zero and ends the hook, which
-    # is a refusal nobody asked for and the exact shape of H-9.
-    for fixed in /home /tmp /run /var/lib /var/snap; do
-        if [ -d "$fixed" ]; then
-            printf '%s\0' --tmpfs "$fixed"
+    # `/usr` holds the interpreters and shared libraries. The other four are a
+    # layout question rather than a choice: on a merged-`/usr` system they are
+    # symlinks into it — measured here, `/lib -> usr/lib`, `/lib64 -> usr/lib64`,
+    # `/bin -> usr/bin`, `/sbin -> usr/sbin` — and a `--ro-bind` of a symlink
+    # mounts its *target* at that name, which works and hides that the system
+    # merged. Recreating the link says what the system says. Where they are real
+    # directories, as on an unmerged system, they are bound.
+    printf '%s\0' --ro-bind /usr /usr
+    for top in /lib /lib64 /bin /sbin; do
+        if [ -L "$top" ]; then
+            printf '%s\0' --symlink "$(readlink "$top")" "$top"
+        elif [ -d "$top" ]; then
+            printf '%s\0' --ro-bind "$top" "$top"
         fi
     done
-    # `$HOME`, the repository, its git directories and the main worktree, each by
-    # its own path and only where not already under one of the fixed mounts above
-    # (round 5, F19; round 8 and round 9, F26). Unquoted on purpose: the list is
-    # built from `pwd -P` output, one entry per word, and a path with a space in
-    # it would split — which is why `no_verdict` refuses one **where `$MASKED` is
-    # built**, before anything reaches this loop or the install test. This
-    # sentence said "below" for two rounds, naming a check that had moved above
-    # both of them (round 9, F32).
-    for extra in $EXTRA_TMPFS; do
-        printf '%s\0' --tmpfs "$extra"
-    done
-    printf '%s\0' --ro-bind-try /run/systemd/resolve/stub-resolv.conf \
-        /run/systemd/resolve/stub-resolv.conf
-    printf '%s\0' --dev /dev --proc /proc
+    # **`/etc/ssl/certs` is measured, and finding a probe that could answer took
+    # two attempts.** `claude --version` launches with *nothing* from `/etc` —
+    # measured, each of seven candidates removed in turn and then all of them —
+    # but `--version` opens no TLS connection, so it cannot answer for the CA
+    # bundle the API call needs through the proxy's CONNECT tunnel. A probe that
+    # cannot see the thing it is asked about reports success either way, which is
+    # the `/etc`-write probe's mistake from round 6, so this entry read "kept on
+    # reasoning rather than measurement" for one commit. The probe that answers is
+    # `ssl.create_default_context().get_ca_certs()` inside the real mount set:
+    # **112 roots with this line, 0 without**, and `/usr/share/ca-certificates` —
+    # where the certificates actually are, these being symlinks into it — arrives
+    # with `/usr`. Held by an assertion in `attack.py`, because a missing bundle is
+    # the one mount failure that looks like a review which started, cost turns and
+    # did not finish. `-try` because the path differs by distribution and a missing
+    # one must not end the launch (round 7, F29).
+    printf '%s\0' --ro-bind-try /etc/ssl/certs /etc/ssl/certs
+    # No `resolv.conf`: with `--unshare-net` and the proxy there is no name to
+    # resolve inside the namespace. It was bound here until this commit, which was
+    # already pointless once ruling 1 landed and is now also absent by default.
+    printf '%s\0' --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home
     printf '%s\0' --ro-bind "$CLAUDE_DIR" "$CLAUDE_DIR"
     printf '%s\0' --ro-bind "$CLAUDE_REAL_DIR" "$CLAUDE_REAL_DIR"
     printf '%s\0' --ro-bind "$PRIV" "$PRIV"

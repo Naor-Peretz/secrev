@@ -1011,7 +1011,8 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         milestone **split, and the header said M8 for the whole of it until F13**: exfiltration
         through the API is **M8**'s, the same box as the CI reviewer, while the **filesystem** half
         — `--ro-bind / /` with five masked directories, and therefore every readable file outside
-        them — is **M7**'s under owner ruling 2 of 2026-12-30, tracked as item 44. A header naming
+        them — was **M7**'s under owner ruling 2 of 2026-12-30, tracked as item 44 and **closed on
+        2026-12-31**: the mounts are an allowlist and those paths answer ENOENT. A header naming
         one milestone over a body that carries two is read by whoever closes the milestone, and
         `BRIEF_M7.md` has no box mentioning ruling 2, so the work would have been skipped by exactly
         the reading F5 was about — a second time, one commit later, in the item F5 pointed at).
@@ -1059,9 +1060,10 @@ The exception stays narrow and testable: *did this milestone introduce it?*
         with the CI reviewer (item 20's record, item 32's open box). **The filesystem half is not
         here** — see below: ruling 2 places it in M7.
 
-        **A third gap belongs here and had no box anywhere** (round 6, F25): a **filesystem** socket
-        *outside* the masked directories is still reachable, since `--ro-bind / /` shows it and a
-        read-only bind does not stop `connect()`. `pr_review.sh` records it and pointed at this
+        **A third gap belonged here and had no box anywhere** (round 6, F25), and **item 44 closed
+        it on 2026-12-31**: a **filesystem** socket *outside* the masked directories was reachable,
+        since `--ro-bind / /` showed it and a read-only bind does not stop `connect()`. Those
+        directories are not in the namespace now. `pr_review.sh` records it and pointed at this
         item, which listed only the two above — and the remedy differs, so it is not covered by
         being nearby: **a proxy closes neither**, because a Unix socket never reaches a proxy. What
         would close it is binding paths in rather than binding `/` and masking, which is a different
@@ -1090,9 +1092,9 @@ The exception stays narrow and testable: *did this milestone introduce it?*
 
         **Both are ruled to be closed in M7 rather than M8** (owner rulings 1 and 2, 2026-12-30).
         **Ruling 1 is done**: `--share-net` is gone, the abstract socket and egress with it, and item
-        41 carries the measurement. **Ruling 2 is not**: `--ro-bind / /` with five masked directories
-        is still in force, so the filesystem half is open and this item is the open box that says so,
-        in the next commit. Each ruling is cited from here as it lands, so if a later commit slips
+        41 carries the measurement. **Ruling 2 is done too, on 2026-12-31**: the mounts are an
+        allowlist, `/srv`, `/opt`, `/mnt` and the rest answer ENOENT, and item 44 carries the
+        measurement with the two limits that remain. Each ruling is cited from here as it lands, so if a later commit slips
         this paragraph is what is left standing — and it is the paragraph a later item must not
         contradict, which one did within the same commit by writing the filesystem half "now M8's
         alone" (F5).
@@ -2179,8 +2181,8 @@ owned elsewhere — a dialog the user answers or a token the user types is the c
 harness's, not `src/secrev/`'s. Box D4 carries it. A gate that reports the weaker fact in the
 stronger fact's words is the thing this project keeps finding in other people's tools.
 
-44. - [ ] **Owner ruling 2 of 2026-12-30: the sandbox's masking is a denylist and must become an
-        allowlist** (owner milestone **M7**, its own commit). `--ro-bind / /` exposes the whole
+44. - [x] **Owner ruling 2 of 2026-12-30: the sandbox's masking is a denylist and must become an
+        allowlist** (owner milestone **M7**, its own commit). **Done 2026-12-31.** `--ro-bind / /` exposes the whole
         filesystem and five `--tmpfs` entries cover known directories over it, so everything outside
         those five is readable: `/srv`, `/opt` and `/mnt` measured present inside, and a pathname
         socket under any of them is reachable because a read-only bind does not stop `connect()`.
@@ -2205,6 +2207,69 @@ stronger fact's words is the thing this project keeps finding in other people's 
         absent because `/run` is masked. What has to hold afterwards is that `/srv`, `/opt` and
         `/mnt` are **absent**, not merely unwritable, with a control showing the probe can tell those
         apart — the distinction the first `$HOME` row got wrong.
+
+        **The CA bundle is measured, not reasoned about.** `ssl` reports 112 roots inside the real
+        mount set and **0** with `--ro-bind-try /etc/ssl/certs` removed, so the one entry that could
+        not be settled by the `claude --version` probe — which opens no TLS connection — is settled
+        by the right one. `/usr/share/ca-certificates`, where those certificates actually live,
+        arrives free with `/usr`.
+
+        **Measured after, and the control the item asked for is the errno.** `/srv`, `/opt`, `/mnt`,
+        `/media`, `/run`, `/var/lib`, `/var/snap` and `/var/spool` all answer **ENOENT**; `/usr`
+        answers **EROFS**, present and read-only; the work directory is writable. So absent and
+        merely-unwritable are told apart by the code the kernel returns, not by a claim. Direct TCP
+        is `ENETUNREACH` with `['lo']` the only interface, and `~/.ssh/id_rsa` and the live
+        repository are ENOENT.
+
+        **One row of the owner's table does not pass as written, and it is recorded rather than
+        smoothed over**: "a write outside the work directory must fail" is false — `/etc`, `/home`
+        and `/tmp` are writable, because `bwrap`'s own root is a tmpfs and a directory nothing binds
+        over is part of it (`/etc` exists at all only as `--ro-bind-try /etc/ssl/certs`'s mount
+        point). What holds is narrower and is the property that was wanted: **no write reaches the
+        host.** A file written there exists for the reviewer's own processes and dies with the
+        namespace. There is no `bwrap` operation that makes an existing tmpfs directory read-only,
+        and binding `/etc` itself would expose every file in it, which is the polarity this commit
+        inverts. Carried as a limit, with the measurement, in `pr_review.sh`'s table.
+
+        **The code got shorter, which was the owner's test**: `pr_review.sh` 1,629 → 1,561 lines,
+        and most of what was added is the recorded reasoning rather than mechanism — the five
+        `--tmpfs` mounts went, with the
+        "mounted only where it exists" test, the `$MASKED` list with its whitespace refusal and
+        prefix de-duplication, the git-directory and worktree derivations, and **round 11's
+        linked-worktree refusal**, which existed because no query distinguishes a
+        `--separate-git-dir` layout and now has no subject: no checkout is bound, so a review from a
+        linked worktree runs.
+
+        **The inversion was a quiet widening in one layout and the old assertions are what found
+        it.** `/usr` is bound whole, so a `$HOME` or a repository *under a bound prefix* would be
+        readable — the denylist hid them by their own derived paths and so had no such hole. Found by
+        taking F19's and F28's assertions seriously rather than rewriting them to match the new
+        mounts: with `HOME=/usr/share/doc` they read the host's files straight through
+        `--ro-bind /usr /usr`. The hook now refuses that layout, and the suite's own choice of
+        "a home outside the mounts" moved to `/var/tmp`, where the allowlist leaves it absent.
+
+        **The mount set is sufficient, measured with a real API call, and that measurement found
+        the thing that blocks the commit.** `claude --version` runs inside the allowlist and a
+        `claude -p` call reaches the API, authenticates and gets a **server-side** 400 — so TLS, the
+        CA bundle and the launch are all fine and the inversion does not break the review. The 400
+        is `You have reached your specified workspace API usage limits. You will regain access on
+        2027-01-01 at 00:00 UTC`: the reviewer's separate key, with the spend cap owner ruling 1 of
+        2026-12-29 required, is spent after fourteen model calls (`.git/pr-reviewer/calls`). So
+        **`pr-reviewer` cannot review this commit**, and under the bounded no-verdict rule it passes
+        unreviewed with a warning while the commit after it is refused until a review runs.
+
+        Recorded rather than worked around, and the safe direction taken (standing instruction): the
+        hook is left to produce its own no-verdict so the real path is exercised and the record says
+        the work is unreviewed, rather than `SECREV_REVIEW_DISABLED=1`, which would be silent by
+        choice instead of by circumstance. **What would make this the wrong call** is the cap not
+        resetting as the message says, in which case no commit after this one can land until the
+        owner raises it — the review is owed, not waived.
+
+        The first probe of this was wrong in a way worth keeping: it granted `--share-net` without
+        `/etc/resolv.conf` and failed with `EAI_AGAIN`, which reads as the mounts breaking the API
+        and is instead the probe's own artifact — the hook unshares the network and the proxy
+        outside resolves, which is exactly why `resolv.conf` could go. Isolating DNS turned it into
+        the 400 above.
 
         Rounds and evidence: `.claude/REVIEW_LOG_M7.md`, "Ledger item 44".
 

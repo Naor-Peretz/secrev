@@ -182,7 +182,22 @@ jobs:
           # harness tests failed, and this step's whole purpose is to be the one
           # place that says why. A preflight testing flags the thing it gates no
           # longer uses answers a question nobody asked.
-          out=$(bwrap --unshare-all --unshare-net --ro-bind / / --tmpfs /home \
+          # **The mount shape followed the hook a second time** (ruling 2,
+          # 2026-12-31). This read `--ro-bind / /` until the mounts became an
+          # allowlist, and `/` is the easier request: bwrap inherits a populated
+          # root, so the four recreated symlinks are never exercised. Measured
+          # while writing this: `--ro-bind /usr /usr` with **`/bin` alone**
+          # cannot exec at all — `execvp: No such file or directory`, which is
+          # the dynamic loader behind `/lib64` and not the binary — and the same
+          # line fails for `/usr/bin/echo` named directly, so the error is the
+          # mount set rather than the path. All four links are what the hook
+          # emits and all four are what it takes. A preflight passing on a shape
+          # the hook does not use is this step's own stated failure, and the one
+          # it would have had: `/` passes on a runner where this does not.
+          out=$(bwrap --unshare-all --unshare-net --ro-bind /usr /usr \
+                      --symlink usr/bin /bin --symlink usr/sbin /sbin \
+                      --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+                      --tmpfs /home \
                       /bin/echo confined 2>&1) || out="failed: exit $?, $out"
           test "$out" = confined || {
             echo "::error::bwrap is installed but cannot start a sandbox: $out"

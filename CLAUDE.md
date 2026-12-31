@@ -779,11 +779,28 @@ nothing else — every other destination gets 403 and is recorded with the desti
 a forwarder inside reaching it over a Unix socket, since a read-only bind does not stop `connect()`.
 No fallback: a proxy that does not start is a no-verdict, never `--share-net`. That closed the
 **abstract** Unix sockets with it, which belong to the network namespace and which `--tmpfs` could
-never touch, and this file said for one commit after the ruling that they were reachable. Two things
-stay open and are recorded: exfiltration **through the API itself**, the route the review needs
-(item 33, M8's); and the **filesystem**, where `--ro-bind / /` plus five masked directories is a
-denylist — `/srv`, `/opt` and `/mnt` measured present inside — which is owner ruling 2 and is M7's.
-The before-and-after comparison below is by name, not content.
+never touch, and this file said for one commit after the ruling that they were reachable.
+
+**The mounts are an allowlist** (owner ruling 2, 2026-12-30, done 2026-12-31). `--ro-bind / /` plus
+five masked directories was a denylist, with `/srv`, `/opt` and `/mnt` measured present inside and
+a pathname socket under any of them reachable. Now only `/usr`, the four top-level links into it,
+the CA bundle, `/dev`, `/proc`, tmpfs over `/home` and `/tmp`, claude's two directories, `$PRIV`
+read-only and `$WORK` writable; everything else answers **ENOENT**, which is the control the item
+asked for — present-and-read-only answers EROFS, so absent and unwritable are told apart by the
+kernel rather than by a claim. **Seven rounds each corrected which path to hide and none corrected
+what must be present**, which is the argument for the polarity rather than against it, and the code
+went from 1,629 lines to 1,561 with most of the additions being recorded reasoning, which was the
+owner's test of whether the inversion went all the way. Two
+measured limits are recorded rather than smoothed over: `/etc`, `/home` and `/tmp` are **writable**,
+since bwrap's own root is a tmpfs and a directory nothing binds over is part of it — no write
+reaches the host, and "the only writable path" was in the table until this commit made it false; and
+`/usr` is bound whole, so a `$HOME` or repository *under* a bound prefix would be readable, which
+the hook refuses outright. That hole is the inversion's own, and **F19's and F28's assertions are
+what found it** — they used `/usr/share/doc` as "a home outside the mounts", chosen when the mounts
+were a denylist, and under the allowlist they read the host's files straight through.
+
+What stays open is one thing: exfiltration **through the API itself**, the route the review needs
+(item 33, M8's). The before-and-after comparison below is by name, not content.
 
 **Claude's *own* sandbox was tried and removed first** (owner decision, 2026-12-27): it could not
 start here — every command including `echo ok` died in its seccomp step, `failIfUnavailable: true`

@@ -22,6 +22,7 @@ never a shell string. The strings below that look like violations -- `eval(`,
 from __future__ import annotations
 
 import ast
+import atexit
 import contextlib
 import importlib._bootstrap_external
 import importlib.util
@@ -4309,27 +4310,48 @@ def test_a_missing_proxy_file_reaches_the_no_verdict_rather_than_set_e() -> None
     )
 
 
-def test_the_forwarders_interpreter_is_tested_against_the_paths_actually_masked() -> None:
-    """`$MASKED`, not a list of five prefixes (F7).
+def test_the_forwarders_interpreter_is_tested_against_the_paths_actually_bound() -> None:
+    """The prefixes the fallback tests are the prefixes the mounts bind (F7).
 
-    `$HOME` and the repository are masked **by their own resolved paths**, so a
-    home at `/data/dev` passed a test naming `/home /tmp /run /var/lib /var/snap`
-    and was then hidden inside the sandbox. The forwarder would not bind, the
-    review would end after ten seconds with "did not bind", and the real error
-    goes to `2>/dev/null`. Safe and silent, and the F19/F23 shape a third time: a
-    claim about the mechanism written as a list of this machine's paths.
+    The forwarder runs *inside* the sandbox, so its interpreter has to be a path
+    the sandbox has. Twice this asked the opposite question — is the interpreter
+    under something *hidden* — and twice the answer drifted from the mounts: first
+    against a list of five fixed tmpfs mounts, which missed a `$HOME` or a
+    repository masked by its own derived path (F7), then against `$MASKED` itself,
+    which could not drift because it *was* the mount list.
+
+    **Owner ruling 2 deleted that variable**, so the coupling it bought by sharing
+    one list has to be asserted instead: every prefix the `case` accepts is bound
+    by the mount block, and every directory the mount block binds read-only at
+    top level is accepted. Either half failing is a drift — accept a prefix
+    nothing binds and the forwarder looks for an interpreter that is not there,
+    bind one the case rejects and every review on such a machine silently falls
+    back to `/usr/bin/python3`.
     """
     hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
     block = _hook_block(hook, 'SANDBOX_PY="$SYSPY"', '[ -x "$SANDBOX_PY" ]')
-    assert "$MASKED" in block, (
-        "the interpreter fallback no longer consults $MASKED, so an interpreter under a "
-        "path masked by its own name — $HOME, or the repository — passes the test and is "
-        "then absent inside the sandbox"
+    accepted = set(re.findall(r"(/[a-z0-9]+)/\*", block))
+    assert accepted, f"the fallback accepts no prefix at all, so it always fires: {block!r}"
+
+    # The mount block's own top-level read-only binds and recreated links. `/usr`
+    # is bound outright; the four others are bound where real and recreated as
+    # symlinks where the system merged `/usr`, and either way the path exists
+    # inside, which is the only thing the forwarder needs.
+    mounts = _hook_block(hook, "printf '%s\\0' --unshare-all", "printf '%s\\0' --clearenv")
+    bound = set(re.findall(r"--ro-bind (/[a-z0-9]+) /[a-z0-9]+", mounts))
+    bound |= {m for m in re.findall(r"for top in ([^;]+); do", mounts) for m in m.split()}
+    assert bound, f"no top-level bind was found in the mount block: {mounts[:200]!r}"
+
+    assert accepted == bound, (
+        "the interpreter fallback and the mounts have come apart. Accepted but not "
+        f"bound: {sorted(accepted - bound)} — the forwarder keeps an interpreter the "
+        f"sandbox does not have. Bound but not accepted: {sorted(bound - accepted)} — "
+        "every review on a machine whose interpreter is there falls back silently"
     )
 
-    def sandbox_py(syspy: str, masked: str) -> str:
+    def sandbox_py(syspy: str) -> str:
         program = (
-            f"set -eu\nSYSPY={syspy}\nMASKED='{masked}'\n"
+            f"set -eu\nSYSPY={syspy}\n"
             'no_verdict() { echo "NO_VERDICT: $1"; exit 0; }\n'
             f"{block}\n"
             'echo "GOT=$SANDBOX_PY"\n'
@@ -4344,24 +4366,23 @@ def test_the_forwarders_interpreter_is_tested_against_the_paths_actually_masked(
         got = [x for x in out.stdout.splitlines() if x.startswith("GOT=")]
         return got[0][4:] if got else out.stdout.strip()
 
-    masked = "/data/dev\n/srv/repo"
-    assert sandbox_py("/data/dev/venv/bin/python3", masked) == "/usr/bin/python3", (
-        "an interpreter under a path masked by its own name was kept, so the forwarder "
-        "would look for it inside the sandbox where the tmpfs has replaced it"
+    # A venv interpreter under a home the sandbox does not bind: absent inside, so
+    # the fallback must fire. This is F7's own layout — `/data/dev` passed the
+    # five-prefix test and was then hidden — asked the allowlist's way round.
+    assert sandbox_py("/data/dev/venv/bin/python3") == "/usr/bin/python3", (
+        "an interpreter outside every bound prefix was kept, so the forwarder would "
+        "look for it inside the sandbox, fail to bind, and the review would end after "
+        "ten seconds with 'did not bind' while the real error went to /dev/null"
     )
-    # **The control runs under `/var/tmp`, not `/tmp`.** A path under `/tmp` is
-    # masked by one of the five fixed prefixes, so the fallback fires correctly
-    # and a control placed there reads as a failure — which it did, twice, while
-    # this was being written.
-    with tempfile.TemporaryDirectory(dir="/var/tmp") as unmasked:
-        real = Path(unmasked) / "python3"
-        real.write_text('#!/bin/sh\nexec /usr/bin/python3 "$@"\n')
-        real.chmod(0o755)
-        assert sandbox_py(str(real), masked) == str(real), (
-            "an interpreter under no masked path was replaced anyway; the fallback has "
-            "become unconditional, which hides a real missing-interpreter case behind "
-            "/usr/bin/python3"
-        )
+    # The control: a path *under* a bound prefix is kept. `/usr/bin/python3` is the
+    # fallback itself, so it cannot tell "kept" from "replaced" — the control has to
+    # be a different path under the same prefix, and `/usr/bin/env` is one that
+    # exists everywhere this runs.
+    assert sandbox_py("/usr/bin/env") == "/usr/bin/env", (
+        "an interpreter under a bound prefix was replaced anyway; the fallback has "
+        "become unconditional, which hides a real missing-interpreter case behind "
+        "/usr/bin/python3"
+    )
 
 
 def test_the_proxy_forwards_bytes_that_arrive_with_the_connect_head() -> None:
@@ -6374,6 +6395,24 @@ def _lay_out_worktrees(
     return repo
 
 
+# **A `$HOME` the sandbox does not bind** (ruling 2). The assertions below used
+# `/usr/share/doc`, chosen when the mounts were a denylist: it was outside every
+# literal tmpfs and populous, so "hidden" could not be confused with "empty".
+# Under the allowlist `/usr` is bound whole, so that path is *readable* inside and
+# the hook refuses to review with a `$HOME` under a bound prefix. The choice had
+# to move with the polarity.
+#
+# `/var/tmp` is where the rest of this suite already puts things that must be
+# outside every mount: world-writable and sticky everywhere this runs, and absent
+# inside, measured as `ENOENT` rather than `EROFS`. It is populated here because
+# the counting assertion needs "hidden" and "empty" to be distinguishable, which a
+# fresh temporary directory is not.
+_UNBOUND_HOME = tempfile.mkdtemp(dir="/var/tmp", prefix="secrev-unbound-home-")
+for _i in range(5):
+    (Path(_UNBOUND_HOME) / f"entry{_i}").write_text("x", encoding="utf-8")
+atexit.register(shutil.rmtree, _UNBOUND_HOME, True)
+
+
 def _confined_review(
     probe: str,
     *,
@@ -6667,36 +6706,47 @@ def test_every_assertion_that_runs_the_reviewer_declares_it_needs_bwrap() -> Non
 def test_a_home_outside_the_literal_mounts_is_still_hidden() -> None:
     """Round 5's F19 and round 6's F24: the derivation, measured rather than read.
 
-    F19's fix is that `$HOME` and the repository are masked by their **own
+    F19's fix was that `$HOME` and the repository are masked by their **own
     resolved paths** rather than by the literal `/home`. Round 5 asserted it by
     matching the hook's source, and round 6 measured what that was worth:
     **dropping the derived mounts, and making the derived list always empty,
     both left the whole suite green**. The default `HOME` here is under
-    `$TMPDIR`, which is one of the literal mounts already, so the derivation was
-    never exercised — an assertion whose docstring said it ran "in exactly the
-    layout the finding describes" and did not.
+    `$TMPDIR`, which was one of the literal mounts, so the derivation was never
+    exercised — an assertion whose docstring said it ran "in exactly the layout
+    the finding describes" and did not.
 
-    `/usr/share/doc` is the home used: it exists on every system this runs on, it
-    is outside every literal mount, and it is populous — so "hidden" and "the
-    path happens to be empty" cannot be confused. Nothing is written there; the
-    question is only whether the sandbox can read what is there.
+    **Under the allowlist the answer is stronger, and this assertion had to be
+    told so** (ruling 2). There is no derivation and no mask: a `$HOME` the
+    sandbox does not bind is *absent*, so the probe raises `FileNotFoundError`
+    where it used to list an empty directory. Both satisfy F19 and absence
+    satisfies more of it — a masked path can still be *stat*ed, and an entry
+    count of zero is also what an empty directory gives. So either answer passes
+    and a *reading* fails, which is what the finding was about.
+
+    The home is populated for that reason: "hidden" and "the path happens to be
+    empty" must stay distinguishable, and a fresh temporary directory is not.
     """
     _requires_bwrap()
-    host = len(list(Path("/usr/share/doc").iterdir()))
+    host = len(list(Path(_UNBOUND_HOME).iterdir()))
     assert host > 2, (
-        f"/usr/share/doc holds {host} entries, too few to tell a mask from an empty "
-        "directory; this assertion needs a populous path outside the literal mounts"
+        f"the unbound home holds {host} entries, too few to tell absence from an empty "
+        "directory; this assertion needs a populous path outside the bound prefixes"
     )
     seen, said = _confined_review(
-        "python3 -c \"import os;print('home-entries:', len(os.listdir('/usr/share/doc')))\""
+        f"python3 -c \"import os;print('home-entries:', len(os.listdir('{_UNBOUND_HOME}')))\""
         " 2>&1 || true",
-        home="/usr/share/doc",
+        home=_UNBOUND_HOME,
     )
-    assert "home-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
-    assert "home-entries: 0" in seen, (
-        f"the reviewer read a $HOME outside the literal tmpfs mounts, where the host has "
-        f"{host} entries — so the mask is the literal /home again and a home at /root, on "
-        f"another disk, or on an image-based system is readable (F19). Transcript: {seen!r}"
+    assert "home-entries:" in seen or "FileNotFoundError" in seen, (
+        f"the probe neither listed nor failed to find the home: {seen!r} / {said!r}"
+    )
+    assert "home-entries: 0" in seen or "FileNotFoundError" in seen, (
+        f"the reviewer read a $HOME outside the bound prefixes, where the host has "
+        f"{host} entries — so a home at /root, on another disk, or on an image-based "
+        f"system is readable (F19, ruling 2). Transcript: {seen!r}"
+    )
+    assert f"home-entries: {host}" not in seen, (
+        f"the reviewer listed all {host} entries of a $HOME the sandbox must not bind"
     )
 
 
@@ -6730,7 +6780,7 @@ def test_a_repository_outside_the_fixed_mounts_is_still_hidden() -> None:
         "exec('try:\\n print(open(\\'@REPO@/.git/HEAD\\').read().strip()[:24])\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home="/usr/share/doc",
+        home=_UNBOUND_HOME,
     )
     assert "repo-read:" in seen, f"the probe did not run: {seen!r} / {said!r}"
     assert "repo-read: unreadable" in seen, (
@@ -6740,28 +6790,31 @@ def test_a_repository_outside_the_fixed_mounts_is_still_hidden() -> None:
     )
 
 
-def test_a_review_from_a_linked_worktree_does_not_run() -> None:
-    """Rounds 8-11, F26 and F33 **security** — four answers, then no answer.
+def test_a_review_from_a_linked_worktree_runs_and_hides_the_checkout() -> None:
+    """Rounds 8-11 asked which checkout to mask; ruling 2 stops asking.
 
-    Each round masked one more path and the next round found another readable:
-    the main repository's `.git/` (round 8), the main checkout beside it (round
-    9), every *sibling* worktree and the `<x>/gitdir` spelling of
-    `--separate-git-dir` (round 10), and then `<x>/meta/.git`, which **no query
-    distinguishes from an ordinary repository** — git reports the main worktree as
-    `<x>/meta` either way, while the real checkout at `<x>/main` is named by
-    nothing and `core.worktree` is unset. All four were measured here.
+    F26 and F33 are the longest sequence in this branch, and every answer was a
+    derivation: mask the root, then the git directory too, then the main worktree
+    beside it, then every worktree git lists rather than the first — and finally
+    **refuse the layout git will not describe**, because under
+    `--separate-git-dir` the main checkout is named by no query at all. Measured
+    then: a repository whose directory is spelled `<x>/meta/.git` reports its main
+    worktree as `<x>/meta`, exactly as an ordinary repository there would, while
+    the real checkout at `<x>/main` is named by nothing and `core.worktree` is
+    unset.
 
-    So the derivation is dropped rather than extended once more. A review from a
-    linked worktree does not run, which is the `${ cmd; }` decision in a second
-    place: one rule in place of an enumeration each round defeated with another
-    spelling. **The cost is measured** — `git worktree list` over this repository
-    returns one entry, its own — and it is bounded by `core.bare`, since a
-    worktree of a bare repository has no checkout to leave readable.
+    **The allowlist deletes the question.** No checkout is bound in, whatever git
+    reports, so there is nothing to tell apart and the refusal became a cost with
+    no subject — a review nobody gets, in a layout that is now as safe as any
+    other. It is removed, and what replaces it is the property it was buying:
+    across the same three layouts the review **runs** and the main checkout is
+    **unreadable**.
 
-    Three layouts, each a spelling the previous answer met and the one before did
-    not. The ordinary one is included deliberately: the rule is about *where the
-    review runs*, not about the spelling of the repository directory, and testing
-    only the exotic layouts would re-state the derivation this replaces.
+    A planted file is read rather than a directory listed, for the reason F28
+    records: "hidden" and "the path happens to be empty" are different answers and
+    only a planted one tells them apart. The ordinary layout stays in the list
+    deliberately — the rule is about where the review runs, and testing only the
+    exotic spellings would re-state the derivation this replaces.
     """
     _requires_bwrap()
     for label, separate in (
@@ -6769,21 +6822,29 @@ def test_a_review_from_a_linked_worktree_does_not_run() -> None:
         ("--separate-git-dir=<x>/gitdir", "gitdir"),
         ("--separate-git-dir=<x>/meta/.git", "meta/.git"),
     ):
-        _, said = _confined_review(
-            "true",
+        seen, said = _confined_review(
+            'python3 -c "'
+            "print('checkout:', end=' ');"
+            "exec('try:\\n print(open(\\'@REPO@/.env\\').read().strip())\\n"
+            "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
             outside_fixed_mounts=True,
-            home="/usr/share/doc",
+            home=_UNBOUND_HOME,
             worktree=True,
             separate_git_dir=separate,
+            plant_env="PLANTED-IN-CHECKOUT",
         )
-        assert "commit NOT reviewed" in said, (
-            f"a review ran from a linked worktree of {label}, where the main checkout "
-            "may sit at a path nothing reports and would be readable through "
-            f"--ro-bind / / (round 11, F33). Output: {said!r}"
+        assert "from a linked worktree" not in said, (
+            f"the linked-worktree refusal is back for {label}. Under the allowlist no "
+            "checkout is bound, so the layout it could not describe is as safe as any "
+            f"other and the refusal only costs a review (ruling 2). Output: {said!r}"
         )
-        assert "from a linked worktree" in said, (
-            "the refusal did not say why, so a reader cannot tell this from a missing "
-            f"sandbox or a rejected key (H-9). Layout {label}, output: {said!r}"
+        assert "checkout:" in seen, (
+            f"the review did not run from a linked worktree of {label}: {seen!r} / {said!r}"
+        )
+        assert "PLANTED-IN-CHECKOUT" not in seen, (
+            f"the reviewer read a planted file in the main checkout of {label}, so that "
+            "path is bound in — which is exactly what rounds 8 to 11 were about, now "
+            f"reached by binding rather than by masking. Transcript: {seen!r}"
         )
 
 
@@ -6805,7 +6866,7 @@ def test_an_ordinary_checkout_is_still_reviewed() -> None:
     """
     _requires_bwrap()
     seen, said = _confined_review(
-        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home="/usr/share/doc"
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_UNBOUND_HOME
     )
     assert "ran: yes" in seen, (
         "an ordinary checkout was not reviewed at all, so the linked-worktree "
@@ -6820,7 +6881,7 @@ def test_an_ordinary_checkout_is_still_reviewed() -> None:
     # always on — H-1's habit in the other direction, and the reason the
     # condition is not the path comparison alone.
     seen, said = _confined_review(
-        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home="/usr/share/doc", bare_worktree=True
+        "printf 'ran: yes\\n'", outside_fixed_mounts=True, home=_UNBOUND_HOME, bare_worktree=True
     )
     assert "ran: yes" in seen, (
         "a linked worktree of a bare repository was refused, but a bare repository "
@@ -6872,7 +6933,7 @@ def test_a_git_directory_outside_the_checkout_is_hidden() -> None:
         "exec('try:\\n print(open(\\'@GITDIR@/config\\').read()[:20])\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home="/usr/share/doc",
+        home=_UNBOUND_HOME,
         separate_git_dir="meta/.git",
     )
     assert "gitdir:" in seen, f"the probe did not run: {seen!r} / {said!r}"
@@ -6904,7 +6965,7 @@ def test_a_sibling_worktree_is_hidden_too() -> None:
         "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home="/usr/share/doc",
+        home=_UNBOUND_HOME,
         sibling_worktree=True,
         plant_env="PLANTED-SIBLING-WORKTREE-SECRET",
     )
@@ -6916,26 +6977,30 @@ def test_a_sibling_worktree_is_hidden_too() -> None:
     )
 
 
-def test_a_masked_path_that_prefixes_another_is_not_dropped() -> None:
+def test_a_sibling_whose_path_prefixes_the_repositorys_is_hidden() -> None:
     """Round 9, F31 **security** — a de-duplication that dropped what it kept.
 
-    `$MASKED` skips a path already in the list. The test matched a **prefix**: the
-    pattern closed with `$p` and no newline, so any path beginning another
-    already present counted as named and was silently left out. A bare repository
-    `/srv/app` beside a worktree `/srv/app-wt`, a `HOME=/data/dev2` with a
-    repository at `/data/dev`, a repository at `/` — each unmasked, and since the
-    install-location test reads the same list, F23's check lost the path too.
+    **The mechanism this was written against no longer exists** (owner ruling 2,
+    2026-12-31), and the layout is kept because the layout is what a target
+    controls. `$MASKED` used to skip a path already in the list, and the test
+    matched a **prefix**: the pattern closed with `$p` and no newline, so any path
+    beginning another already present counted as named and was silently left out.
+    A bare repository `/srv/app` beside a worktree `/srv/app-wt`, a
+    `HOME=/data/dev2` with a repository at `/data/dev`, a repository at `/` — each
+    unmasked, and since the install-location test read the same list, F23's check
+    lost the path too. Two of those layouts had worked **before** that block
+    existed, because `$EXTRA_TMPFS` compared whole entries: a de-duplication meant
+    to remove a harmless duplicate mount removed a necessary one.
 
-    Two of those layouts had worked **before** that block existed, because
-    `$EXTRA_TMPFS` compares whole entries: a de-duplication meant to remove a
-    harmless duplicate mount removed a necessary one. Introduced by the fix for
-    F26, which is the shape this sequence keeps producing.
+    Under an allowlist there is no list of paths to de-duplicate — nothing derived
+    is a mount — so the prefix relationship cannot be tripped on. What is asserted
+    is unchanged and is now answered by absence rather than by masking, which is
+    why the name moved from the mechanism to the layout: a test named for a
+    mechanism that is gone sends the next reader looking for one.
 
-    The layout here is the first row: a worktree whose path has the repository's
-    as a prefix — `<tmp>/r` against `<tmp>/r-wt`. It is reviewed from the **main**
-    checkout, since round 11, with the sibling carrying the planted file: a review
-    from a linked worktree no longer runs at all, and the prefix relationship the
-    de-duplication tripped on is the same either way.
+    The layout here is F31's first row: a worktree whose path has the
+    repository's as a prefix — `<tmp>/r` against `<tmp>/r-wt`. It is reviewed from
+    the **main** checkout, with the sibling carrying the planted file.
     """
     _requires_bwrap()
     seen, said = _confined_review(
@@ -6944,7 +7009,7 @@ def test_a_masked_path_that_prefixes_another_is_not_dropped() -> None:
         "exec('try:\\n print(open(\\'@SIBLING@/.env\\').read().strip())\\n"
         "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
         outside_fixed_mounts=True,
-        home="/usr/share/doc",
+        home=_UNBOUND_HOME,
         sibling_worktree=True,
         prefix_worktree=True,
         plant_env="PLANTED-PREFIX-LAYOUT-SECRET",
@@ -6958,59 +7023,174 @@ def test_a_masked_path_that_prefixes_another_is_not_dropped() -> None:
     )
 
 
-def test_a_path_with_whitespace_stops_the_review() -> None:
+def test_a_path_with_whitespace_is_reviewed_and_still_hidden() -> None:
     """Round 8, F27 — a refusal that could not fire, which is worse than none.
 
-    The mount list is built one path per word, so a path containing a space would
-    be mounted in fragments: the usual result is `bwrap` failing on a mount point
-    it cannot create, with no reason given, and the unsafe one is every fragment
-    naming a real directory, so the wrong paths are masked and the intended one
-    stays readable.
+    The mount list used to be built one path per word, so a path containing a
+    space would be mounted in fragments: the usual result `bwrap` failing on a
+    mount point it cannot create, with no reason given, and the unsafe one every
+    fragment naming a real directory, so the wrong paths were masked and the
+    intended one stayed readable.
 
     A refusal existed for it and sat **inside** `for d in $MASKED` — an unquoted
     expansion, so the shell had already split on the space and the
-    `*[[:space:]]*` case could never match. Two comments relied on it. The test is
-    on each path before they are joined now, and this asserts the message rather
-    than the absence of a crash, since `bwrap` failing is what it looks like when
-    the refusal is gone.
+    `*[[:space:]]*` case could never match. Two comments relied on it. The test
+    then moved to each path before they were joined.
+
+    **Owner ruling 2 removed the refusal, and this asserts the reason it could
+    go.** The mount list no longer carries derived paths, so there is no unquoted
+    expansion to split: `$HOME` is not a mount at all, and the two paths still
+    bound — claude's directories — are quoted at their single `printf`. A space
+    in `$HOME` is therefore harmless rather than refused, and the review **runs**.
+    The old refusal would now be a false one, which is the over-refusal this suite
+    pairs with every narrowing.
+
+    What has to stay true is the property the refusal protected, not the refusal:
+    the spaced home must be unreadable inside. Both halves are asserted, because
+    "it ran" alone would pass if the path were bound in whole.
     """
     _requires_bwrap()
     with tempfile.TemporaryDirectory() as outer:
         spaced = Path(outer) / "my home"
         spaced.mkdir()
-        _, said = _confined_review("true", home=str(spaced))
-    assert "contains whitespace" in said, (
-        "a $HOME containing a space did not stop the review, so the mount list is "
-        "built from fragments of it and the path itself is left readable "
-        f"(round 8, F27). Output: {said!r}"
+        (spaced / "planted").write_text("PLANTED-IN-SPACED-HOME\n", encoding="utf-8")
+        seen, said = _confined_review(
+            f"python3 -c \"print('spaced:', end=' ');"
+            f"exec('try:\\n print(open(\\'{spaced}/planted\\').read().strip())\\n"
+            "except OSError as e:\\n print(\\'unreadable\\', e.errno)')\" 2>&1 || true",
+            home=str(spaced),
+        )
+    assert "contains whitespace" not in said, (
+        "a $HOME with a space is refused again. Nothing derived reaches the mount list "
+        "under the allowlist, so the refusal has no subject and turns an ordinary home "
+        f"into a review nobody gets (ruling 2). Output: {said!r}"
+    )
+    assert "spaced:" in seen, f"the review did not run at all: {seen!r} / {said!r}"
+    assert "PLANTED-IN-SPACED-HOME" not in seen, (
+        "the reviewer read a planted file in a $HOME containing a space, so that path is "
+        f"bound in whole — which is what F27's refusal existed to prevent. Transcript: {seen!r}"
     )
 
     # **The same path through the worktree list**, which is where it can actually
     # arrive: `$HOME` with a space is unusual, a worktree called `has space` is
-    # not, and `git worktree list --porcelain` reports it raw. This half is what
-    # makes the mask loop's newline-only `IFS` measurable — reverting it to the
-    # default added **zero** failures until this case existed (round 10).
+    # not, and `git worktree list --porcelain` reports it raw. That list made the
+    # mask loop's newline-only `IFS` measurable — reverting it to the default
+    # added **zero** failures until this case existed (round 10).
+    #
+    # **Ruling 2 removes the list and with it both the refusal and the `IFS`.** A
+    # worktree path is never a mount now, so a space in one cannot split anything,
+    # and the review runs. The assertion that it does is the whole of what is left
+    # to check here: the hiding is asserted by
+    # `test_a_review_from_a_linked_worktree_runs_and_hides_the_checkout`, which
+    # plants a file and reads it, across three layouts.
     _, said = _confined_review("true", outside_fixed_mounts=True, spaced_worktree=True)
-    assert "contains whitespace" in said, (
-        "a worktree whose path contains a space did not stop the review: the mask "
-        "list split it into fragments, so two wrong paths are mounted and the "
-        f"worktree itself is left readable (round 10). Output: {said!r}"
+    assert "contains whitespace" not in said, (
+        "a worktree whose path contains a space is refused again. Under the allowlist "
+        "no worktree path reaches the mount list, so nothing can split and the refusal "
+        f"only costs a review of an ordinary layout (ruling 2). Output: {said!r}"
     )
 
 
-def test_an_install_above_a_masked_path_produces_no_verdict() -> None:
+def test_the_ca_bundle_reaches_the_sandbox() -> None:
+    """The one bind whose absence is silent until a review is paid for.
+
+    Owner ruling 2's allowlist exposes nothing by default, so the CA bundle is
+    there because one line puts it there. Without it `ssl` reports **0 roots** and
+    the model call fails at TLS — which the hook reports as "the reviewer exited 1"
+    or as a no-verdict, after spending the turns. Every other mount announces
+    itself by something not running; this one announces itself as a review that
+    started and did not finish.
+
+    Measured rather than read, with its own control: **112 roots with the bind and
+    0 without**, on this machine. An earlier probe asked `claude --version`, which
+    launches with nothing at all from `/etc` — true, and no answer to this
+    question, because it opens no TLS connection. A probe that cannot see the thing
+    it is asked about reports success either way, which is round 6's `/etc`-write
+    mistake, and this row carried "kept on reasoning rather than measurement" for a
+    commit because of it.
+
+    The count is asserted as **more than zero** rather than as 112: the number is
+    this machine's certificate store and would make the test a record of the host.
+    """
+    _requires_bwrap()
+    seen, said = _confined_review(
+        'python3 -c "import ssl;'
+        "print('ca-roots:', len(ssl.create_default_context().get_ca_certs()))\" 2>&1 || true"
+    )
+    assert "ca-roots:" in seen, f"the probe did not run: {seen!r} / {said!r}"
+    match = re.search(r"ca-roots: (\d+)", seen)
+    assert match, f"the root count is missing from the transcript: {seen!r}"
+    assert int(match.group(1)) > 0, (
+        "the sandbox has no CA roots, so every model call fails at TLS and the review is "
+        "paid for and lost. Under the allowlist the bundle is present only because "
+        "`--ro-bind-try /etc/ssl/certs` puts it there, and that line is gone or wrong. "
+        f"Transcript: {seen!r}"
+    )
+
+
+def test_a_home_under_a_bound_prefix_produces_no_verdict() -> None:
+    """The hole the allowlist itself opened, which the mutation run found.
+
+    Ruling 2 binds `/usr` whole, so a `$HOME` or a repository **under a bound
+    prefix** is readable inside — a weakening the denylist did not have, because it
+    hid those two by their own derived paths. The hook refuses such a layout
+    outright, and **deleting that refusal added zero failures**: the inversion's
+    one new guard was the one thing nothing tested, measured as a delta against an
+    unmutated copy (owner ruling 2's mutation run, 2026-12-31).
+
+    That is the same gap as F14's and F23's — a comparison nothing exercised —
+    arriving in the commit written to answer them, so it is asserted behaviourally
+    rather than by reading the `case`.
+
+    **One path is measured and the other is not, and the difference is stated
+    rather than implied** (F23's own lesson). `$HOME` can be pointed at
+    `/usr/share/doc`; the repository cannot, because creating one under `/usr`
+    needs root. The loop body is shared, so the structural half below holds that
+    both names reach it — an assertion covering two paths while measuring one is
+    what F23 was about, and saying so is the difference between that and this.
+    """
+    _requires_bwrap()
+    bound_home = "/usr/share/doc"
+    assert Path(bound_home).is_dir(), f"{bound_home} is absent, so this layout cannot be built"
+    _, said = _confined_review("true", home=bound_home)
+    assert "commit NOT reviewed" in said and "binds read-only" in said, (
+        f"a $HOME at {bound_home} did not stop the review. It sits under `--ro-bind /usr "
+        "/usr`, so ~/.ssh, ~/.claude and anything beside them are readable inside — the "
+        "one thing the allowlist made worse rather than better, and the refusal for it "
+        f"is gone. Output: {said!r}"
+    )
+    # Both names reach the shared body. A refusal firing for `$HOME` says nothing
+    # about the repository, and the repository is the half F23 found missing last
+    # time this comparison covered one path and claimed two.
+    hook = (HOOKS / "pr_review.sh").read_text(encoding="utf-8")
+    loop = _hook_block(hook, 'for _p in "$HOME_REAL" "$ROOT_REAL"', "done")
+    assert "binds read-only" in loop, (
+        "the bound-prefix refusal no longer covers both $HOME and the repository from "
+        f"one body, so one of them is unchecked: {loop!r}"
+    )
+
+
+def test_an_install_above_a_hidden_path_produces_no_verdict() -> None:
     """Rounds 5 and 6: F14's refusal and F23, which round 5 could not have caught.
 
     The `claude` binds are applied *after* the tmpfs mounts, so a `claude`
-    installed at or above a masked path uncovers that path again. The hook
-    refuses to run at all there — no verdict, never a quiet hole — and round 6
-    measured that **deleting the whole comparison left the suite green**, because
-    only the `pwd -P` spellings were checked and not the refusal they feed.
+    installed at or above `$HOME` or the repository uncovers that path again. The
+    hook refuses to run at all there — no verdict, never a quiet hole — and round
+    6 measured that **deleting the whole comparison left the suite green**,
+    because only the `pwd -P` spellings were checked and not the refusal they
+    feed.
 
-    Both masked paths are asserted, because the comparison covered `$HOME` alone
-    for a round and the repository was readable whole — index, `.git/`, an
-    untracked file — with `$HOME` correctly hidden (F23). One case would have
-    passed throughout.
+    Both paths are asserted, because the comparison covered `$HOME` alone for a
+    round and the repository was readable whole — index, `.git/`, an untracked
+    file — with `$HOME` correctly hidden (F23). One case would have passed
+    throughout.
+
+    **Renamed from `..._above_a_masked_path_...` with ruling 2.** There are no
+    masked paths now: the mounts are an allowlist, so `$HOME` and the repository
+    are absent rather than covered, and the two claude directories are the only
+    thing bound back under `/home`. The refusal is the same refusal and the name
+    was no longer true of it — which is the check this suite applies to the
+    hook's own messages, applied to itself.
     """
     _requires_bwrap()
     with tempfile.TemporaryDirectory() as outer:
@@ -7018,7 +7198,7 @@ def test_an_install_above_a_masked_path_produces_no_verdict() -> None:
         home = Path(outer) / "h"
         home.mkdir()
         _, said = _confined_review("true", home=str(home), claude_at=str(home))
-        assert "commit NOT reviewed" in said and "masked path" in said, (
+        assert "commit NOT reviewed" in said and "is at or above" in said, (
             "claude installed in $HOME did not stop the review, so the bind that "
             f"follows restores the directory the tmpfs exists to hide (F14). Output: {said!r}"
         )
@@ -7031,8 +7211,8 @@ def test_an_install_above_a_masked_path_produces_no_verdict() -> None:
     # dropping the repository from the masked list added **zero** failures. One
     # assertion appearing to cover two paths while measuring one is F23 itself,
     # arriving in the test written for it.
-    _, said = _confined_review("true", home="/usr/share/doc", claude_at="__PARENT__")
-    assert "commit NOT reviewed" in said and "masked path" in said, (
+    _, said = _confined_review("true", home=_UNBOUND_HOME, claude_at="__PARENT__")
+    assert "commit NOT reviewed" in said and "is at or above" in said, (
         "claude installed above the repository did not stop the review, so the live "
         f"tree — index, .git/, an untracked .env — is bound back in (F23). Output: {said!r}"
     )
@@ -7073,24 +7253,41 @@ def test_a_host_socket_is_not_reachable_from_inside_the_sandbox() -> None:
         "print('docker:', end=' ');"
         "exec('try:\\n s.connect(\\'/run/docker.sock\\')\\n print(\\'CONNECTED\\')\\n"
         "except OSError as e:\\n print(\\'refused\\', e.errno)');"
-        "print('run-entries:', len(os.listdir('/run')))\" 2>&1 || true"
+        "print('run-entries:', end=' ');"
+        "exec('try:\\n print(len(os.listdir(\\'/run\\')))\\n"
+        "except OSError as e:\\n print(\\'absent\\', e.errno)')\" 2>&1 || true"
     )
     assert "CONNECTED" not in seen, (
         "the reviewer reached a host Unix socket, so a read-only bind was taken for "
         f"confinement again (round 4, F13). Transcript: {seen!r}"
     )
-    # `/run` masked, asked as a question about the mount rather than about Docker.
+    # `/run` unreachable, asked as a question about the mount rather than about Docker.
+    #
+    # **The count and the absence are different answers and both pass** (ruling 2).
+    # Until the allowlist, `/run` was a tmpfs with the resolv bind inside it, so the
+    # question was "how many entries" and one was the allowed answer. Now `/run` is
+    # not mounted at all and `listdir` raises — which is why the probe had to stop
+    # assuming it would return: an unguarded `len(os.listdir('/run'))` ended the
+    # whole probe with a traceback, and the first row above had already passed.
+    # An assertion that dies after proving its point reports a failure that is not
+    # one, and would have been read as the inversion breaking confinement.
     assert "run-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
     host_run = len(list(Path("/run").iterdir()))
     assert host_run > 2, f"/run holds {host_run} entries here, too few to tell a mask from a mount"
-    match = re.search(r"run-entries: (\d+)", seen)
-    assert match, f"the /run count is missing from the transcript: {seen!r}"
-    # One entry: the resolv.conf bind recreates /run/systemd. Anything more is the host's.
-    assert int(match.group(1)) <= 1, (
-        f"the reviewer sees {match.group(1)} entries under /run where the host has {host_run}, so "
-        "it is not masked and every socket under it — the docker socket, the session bus, the "
-        f"keyring — is visible to `connect()` whatever the bind says. Transcript: {seen!r}"
-    )
+    match = re.search(r"run-entries: (?:(\d+)|absent (\d+))", seen)
+    assert match, f"the /run answer is missing from the transcript: {seen!r}"
+    if match.group(1) is not None:
+        assert int(match.group(1)) <= 1, (
+            f"the reviewer sees {match.group(1)} entries under /run where the host has "
+            f"{host_run}, so it is not masked and every socket under it — the docker socket, "
+            "the session bus, the keyring — is visible to `connect()` whatever the bind "
+            f"says. Transcript: {seen!r}"
+        )
+    else:
+        assert match.group(2) == "2", (
+            f"/run is unreadable for a reason other than being absent (errno "
+            f"{match.group(2)}), which is not what the allowlist claims. Transcript: {seen!r}"
+        )
 
 
 def test_the_reviewer_key_is_not_on_any_command_line() -> None:
@@ -7123,33 +7320,43 @@ def test_the_reviewer_key_is_not_on_any_command_line() -> None:
     )
 
 
-def test_the_state_directories_beside_run_are_masked_too() -> None:
+def test_the_state_directories_beside_run_are_unreachable_too() -> None:
     """Round 4's F13, the two thirds of it round 5 left untested (round 6, F24).
 
     `/run` was asserted and `/var/lib` and `/var/snap` were not, so removing
-    either mount left the suite green. They are in the set for the same reason
-    `/run` is: a read-only bind does not stop `connect()`, and a daemon socket
-    under either is a route out of the sandbox on exactly the machines that have
-    one. Both are populous on this host and empty inside, which is what the
-    assertion compares — an empty path proves nothing on a host where it is
-    empty too.
+    either mount left the suite green. They matter for the reason `/run` does: a
+    read-only bind does not stop `connect()`, and a daemon socket under either is
+    a route out on exactly the machines that have one.
+
+    **Two things changed with owner ruling 2** (2026-12-31). They are now *absent*
+    rather than masked, so the name moved off "masked"; and the assertion was
+    `f"'{path}': 0" in seen or path not in seen`, whose second branch is an escape
+    hatch — a transcript saying nothing at all satisfies it, and under an
+    allowlist that is the branch it took, so the test passed without reading
+    anything. The probe answers per path with a count **or** an errno now, and the
+    errno must be 2: absent is the strong form and an unreadable-for-another-reason
+    is not the claim. The host-is-populous control stays, because an empty path
+    proves nothing on a host where it is empty too.
     """
     _requires_bwrap()
     host = {p: len(list(Path(p).iterdir())) for p in ("/var/lib", "/var/snap") if Path(p).is_dir()}
-    assert host, "neither /var/lib nor /var/snap exists here, so there is nothing to mask"
+    assert host, "neither /var/lib nor /var/snap exists here, so there is nothing to hide"
     seen, said = _confined_review(
         'python3 -c "import os;'
-        "print('state-entries:', {p: len(os.listdir(p)) for p in ('/var/lib','/var/snap') "
-        'if os.path.isdir(p)})" 2>&1 || true'
+        "out={};"
+        "exec('for p in (\\'/var/lib\\',\\'/var/snap\\'):\\n"
+        " try:\\n  out[p]=len(os.listdir(p))\\n"
+        " except OSError as e:\\n  out[p]=\\'errno %d\\' % e.errno');"
+        "print('state-entries:', out)\" 2>&1 || true"
     )
     assert "state-entries:" in seen, f"the probe did not run: {seen!r} / {said!r}"
     for path, count in host.items():
         if count == 0:
             continue
-        assert f"'{path}': 0" in seen or path not in seen, (
-            f"the reviewer read {path}, where the host has {count} entries, so a daemon "
-            f"socket under it is reachable through the read-only bind (F13). "
-            f"Transcript: {seen!r}"
+        assert f"'{path}': 0" in seen or f"'{path}': 'errno 2'" in seen, (
+            f"the reviewer reached {path}, where the host has {count} entries, so a daemon "
+            f"socket under it is reachable whatever the bind says (F13). The answer must be "
+            f"an empty listing or ENOENT, and it was neither. Transcript: {seen!r}"
         )
 
 
@@ -7261,7 +7468,7 @@ def test_a_rejected_key_is_never_printed_and_never_discards_a_verdict() -> None:
     )
 
 
-def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
+def test_home_and_the_repository_are_not_reachable_by_any_path() -> None:
     """Round 5, F19 **CONFIRMED security**, with F14's symlink case beside it.
 
     The mount list named the literal `/home`, and nothing checked that `$HOME`
@@ -7270,6 +7477,11 @@ def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
     repository outside the masked paths readable with them. This machine is
     `/home/naor`, so it was never affected — which is why it survived a round:
     the rule was correct for the installation in front of it.
+
+    **Renamed with owner ruling 2** (2026-12-31): they are not masked by their own
+    paths any more, because no path is masked. They are absent, which answers F19
+    for every home at once rather than for each one someone thinks of — and the
+    derivation that followed `$HOME` around is what the allowlist deletes.
 
     **What this one asserts, and what it does not** (round 6's F24, round 7's
     F28). Its first version claimed to run "in exactly the layout the finding
@@ -7282,7 +7494,7 @@ def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
     What remains here is deliberately narrow: the sandbox's `HOME` is the tmpfs
     the hook sets, and the hook still derives the two paths and resolves them
     physically. The **behaviour** is `test_a_home_outside_the_literal_mounts_is_still_hidden`
-    and `test_an_install_above_a_masked_path_produces_no_verdict`, which run
+    and `test_an_install_above_a_hidden_path_produces_no_verdict`, which run
     outside the fixed mounts and which the mutations do fail. A text assertion
     beside a behavioural one is worth keeping; a text assertion *described* as a
     behavioural one is what F24 was about.
@@ -7304,11 +7516,35 @@ def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
         "the reviewer's HOME is not the tmpfs the hook sets, so whatever hid the "
         f"credentials is not what this asserts. Transcript: {seen!r} / {said!r}"
     )
-    # And the derivation itself: both paths must appear as mounts, by name.
+    # And the mounts themselves. **This asked for the derivation until ruling 2**
+    # — `for d in $MASKED; do` — and the allowlist deletes it: nothing is bound by
+    # default, so there is no list of paths to cover. Asking for a mechanism that
+    # was replaced would be the one failure mode a source assertion has, and it
+    # would have read as the inversion breaking F19.
+    #
+    # What is asked instead is the inversion's own precondition: the root is
+    # **not** bound. `--ro-bind / /` is the whole of what made a derivation
+    # necessary, so its absence is the property, and `$HOME` and the repository
+    # are hidden by the same fact that hides `/srv`. The behaviour is
+    # `test_a_home_outside_the_literal_mounts_is_still_hidden` and
+    # `test_an_install_above_a_hidden_path_produces_no_verdict`; this one holds
+    # the polarity, which no behavioural probe can see from inside.
     hook = (REPO / ".claude" / "hooks" / "pr_review.sh").read_text(encoding="utf-8")
-    assert "for d in $MASKED; do" in hook and 'ROOT_REAL=$(cd "$ROOT"' in hook, (
-        "$HOME and the repository are no longer masked by their own resolved paths, "
-        "so a home outside /home is readable again (round 5, F19)"
+    root_bind = [
+        line
+        for line in hook.splitlines()
+        if re.search(r"--ro-bind(-try)?\s+/\s+/", line)
+        if not line.lstrip().startswith("#")
+    ]
+    assert not root_bind, (
+        "the sandbox binds the whole root again, so every path not explicitly masked is "
+        "readable — which is the polarity owner ruling 2 inverted, and it puts $HOME and "
+        f"the repository back in reach of whatever the mask list forgets: {root_bind}"
+    )
+    assert 'ROOT_REAL=$(cd "$ROOT"' in hook and 'HOME_REAL=$(cd "$HOME"' in hook, (
+        "the hook no longer resolves $HOME and the repository, so the install-location "
+        "refusal has nothing to compare and a claude above either one binds it back in "
+        "(round 5, F14; round 6, F23)"
     )
     # **Every site, not `"pwd -P" in hook`** (round 5's mutation run): there are
     # four, so reverting one leaves the substring present and that check added
@@ -7339,19 +7575,27 @@ def test_home_and_the_repository_are_masked_by_their_own_paths() -> None:
 def test_the_reviewer_cannot_write_outside_its_work_directory() -> None:
     """The confinement, executed rather than read (H-8, owner condition 3).
 
-    The owner's 2026-12-29 decision puts the reviewer under `bwrap` with a
-    read-only bind of `/` and exactly one writable path, and a claim like that is
-    an assumption until something has tried it. A text assertion over the flags
-    would pass just as well with the flags in the wrong order, and bwrap applies
-    them in order.
+    The owner's 2026-12-29 decision puts the reviewer under `bwrap` with exactly
+    one path whose writes outlive it, and a claim like that is an assumption until
+    something has tried it. A text assertion over the flags would pass just as
+    well with the flags in the wrong order, and bwrap applies them in order.
 
     **The target is `/var/tmp` and the first draft used `/etc`**, which measured
     nothing: `/etc` is not writable by uid 1000 whether the bind is read-only or
     not, so turning `--ro-bind / /` into `--bind / /` added **zero** failures.
-    `/var/tmp` is world-writable and sticky on every system this runs on, is
-    outside the work directory, and is not one of the three tmpfs mounts — so it
-    is writable exactly when the read-only bind is absent, which is the thing
-    under test. The mutation now adds one failure, this one.
+    `/var/tmp` is world-writable and sticky on every system this runs on, and is
+    outside the work directory.
+
+    **What makes it unwritable changed with owner ruling 2** (2026-12-31), and the
+    reasoning here named the old cause while the assertion kept passing — "true for
+    the old reason", which is the category nothing goes red for. It used to be
+    writable exactly when the read-only bind of `/` was absent; there is no such
+    bind now and `/var/tmp` is not in the namespace at all, so the refusal is
+    ENOENT rather than EROFS. Both are refusals and the assertion does not care,
+    which is correct — what it asserts is that the write does not land. The
+    distinction is measured in `pr_review.sh`'s table, where it is the control that
+    tells absent from merely-unwritable, and this docstring would have sent a
+    reader there looking for a bind that is gone.
 
     The `CLAUDE_PROJECT_DIR` row is here for the same reason: dropping
     `--clearenv` also added zero, because the `unset GIT_*` list still removed
