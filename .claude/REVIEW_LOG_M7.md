@@ -4431,6 +4431,16 @@ written to catch it. It does not change the result: a renamed test is absent fro
 the baseline either way, and every mutation's delta is computed from the names the
 run actually reported.
 
+- **CodeQL failed the commit** on `py/incomplete-url-substring-sanitization`:
+  `"api.anthropic.com:80" in proxy._requested(...)`, read as a URL sanitizer. It is
+  a false positive — the assertion asks what a *log line* says and decides nothing
+  about a URL — and it is still worth answering rather than suppressing, because
+  `in` would pass if the host appeared for some unrelated reason while
+  `_requested` returns the whole line, so equality says more. Excluding
+  `tests/harness/` from the scan was the other option and is the wrong polarity:
+  it would stop CodeQL looking at the guard suite to quiet one alert. Verified
+  with `check.sh --sast` locally — **no alerts** — rather than inferred from the
+  rewrite.
 - the CI preflight in `harness.yml` tested `--ro-bind / /`, which its **own
   comment** forbids — "a preflight testing flags the thing it gates no longer uses
   answers a question nobody asked", written one commit earlier about `--share-net`.

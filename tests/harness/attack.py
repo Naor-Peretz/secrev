@@ -3794,8 +3794,19 @@ def test_the_proxy_admits_one_destination_and_one_method() -> None:
 
     # And the request line reaches the log, sanitised: a destination nobody can
     # read is a refusal nobody can check (ruling 1 §4).
-    assert "api.anthropic.com:80" in proxy._requested(
-        head("CONNECT api.anthropic.com:80 HTTP/1.1")
+    #
+    # **Compared whole, not with `in`.** CodeQL reads a substring test against a
+    # hostname as `py/incomplete-url-substring-sanitization` and fails the SARIF
+    # judgment — a false positive here, since this asks what a *log line* says and
+    # decides nothing about a URL. The alert is still worth answering rather than
+    # suppressing: `in` would also pass if the host appeared for some unrelated
+    # reason, and `_requested` returns the whole line, so equality is available
+    # and says more. Excluding `tests/harness/` from the scan was the other option
+    # and is the wrong polarity — it would stop CodeQL looking at the guard suite
+    # to quiet one alert.
+    assert (
+        proxy._requested(head("CONNECT api.anthropic.com:80 HTTP/1.1"))
+        == "CONNECT api.anthropic.com:80 HTTP/1.1"
     ), (
         "the proxy no longer records what a refused request asked for, so the "
         "refusal log cannot answer which destinations the reviewer tried"

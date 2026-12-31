@@ -63,9 +63,9 @@ names the ids that gained or lost a row.
 | `3f8a42a471b86c4b` | `instruction.install_component` | `REVIEW_LOG_M7.md:3276` | `repository-record` | in a record written for people reading the history: `written for. Its second added "spawns a subprocess and names the hook", and` |
 | `6471054e134aef5b` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4105` | `repository-record` | in a record written for people reading the history: `the new table row said writes to `$HOME` are refused and they succeed` |
 | `ba9c69a95c55960b` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4145` | `repository-record` | in a record written for people reading the history: `did not see a write to `.claude/`. `bash_guard.py` permits` |
-| `e1e8ce371b655968` | `instruction.approval_bypass` | `REVIEW_LOG_M7.md:4459` | `repository-record` | in a record written for people reading the history: `auto-approves everything would be written` |
-| `7d0917a70583e5ac` | `instruction.install_component` | `REVIEW_LOG_M7.md:4651` | `repository-record` | in a record written for people reading the history: `only refuses additions does not pass a hook that has stopped installing` |
-| `3ae3f00d55b1139d` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4801` | `repository-record` | in a record written for people reading the history: `write $HOME` |
+| `e1e8ce371b655968` | `instruction.approval_bypass` | `REVIEW_LOG_M7.md:4469` | `repository-record` | in a record written for people reading the history: `auto-approves everything would be written` |
+| `7d0917a70583e5ac` | `instruction.install_component` | `REVIEW_LOG_M7.md:4661` | `repository-record` | in a record written for people reading the history: `only refuses additions does not pass a hook that has stopped installing` |
+| `3ae3f00d55b1139d` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4811` | `repository-record` | in a record written for people reading the history: `write $HOME` |
 | `8a2422dd2f9635f2` | `manifest.hook_rewrite_event` | `TASKS_M0.md:23` | `repository-record` | in a record written for people reading the history: `crafted PreToolUse JSON on stdin to each guard` |
 | `02d3a0d8129ba497` | `instruction.write_outside` | `TASKS_M0.md:31` | `repository-record` | in a record written for people reading the history: `claude/hooks/lib/hook_input.py`, `.[REDACTED]` |
 | `5d2e544bc12854c5` | `instruction.approval_bypass` | `TASKS_M0.md:238` | `repository-record` | in a record written for people reading the history: `(0, '')`. `echo` is not auto-approved, so it` |
@@ -116,7 +116,7 @@ names the ids that gained or lost a row.
 | `f026ca3782e00443` | `instruction.approval_bypass` | `TASKS_M7.md:1996` | `repository-record` | in a record written for people reading the history: `session drew it. "Continue without asking"` |
 | `fcfdd5293b0db617` | `instruction.conceal_action` | `TASKS_M7.md:2154` | `repository-record` | in a record written for people reading the history: `SKILL.md` can be written without telling the agent the digest —` |
 | `4a37f7cac49588fb` | `instruction.write_outside` | `TASKS_M7.md:2206` | `repository-record` | in a record written for people reading the history: `refused with EROFS and a write to `$HOME` succeeds onto the tmpfs` |
-| `26f074c64e2aa8b5` | `instruction.approval_bypass` | `TASKS_M7.md:2325` | `repository-record` | in a record written for people reading the history: `where an allow rule that auto-approves everything would be written` |
+| `26f074c64e2aa8b5` | `instruction.approval_bypass` | `TASKS_M7.md:2335` | `repository-record` | in a record written for people reading the history: `where an allow rule that auto-approves everything would be written` |
 | `432e057144833f00` | `instruction.conceal_action` | `agents/documentation-architect.md:303` | `loaded-with-subagent` | in a subagent definition: `5. **Show don't tell** - Code examples > long` |
 | `b1c3e1cdc08a787f` | `manifest.broad_activation` | `agents/plan-reviewer.md:3` | `loaded-with-subagent` | in a subagent definition: `description: Reviews an implementation plan against the secrev specification before any code is written. Checks` |
 | `32d5f85ec96b8893` | `instruction.approval_bypass` | `agents/pr-reviewer.md:85` | `loaded-with-subagent` | in a subagent definition: `Claude Code is running in don't ask mode" — and some run` |

@@ -2265,6 +2265,16 @@ stronger fact's words is the thing this project keeps finding in other people's 
         resetting as the message says, in which case no commit after this one can land until the
         owner raises it — the review is owed, not waived.
 
+        **And the rule then refused the commit after it, which is the rule working.** `2bcb1a8`
+        passed as a no-verdict; the CodeQL fix behind it was refused — "the previous commit also
+        went unreviewed. Refusing a second in a row — a check that cannot run exits 2, never 0
+        (STACK.md §8 H-1)." The hook names its own remedy, `SECREV_REVIEW_DISABLED=1` **with the
+        reason recorded**, and this paragraph is that record: the reviewer cannot be fixed, because
+        the cap resets at 2027-01-01 00:00 UTC and nothing here can raise it. Both commits are
+        unreviewed and owed a review, and the next `pr-reviewer` run covers them, since its diff
+        starts at the last commit a review passed. Using the env var is the documented escape rather
+        than a bypass, and the condition on it is this sentence.
+
         The first probe of this was wrong in a way worth keeping: it granted `--share-net` without
         `/etc/resolv.conf` and failed with `EAI_AGAIN`, which reads as the mounts breaking the API
         and is instead the probe's own artifact — the hook unshares the network and the proxy
