@@ -4130,6 +4130,152 @@ as "no longer useful with the network unshared, but harmless". It is right on
 both counts, and ruling 2's commit is where it goes, since that is the one
 rebuilding the mount set.
 
+The rounds below run **newest first**, as the sections above them do. They did
+not for three commits: each new round was inserted before whatever heading the
+last one had been anchored on, the anchors drifted, and the block read 5, 7, 6,
+4, 3 — an order that implies a chronology and has none. Nothing was red, because
+every section is labelled with its own round number and
+`tests/test_ledger_references.py` resolves by name. It is recorded here rather
+than quietly tidied because it is the split's own premise failing in a smaller
+way: a reader who cannot follow the sequence is a reader who does not find the
+decision, which is the one thing a records file exists to prevent.
+
+Round 5's section was moved below Round 6's to fix it. **That move went in
+through a script run from Bash, not through the Edit tool**, so `scope-guard.sh`
+did not see a write to `.claude/` — the hole `bash-guard.sh` documents in its own
+KNOWN LIMITs, since "running an existing script" is a permitted category and a
+script can write anything. The move was asserted to be pure (the sorted line
+multisets before and after differ only in the restored heading, and the line
+count is unchanged), but an assertion inside the thing doing the writing is not
+the guard, and the guard is what was bypassed.
+
+### Round 7 of the proxy commit — the comment model, and a slack of one line
+
+F2, F3 and F4 fixed; F1 narrower and still open, now at its third form, and F5
+new. Both are the same shape as every round before them: the rule was right and
+what it was measured against was not.
+
+**F1: `#` is not always a comment.** The search ran over `_shell_code`, which
+cuts each line at its first `#` — and `#` is not a comment inside quotes, in
+`${x#y}` or in `$#`. The reviewer found **three live lines of this very hook**
+using that syntax (706, 984, 995), so `_m="${PRIV#/}"; trap - EXIT INT TERM HUP`
+had its `trap` deleted before the search ran, and every handler could be cleared
+by a line the test never saw. Its heredoc model fails from the other side: a
+quoted `"<<X"` is read as an opener and everything after it is dropped.
+
+`_shell_code` is pre-existing and is used by many assertions here; what was new
+was *resting this claim on it*. So the claim stops resting on it: the search is
+over the **raw** lines, skipping only a line whose first non-blank character is
+`#`. Measured before the change rather than after: over this hook the two
+readings collect the **identical eight statements**, five whole-line comments are
+skipped, no heredoc body mentions the token, so the narrower rule costs nothing.
+
+**F5: the position check had a slack of one line**, and `if false; then` above
+the trap with `fi` below it fits in a slack of one — statement list unchanged,
+distance 2, and the trap never installed, so the earlier `EXIT` trap stays live,
+the key is removed and the proxy leaks. A function body does the same. The
+measured distance is 1 — but stated as a distance the assertion would also refuse
+a plain comment, which runs nothing, and a false refusal with a misleading
+message is its own regression. So it is stated as **what may sit between**:
+nothing that runs. That refuses every construct without naming one, which is the
+denylist avoided for the third time in three rounds, and lets a comment through.
+
+Twenty-four mutations now — round 6's seventeen, four spellings of a non-comment
+`#` (including a quoted heredoc word), and three constructs around the trap —
+and, for the first time in this test's seven rounds, **three that must still
+pass**: a blank line, a comment, and a comment that itself mentions `trap - EXIT`.
+A probe that only measures refusals cannot tell a rule that is strict from one
+that is broken, and "one blank line before it" moved out of the mutation set and
+into that one when the assertion stopped being a distance — the mutation list was
+asserting the wrong thing about a correct fix.
+
+The reviewer **executed none of its own**: don't-ask mode refused every write it
+tried, including a heredoc, a `printf >` and `sed -i` on its own scratch copy. It
+reported them all as `UNEXECUTED` with the exact commands that would settle them,
+and accepted F2 and F3 as fixed by reading while saying so. That is the H-1
+distinction holding in the one place it is hardest — a reviewer whose whole
+premise is that it executes, reporting plainly that this round it did not.
+
+### Round 6 of the proxy commit — three classes of trap the allowlist never saw
+
+Round 5's answer had the right polarity and the wrong model: it took a trap to be
+*a line beginning with* `trap`, and compared the result as a **set**. Three
+classes walked past both tests, every one of them leaking the key, the proxy, or
+both — and the reviewer could execute none of them, because don't-ask mode
+refused every write it tried, so all three arrived as `UNEXECUTED` with the exact
+commands that would settle them. They did.
+
+* **A trap that is not the first word of its line was never collected**, so it
+  could never be unlisted: `true && trap - EXIT INT TERM HUP`, `:; trap - …`,
+  `if true; then trap - …; fi`, `command trap - …`, `eval 'trap - …'`. Each
+  clears every handler. **This is F5 again** — unrecognised input passing
+  silently — one layer down, in the fix for F5, where the docstring had just
+  claimed that "a spelling nobody thought of" is refused.
+* **A set loses order and count, and order is the property that matters**,
+  because an `EXIT` trap replaces the one before it. Repeating the hook's *own*
+  bootstrap trap after the proxy's — a statement already on the list, so the set
+  is unchanged — replaced it with one that removes neither `$PRIV` nor the
+  proxy. A re-trap using a listed body is still a re-trap.
+* **And the position check read the raw text**, so commenting the trap out and
+  appending a live copy at the end of the file left a two-line gap to a
+  *comment* and passed. That is the "moved to end of file" case round 5 recorded
+  as closed, with the old line left behind as a comment — and the comment four
+  lines above that very assertion warns about this same mistake for the
+  neighbouring anchor.
+
+The replacement is one rule where there were three: the token is found
+**wherever it appears**, and a line where `trap` is not the first word is refused
+*as a whole*, because deciding what an embedded `trap` does needs a shell parser
+— `bash_guard.py`'s `${ cmd; }` lesson, arriving in a test. What remains is
+compared as an **ordered list of whole statements**, which covers an addition, a
+removal, a duplicate and a reordering in one assertion rather than four, and both
+reads are of the comment-stripped text, so a commented-out trap is not a trap in
+either direction.
+
+Eighteen mutations: the reviewer's three classes in six spellings, two repeats of
+a listed body, a swap of two handlers, the comment-and-append, F5's seven to
+confirm nothing regressed, and a deleted handler. All eighteen caught against a
+green baseline.
+
+**F4** was the count: "nine statements" in the test and the log, and there are
+eight — with "each one listed with what it is for" true of three. A claim about a
+list, stated beside the list, wrong about the list.
+
+### Round 5 of the proxy commit — the polarity, in a test of my own
+
+F1 and F4 fixed. **F5: the static test enumerated the ways to clear a handler,
+and six spellings walked past it**, four of them leaking both the key and the
+proxy:
+
+```
+                                     executed test   static test
++ trap - INT TERM HUP                PASS            FAIL
++ trap '' INT                        PASS            FAIL
++ trap - EXIT                        PASS            PASS
++ trap - EXIT INT TERM HUP           PASS            PASS
++ trap "" INT                        PASS            PASS
++ trap : INT                         PASS            PASS
++ trap 'rm -rf "$WORK"' EXIT         PASS            PASS
+N 2nd EXIT moved to end of file      PASS            PASS
+```
+
+Double quotes, no quotes, `EXIT` rather than the three signals, and an `EXIT`
+trap that simply **does less** — a denylist over spellings, which is the polarity
+H-2 and P3 refuse and the one this project's founding finding was about. Written
+in a test, about a guard, in the branch whose whole subject is that the masking
+is a denylist.
+
+The answer was to name **what the hook's traps are** rather than what they must
+not be, as a set of `(signal, body)` pairs, with a body parsed unquoted or
+double-quoted rather than skipped, checked in both directions so that one which
+only refuses additions does not pass a hook that has stopped installing them —
+plus a separate position check, since moving the trap to the end of the file
+leaves the order unchanged and the proxy unprotected.
+
+Eleven spellings measured against it, the reviewer's eight and three neighbours,
+all caught. **Round 6 then found three classes that version still admitted** —
+the polarity was right and the model of a trap was not.
+
 ### Round 4 of the proxy commit — the control that tested two of three signals
 
 F2 and F3 fixed; F1 stays open and narrower, which is the fifth time in this

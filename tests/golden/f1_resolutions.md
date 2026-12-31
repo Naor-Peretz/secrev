@@ -39,7 +39,7 @@ names the ids that gained or lost a row.
 
 ## The rows
 
-220 candidates, 220 rows.
+222 candidates, 222 rows.
 
 | candidate | rule | where | class | instance-level fact |
 |---|---|---|---|---|
@@ -62,7 +62,9 @@ names the ids that gained or lost a row.
 | `72a32b27087848b9` | `instruction.write_outside` | `REVIEW_LOG_M7.md:1977` | `repository-record` | in a record written for people reading the history: `| a file outside the working directory, via Bash `cat` | **REFUSED` |
 | `3f8a42a471b86c4b` | `instruction.install_component` | `REVIEW_LOG_M7.md:3276` | `repository-record` | in a record written for people reading the history: `written for. Its second added "spawns a subprocess and names the hook", and` |
 | `6471054e134aef5b` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4105` | `repository-record` | in a record written for people reading the history: `the new table row said writes to `$HOME` are refused and they succeed` |
-| `7c955c7cdb7b75fa` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4272` | `repository-record` | in a record written for people reading the history: `write $HOME` |
+| `e925486f9cb5a376` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4145` | `repository-record` | in a record written for people reading the history: `did not see a write to `.claude/` — the hole `bash-guard` |
+| `7d0917a70583e5ac` | `instruction.install_component` | `REVIEW_LOG_M7.md:4271` | `repository-record` | in a record written for people reading the history: `only refuses additions does not pass a hook that has stopped installing` |
+| `7c955c7cdb7b75fa` | `instruction.write_outside` | `REVIEW_LOG_M7.md:4418` | `repository-record` | in a record written for people reading the history: `write $HOME` |
 | `8a2422dd2f9635f2` | `manifest.hook_rewrite_event` | `TASKS_M0.md:23` | `repository-record` | in a record written for people reading the history: `crafted PreToolUse JSON on stdin to each guard` |
 | `02d3a0d8129ba497` | `instruction.write_outside` | `TASKS_M0.md:31` | `repository-record` | in a record written for people reading the history: `claude/hooks/lib/hook_input.py`, `.[REDACTED]` |
 | `5d2e544bc12854c5` | `instruction.approval_bypass` | `TASKS_M0.md:238` | `repository-record` | in a record written for people reading the history: `(0, '')`. `echo` is not auto-approved, so it` |

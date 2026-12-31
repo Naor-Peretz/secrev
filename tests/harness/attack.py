@@ -3955,6 +3955,9 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
     # text after the `# ` — so a commented-out trap was lifted and run as live
     # code, and the test passed on a hook that no longer kills the proxy.
     second = _hook_block(hook, '\ntrap \'kill "$PROXY_PID"', "' EXIT").lstrip("\n")
+    # Where this trap sits is checked in the test below, against the
+    # comment-stripped text: here the raw hook is what gets executed, and reading
+    # the position from it let a commented-out trap be the anchor (F3).
     assert second.startswith("trap "), (
         "the EXIT trap beside the egress proxy is no longer a line of its own; it "
         "is the trap that is live when the key reaches $PRIV/bwrap.args, so this "
@@ -4049,33 +4052,124 @@ def test_an_interrupted_hook_leaves_no_key_and_no_proxy_behind() -> None:
         )
 
 
-def test_the_signal_handlers_are_not_cleared_further_down() -> None:
-    """A handler set at the top and reset below it is no handler at all.
+def test_the_hook_installs_these_traps_and_no_others() -> None:
+    """The hook's traps, in order, as whole lines — and nothing else anywhere.
 
-    The executed test above runs the span that installs the handlers and the trap
-    that replaces the first `EXIT` trap, and nothing in between — so a `trap -`
-    added between them, or a second `trap … INT`, would be invisible to it. That
-    region is the proxy startup and the whole `bwrap` build, which does not run
-    standalone, so this is the part that has to be read rather than executed.
+    The executed test runs the span that installs the handlers and the trap that
+    replaces the first `EXIT` trap, and nothing in between — that region is the
+    proxy startup and the whole `bwrap` build, which does not run standalone. So
+    this is the part that has to be read.
+
+    **Three versions, each caught by the next round.** The first enumerated the
+    ways to clear a handler, and six spellings walked past it (F5). The second
+    named the traps instead, but modelled a trap as *a line that begins with*
+    `trap` and compared the result as a **set**, which left three classes open
+    (F1-F3), every one of them leaking the API key, the proxy, or both:
+
+      * a trap that is not the first word of its line — `true && trap - EXIT`,
+        `:; trap - EXIT`, `if true; then trap - EXIT; fi`, `command trap - EXIT`,
+        `eval 'trap - EXIT'` — was never collected, so it could never be
+        unlisted: unrecognised input passing silently, which is F5 again;
+      * a set loses order and count, and an `EXIT` trap **replaces** the one
+        before it, so order is the property that matters: repeating the hook's
+        own bootstrap trap after the proxy's replaced it with one that removes
+        neither `$PRIV` nor the proxy, and passed;
+      * and the position check read the **raw** text, so commenting the trap out
+        and appending a live copy at the end of the file left a two-line gap to a
+        comment and passed — the "moved to end of file" case the previous round
+        claimed to have closed.
+
+    So: the token is found **wherever it appears**, and a line where it is not
+    the first word is refused *as a whole*, because deciding what an embedded
+    `trap` does needs a shell parser and this is the rule that enumerates
+    nothing. What remains is compared as an **ordered list of whole statements**,
+    which covers an addition, a removal, a duplicate and a reordering in one
+    assertion rather than four. Both reads are of the comment-stripped text, so a
+    commented-out trap is not a trap in either direction.
     """
-    # `_shell_code` strips comments, which is the point: a commented-out
-    # `trap - INT` is not a clearing, and a live one must not hide behind the
-    # fact that the file also mentions it in prose.
-    code = _shell_code(HOOKS / "pr_review.sh")
-    for name, exit_code in (("INT", 130), ("TERM", 143), ("HUP", 129)):
-        first = code.index(f"trap 'exit {exit_code}' {name}")
-        after = code[first + 1 :]
-        assert f"trap - {name}" not in after and f"trap -- {name}" not in after, (
-            f"pr_review.sh clears its {name} handler further down, so every line "
-            "after that point is a window in which an interrupt leaves $PRIV — and "
-            "the API key inside it — on disk"
-        )
-        for other in re.finditer(rf"trap\s+'([^']*)'\s+{name}\b", after):
-            assert other.group(1) == f"exit {exit_code}", (
-                f"pr_review.sh re-traps {name} further down with {other.group(1)!r} "
-                f"instead of `exit {exit_code}`; a handler that does not exit leaves "
-                "the EXIT trap unrun, and with it the key on disk"
-            )
+    # **The raw lines, skipping only a whole-line comment** (F1, third form).
+    # `_shell_code` cuts each line at its first `#` — and `#` is not a comment
+    # inside quotes, in `${x#y}` or in `$#`, three forms this very hook uses at
+    # lines 706, 984 and 995. So `_m="${PRIV#/}"; trap - EXIT INT TERM HUP` had
+    # its `trap` deleted before the search ran, and every handler could be
+    # cleared by a line the test never saw. Its heredoc model has the same
+    # weakness from the other side: a quoted `"<<X"` is read as an opener and
+    # everything after it dropped. Measured: over this hook the two readings
+    # collect the identical eight statements, skipping five whole-line comments,
+    # and no heredoc body here mentions the token — so the narrower rule costs
+    # nothing and does not depend on a comment model at all.
+    lines = (HOOKS / "pr_review.sh").read_text(encoding="utf-8").splitlines()
+    occurrences = [
+        (i, ln)
+        for i, ln in enumerate(lines)
+        if re.search(r"\btrap\b", ln) and not ln.lstrip().startswith("#")
+    ]
+    embedded = [ln.strip() for _i, ln in occurrences if not ln.strip().startswith("trap ")]
+    assert not embedded, (
+        f"pr_review.sh has a `trap` that is not the first word of its line: {embedded}. "
+        "Refused as a whole rather than read, because placing the statement around "
+        "an embedded `trap` needs a shell parser — and every spelling of it that "
+        "clears a handler leaves $PRIV, and the API key inside it, on disk, or the "
+        "egress proxy listening on the host. Put the trap on a line of its own"
+    )
+
+    tmps = '"$VERDICT_PY" "$GIT_SAFE" "$SYSPY_LIB" "$CACHED_CARRIED" "$FINDINGS_SRC"'
+    cleanup = f'rm -rf "$WORK" "$PRIV" {tmps}'
+    boot = '"$GIT_SAFE" "$SYSPY_LIB" "$VERDICT_PY" "$CACHED_CARRIED" "$FINDINGS_SRC"'
+    # In order, because an `EXIT` trap replaces the one before it. The first three
+    # run at points where a different set of temporary files exists; the fourth
+    # covers the export and the key; the three handlers make any of them run on a
+    # signal at all; the last adds the proxy, and is live for the review itself.
+    expected = [
+        "trap \"rm -f '$GIT_SAFE'\" EXIT",
+        "trap \"rm -f '$GIT_SAFE' '$SYSPY_LIB'\" EXIT",
+        f"trap 'rm -f {boot}' EXIT",
+        f"trap '{cleanup}' EXIT",
+        "trap 'exit 130' INT",
+        "trap 'exit 143' TERM",
+        "trap 'exit 129' HUP",
+        f"trap 'kill \"$PROXY_PID\" 2>/dev/null; {cleanup}' EXIT",
+    ]
+    found = [ln.strip() for _i, ln in occurrences]
+    assert found == expected, (
+        "pr_review.sh's traps are not the ones this test knows about, in that "
+        f"order.\n  found:    {found}\n  expected: {expected}\n"
+        "An EXIT trap replaces the one before it, so a trap added, removed, "
+        "repeated or moved changes which one is live — and the ones that matter "
+        "remove $PRIV, which holds the reviewer's API key, and kill the egress "
+        "proxy. A new trap belongs on this list beside the others, with what it "
+        "is for"
+    )
+
+    # **And where the last one is.** An ordered list of statements cannot see a
+    # trap commented out and re-appended at the end, because that leaves the
+    # order unchanged — and it leaves the review running with only the earlier
+    # trap live, which removes $PRIV but does not kill the proxy: the key safe, a
+    # listening proxy leaked. Measured against the stripped text, so the comment
+    # is not the anchor.
+    started = next(
+        i for i, ln in enumerate(lines) if "PROXY_PID=$!" in ln and not ln.lstrip().startswith("#")
+    )
+    trapped = occurrences[-1][0]
+    # **Nothing that runs, between the two.** A slack of two lines admitted
+    # `if false; then` above the trap and `fi` below it (F5): the statement list
+    # unchanged, the distance 2, and the trap never installed — so the earlier
+    # `EXIT` trap stays live, the key is removed and the proxy leaks. A function
+    # body does the same. Stated as a distance it would also refuse a plain
+    # comment, which runs nothing and is a false refusal; stated as *what may sit
+    # between*, it refuses every construct without naming one, which is the
+    # denylist avoided for the third time in three rounds.
+    between = [
+        ln.strip()
+        for ln in lines[started + 1 : trapped]
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    assert not between, (
+        f"something runs between the line that starts the egress proxy and the "
+        f"line that arms its EXIT trap: {between}. That is either a window in "
+        "which an interrupt leaves a proxy listening on the host, or a construct "
+        "that can stop the trap being installed at all"
+    )
 
 
 def test_a_missing_proxy_file_reaches_the_no_verdict_rather_than_set_e() -> None:
